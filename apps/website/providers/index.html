@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Usage event rules by billing provider, verified · Billconcile</title>
+  <meta name="description" content="How Stripe, Metronome, Lago, Orb, OpenMeter, Polar and Chargebee treat usage events and close invoices, and whether each fact is verified or documented.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose wide">
+      <span class="label">Provider integrations</span>
+      <h1>Provider verification matrix</h1>
+      <div class="article-meta"><span>Generated from the engine's own table</span></div>
+
+      <p class="lede">Revenue assurance depends on knowing exactly what a provider does with an event: when a retry counts twice, when an event is too old, when the invoice closes. This page says what Billconcile assumes for each provider, and how it knows. Where it doesn't know, it says so.</p>
+
+      <p>The page is generated from the table the engine uses, and a test fails if the two ever disagree. Run <code>npx billconcile providers stripe</code> to see the same facts in the terminal.</p>
+
+      <h2 id="matrix">At a glance</h2>
+      <!-- provider-matrix -->
+
+      <h2 id="unknowns">What to do about the gaps</h2>
+      <ul>
+        <li><strong>Per account</strong> means the provider lets each account choose, usually the invoice grace period. Billconcile cannot read it: set <code>lateArrivalGraceSeconds</code> (and for Orb, <code>maxEventAgeDays</code>) in <code>meter:</code> to your account's values, or the close window and recovery deadlines will be wrong.</li>
+        <li><strong>Unknown</strong> means neither documented nor measured. The model uses a placeholder, and findings that depend on it are no stronger than that placeholder. If you know your provider's behavior, set it in <code>meter:</code>.</li>
+        <li><strong>From docs</strong> is what the provider says, not what Billconcile has seen. Reconciliation still checks the outcome: whatever the rule, a difference between what you sent and what the provider counted shows up as a finding.</li>
+        <li>Billconcile never writes to a live provider account. Reads are GET only, and a live key needs <code>--allow-live-read</code>.</li>
+      </ul>
+      <p>How the facts were checked: <code>docs/stripe-verification.md</code> and <code>docs/open-source-verification.md</code> in the repository.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/" aria-current="page">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

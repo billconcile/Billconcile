@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Privacy policy · Billconcile</title>
+  <meta name="description" content="How the hosted Billconcile hub and the Billconcile Stripe App handle your data: what is stored, where, for how long, and how to delete it.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Privacy</span>
+      <h1>Privacy policy</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">This policy covers the hosted Billconcile hub and the Billconcile Stripe App, run by <span data-placeholder="operator">[operator name]</span>. If you run Billconcile yourself (the CLI, or a hub you host), nothing on this page applies: your data stays with you.</p>
+
+      <h2 id="collect">What we collect</h2>
+      <ul>
+        <li><strong>Your account:</strong> your email address, the organizations you belong to and your role. We use it to sign you in (by emailed link; there are no passwords) and to send the alerts and digests you choose.</li>
+        <li><strong>Reports you upload:</strong> findings with your customers’ IDs as they appear in your billing provider, amounts, invoice and meter IDs, evidence lines, run summaries, and comments your team writes. Never your usage export or raw events.</li>
+        <li><strong>If you connect Stripe</strong> (the optional hosted scan): the Billconcile Stripe App reads invoices, prices, billing meters and their usage totals, with read-only permissions you approve in Stripe. It reads them to find usage that was counted but not billed, and stores only the findings, as above. It stores no invoices, customer names, emails or payment details. It keeps one credential, a Stripe refresh token, encrypted.</li>
+        <li><strong>Settings you enter:</strong> Slack webhook URLs (encrypted), alert rules, schedules.</li>
+        <li><strong>Operational logs:</strong> request IDs, routes, status codes and durations. No email addresses, secrets or report contents. IP addresses are held in memory for up to 15 minutes to limit sign-in attempts, and not stored.</li>
+      </ul>
+
+      <h2 id="use">How we use it</h2>
+      <p>Only to provide the hub to you: show your findings, send your alerts, run the scans you schedule, and keep the service secure. We do not sell your data, use it for advertising, or share it with anyone except the services below. The website has no analytics or tracking cookies; the hub sets one cookie, to keep you signed in.</p>
+
+      <h2 id="processors">Services that process data for us</h2>
+      <ul>
+        <li><span data-placeholder="hosting">[hosting and database provider]</span>: runs the hub and its database.</li>
+        <li>Resend: sends sign-in links and alert emails (your email address and the email’s contents).</li>
+        <li>Stripe: only if you connect it, to read your account as described above.</li>
+        <li>Slack: only if you add a webhook, to post your alerts.</li>
+        <li>Google Fonts: the website loads its fonts from Google, which sees your IP address.</li>
+      </ul>
+
+      <h2 id="retention">How long we keep it</h2>
+      <p>Reports and findings are deleted after the retention period your organization sets (30 days to 10 years; 400 days by default). Disconnecting Stripe deletes the stored token at once; you can also uninstall the app in your Stripe Dashboard. An owner can export all of the organization’s data as JSON, or delete the organization and everything it holds, at any time from Settings.</p>
+
+      <h2 id="security">Security</h2>
+      <p>Each organization’s data is separated by row-level security in Postgres. Credentials are encrypted with AES-256-GCM under a key kept outside the database; sign-in links, sessions and API tokens are stored only as hashes. The <a href="/trust/">trust model</a> explains each point and how to check it.</p>
+
+      <h2 id="rights">Your rights</h2>
+      <p>You can see, export, correct or delete your data from the hub, or ask us to at <span data-placeholder="contact">[contact email]</span>. We answer within 30 days.</p>
+
+      <h2 id="changes">Changes</h2>
+      <p>If this policy changes in a way that affects what we collect or who sees it, we will email organization owners before it takes effect.</p>
+
+      <h2 id="contact">Contact</h2>
+      <p><span data-placeholder="operator">[operator name]</span>, <span data-placeholder="contact">[contact email]</span>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/" aria-current="page">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

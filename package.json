@@ -1,0 +1,38 @@
+{
+  "name": "billconcile-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -b packages/cli packages/github-action packages/recorder packages/mcp apps/hub && npm run build -w @billconcile/github-action",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage --testTimeout=30000",
+    "test:live": "vitest run -c vitest.live.config.ts",
+    "billconcile": "node packages/cli/dist/bin.js",
+    "site": "npm run dev -w @billconcile/website",
+    "site:build": "npm run build -w @billconcile/pricing-engine -w @billconcile/core && npm run build -w @billconcile/website",
+    "typecheck": "tsc -b packages/cli packages/github-action packages/recorder packages/mcp apps/hub",
+    "hub": "npm run build && node apps/hub/dist/server.js",
+    "stripe-app:review": "node scripts/stripe-app-review.mjs",
+    "accuracy": "UPDATE_ACCURACY=1 vitest run packages/core/test/accuracy.test.ts --testTimeout=600000",
+    "mutation": "stryker run",
+    "mutation:pricing": "stryker run stryker.pricing.config.mjs",
+    "test:e2e": "vitest run -c vitest.e2e.config.ts",
+    "lint": "biome lint ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^3.2.7",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

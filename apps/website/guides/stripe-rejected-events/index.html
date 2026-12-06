@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Find Stripe meter events that were rejected · Billconcile</title>
+  <meta name="description" content="Stripe accepts a meter event, then rejects it later. Read Stripe's meter error reports to find each refused event, priced, with Stripe's reason.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Guide · Stripe</span>
+      <h1>Find usage Stripe refused</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>4 minute read</span></div>
+
+      <p class="lede">Stripe's high-throughput meter event stream answers before it checks the event. An event for a customer Stripe doesn't know, or with no value, gets a success response and is then left out of the count. Stripe reports these refusals separately, and Billconcile can read those reports.</p>
+
+      <h2 id="why">Why your logs don't show it</h2>
+      <p>It depends on how you send usage. We checked both in a Stripe sandbox on 3 December 2026:</p>
+      <ul>
+        <li><strong>One event at a time</strong> (<code>POST /v1/billing/meter_events</code>): Stripe checks the event before it answers. An unknown customer gets a 404; a missing customer key or value, a value that isn't a number, an unknown event name or too many payload keys get a 400. Your app sees the error. If your sender only logs it and moves on, the usage is lost quietly: record the response in your <a href="/guides/production-send-log/">send log</a> (<code>"outcome": "rejected", "status": 404</code>) and Billconcile reports each one as sent and refused, confirmed, with the error.</li>
+        <li><strong>The meter event stream</strong> (<code>/v2/billing/meter_event_stream</code>, for high volumes): Stripe answers 200 first and checks afterwards. An unknown customer, a missing value and an unknown event name were all accepted. Your send log says the event went through.</li>
+      </ul>
+      <p>Events Stripe refuses after accepting them are not counted. Stripe reports them later through two events: <code>v1.billing.meter.error_report_triggered</code> (a meter received invalid events) and <code>v1.billing.meter.no_meter_found</code> (no meter matches the event name). In our test the report arrived about two minutes after the event was sent.</p>
+      <p>Without those reports, Billconcile can only predict what Stripe counted, and it predicts these events as counted. With them, the refused event becomes a <b>confirmed</b> finding, and Stripe's own report is the evidence.</p>
+
+      <h2 id="get">1. Get the reports</h2>
+      <p>Simplest: let Billconcile read them. With <code>--stripe-meter-errors stripe</code> (or <code>assure.stripeMeterErrors: stripe</code>), it lists each meter’s events with <code>GET /v2/core/events?object_id=&lt;meter&gt;</code> and fetches every error report in full, GET only, with the same restricted key. Reports for events with no meter at all (<code>no_meter_found</code>) belong to no meter, so save those from an event destination. Or save them yourself; either of these works:</p>
+      <ul>
+        <li><strong>Error report events:</strong> list them with <code>GET /v2/core/events?object_id=&lt;meter id&gt;</code> (the v2 API needs a <code>Stripe-Version</code> header), or add an event destination for the two event types above in Stripe Workbench. Save each event as fetched (a single event, an array, <code>{"data": [...]}</code> or one per line). Each report gives the error count for every code, but only <em>a sample</em> of the events with their identifiers.</li>
+        <li><strong>The full list:</strong> if you have Stripe Sigma or Data Pipeline, export the invalid meter events table as CSV with an identifier column and an <code>error_code</code> column (<code>error_message</code> is optional). This lists every refused event, not just samples.</li>
+      </ul>
+      <p class="muted">Billconcile has read a real error report from a Stripe sandbox (test mode, December 2026), and its layout matched Stripe's documentation. The CSV export layout hasn't been checked against a real export yet. Billconcile is lenient about where fields sit and lists any entry it skipped.</p>
+
+      <h2 id="run">2. Run it with your send log</h2>
+      <p>Matching a refusal to your records needs the identifier your app sent, so add the <a href="/guides/production-send-log/">send log</a> as well:</p>
+<pre class="code"><span class="c">$ npx billconcile assure --recording sent.jsonl --stripe-meter-errors errors.json</span>
+Compared: your records against what was sent, event by event; ...;
+  Stripe's meter error reports (3 invalid events, 1 matched to what you sent).
+
+1 discrepancy: 1 confirmed, 0 potential, 0 to investigate.
+  Confirmed, not billed     50.00 USD
+
+Causes, largest first:
+  1. [high] 1 event was rejected by Stripe: the customer does not exist
+     in Stripe (acme): confirmed +50.00 USD
+     → Check the customer mapping, then resend with the right ID.
+
+  Event evt_2 was sent but the provider rejected it (meter_event_customer_not_found)
+  - provider_rejected errors.json: the provider's own error report lists
+    this identifier as invalid
+
+Warnings:
+  - Stripe's error reports carry samples: 1 of 3 invalid events have an
+    identifier Billconcile can match. For every one, export the invalid
+    events table from Stripe Sigma or Data Pipeline as CSV.</pre>
+      <p>To use it on every run, set <code>assure.stripeMeterErrors: errors.json</code> in the config.</p>
+
+      <h2 id="rules">What Billconcile does and doesn't conclude</h2>
+      <ul>
+        <li><strong>Only events in your send log are marked.</strong> A reported identifier that isn't there is listed as a warning, since it was sent outside the log or belongs to another period.</li>
+        <li><strong>A resend is not marked.</strong> An attempt under the same identifier that arrived after the report's validation window ended is a resend, and Stripe may have accepted it. Billconcile leaves it unmarked, and the finding stays potential.</li>
+        <li><strong>Counts beyond the samples are reported, not guessed.</strong> If Stripe says 40 events were invalid and samples 5, the report says so and finds those 5. It never spreads the other 35 over your customers.</li>
+        <li><strong>Too-old events aren't offered for resending.</strong> Stripe accepts events up to 35 days old, so the recovery is billing by hand.</li>
+      </ul>
+
+      <h2 id="codes">What each code means</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Code</th><th>Meaning</th><th>What to do</th></tr></thead>
+        <tbody>
+          <tr><td><code>meter_event_customer_not_found</code></td><td>The customer does not exist in Stripe</td><td>Check the customer mapping (deleted, test vs live, or another account), then resend.</td></tr>
+          <tr><td><code>meter_event_no_customer_defined</code></td><td>The event has no customer</td><td>Add the meter's customer key (<code>stripe_customer_id</code> by default) and resend.</td></tr>
+          <tr><td><code>meter_event_value_not_found</code></td><td>The event has no value</td><td>Add the meter's value key (<code>value</code> by default) and resend.</td></tr>
+          <tr><td><code>meter_event_invalid_value</code></td><td>The value is invalid</td><td>Send a whole number in the accepted range and resend.</td></tr>
+          <tr><td><code>meter_event_dimension_count_too_high</code></td><td>Too many dimensions</td><td>Drop the extra payload keys and resend.</td></tr>
+          <tr><td><code>archived_meter</code></td><td>The meter is archived</td><td>Send to the active meter, or reactivate it, then resend.</td></tr>
+          <tr><td><code>no_meter</code></td><td>No meter matches the event name</td><td>Check <code>event_name</code> against the meter, then resend.</td></tr>
+          <tr><td><code>timestamp_in_future</code></td><td>The event is dated in the future</td><td>Fix clocks and time zones: timestamps must be UTC.</td></tr>
+          <tr><td><code>timestamp_too_far_in_past</code></td><td>The event is too old</td><td>Send usage as it happens. Once too old, bill it by hand.</td></tr>
+        </tbody>
+      </table></div>
+      <p>Resending is always your decision: the <a href="/docs/#corrections">corrections pack</a> lists the events as files and Billconcile never sends them. Before an invoice closes, a corrected resend is billed the normal way. After it closes, <a href="/guides/how-discrepancies-work/#recover">bill it by hand</a>.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/how-discrepancies-work/">Next: How discrepancies work →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

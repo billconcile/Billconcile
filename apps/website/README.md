@@ -1,0 +1,76 @@
+# Billconcile website
+
+Static marketing site and the in-browser reconciliation demo (`/try/`), built with Vite.
+
+```bash
+npm run site          # dev server at http://127.0.0.1:5173 (from the repo root)
+npm run site:build    # static output in apps/website/dist/
+```
+
+| Page | Path |
+|---|---|
+| Home | `/` |
+| Docs | `/docs/` |
+| Guide: duplicate usage events | `/guides/duplicate-usage-events/` |
+
+`/try/` imports the engine from workspace sources, so it always matches the CLI.
+
+**Waitlist sign-ups:** set `VITE_SIGNUP_ENDPOINT` when building, or a `data-endpoint` attribute on a form, to a service that accepts `{"email","source"}` JSON POSTs. If neither is set, the form says sign-ups aren't connected and saves nothing.
+
+**Search and social metadata:** `src/seo.ts` adds a canonical URL, Open Graph and Twitter cards, structured data
+(JSON-LD), `sitemap.xml`, `robots.txt` and Cloudflare's `_headers` to every page in `src/pages.ts`. Each page's own
+`<title>` and meta description are the source. Build with `SITE_URL=https://your.domain npm run site:build`.
+- **Without `SITE_URL`** (local and preview builds): every page is `noindex`, in a meta tag and an `X-Robots-Tag`
+  header, with no canonical URLs, social cards, structured data or sitemap, so a preview never competes with the site.
+- **With `SITE_URL` on your own domain:** the `*.pages.dev` addresses (the project's and every preview's) answer
+  `X-Robots-Tag: noindex`, so only your domain is indexed. With `SITE_URL` on `pages.dev` itself, nothing is blocked.
+- **Sitemap dates** come from each page's last git commit (`lastmod`). In a shallow clone they are left out rather
+  than all set to the build day.
+- **`404.html`** is served by Cloudflare Pages, with status 404, for every address without a file. Without it,
+  Pages would answer unknown addresses with the home page and status 200, which search engines treat as a soft 404. It
+  is `noindex` and not in the sitemap.
+- **Placeholders:** a production build warns while any page still has a `data-placeholder` (privacy, support).
+
+`test/seo.test.ts` checks every page has its own title (at most 65 characters) and description (70 to 160), one
+`h1`, and no broken internal links, and checks the noindex and header rules above. A new page goes in `src/pages.ts`.
+
+**Social image:** `public/og.png` is rendered from `og/card.html`: `CHROME=/path/to/chromium npm run og -w @billconcile/website`.
+
+`dist/` deploys to any static host (Cloudflare Pages, Netlify, GitHub Pages, S3).
+
+## Deploy: Cloudflare Workers
+
+The GitLab repository is connected to the Cloudflare Worker `billconcile` (Workers Builds), which deploys every push
+to `main`. No tokens are kept in GitLab. Cloudflare runs `npx wrangler deploy` at the repository root, which reads
+`wrangler.jsonc`: it runs `npm run site:build`, then serves `apps/website/dist` as static assets (with `_headers` and
+the 404 page). Settings in Cloudflare:
+
+| Setting | Value |
+|---|---|
+| Build command | empty (`wrangler.jsonc` builds the site) |
+| Deploy command | `npx wrangler deploy` |
+| Root directory | the repository root (empty) |
+| Build variable `SITE_URL` | the site's https address. Without it every page is marked noindex |
+
+Node comes from `.node-version` (22).
+
+## Go live in search
+
+Once, when the site moves to its own domain:
+
+1. **Custom domain:** Cloudflare Pages → `billconcile` → Custom domains: add `<your domain>` and `www.<your domain>`.
+   Redirect `www` to the bare domain (or the reverse) with a Cloudflare redirect rule, so there is one address.
+2. **`SITE_URL`:** set the production `SITE_URL` to `https://<your domain>` and redeploy. Check the live site:
+   `curl -s https://<your domain>/robots.txt` names the sitemap, a page's source has
+   `<link rel="canonical" href="https://<your domain>/…">`, and `curl -sI https://billconcile.pages.dev/` shows
+   `x-robots-tag: noindex`.
+3. **Google Search Console:** add a **Domain** property for `<your domain>` and verify it with the DNS TXT record
+   Google gives (in Cloudflare DNS). Then Sitemaps → submit `https://<your domain>/sitemap.xml`, and use URL inspection →
+   Request indexing for the home page and `/guides/usage-based-billing-reconciliation/`.
+4. **Bing Webmaster Tools:** sign in and import the site from Search Console. This also covers DuckDuckGo and Yahoo,
+   which use Bing's index.
+5. **A week later:** Search Console → Pages shows what was indexed and why anything was not. "Crawled, currently not
+   indexed" on a few guides is normal for a new domain. Links from elsewhere (the GitLab README, the npm package page,
+   posts) are what move it.
+6. **Fill in the placeholders** on `/privacy/` and `/support/` first (the build warns while they remain): those pages
+   are indexed as they are.

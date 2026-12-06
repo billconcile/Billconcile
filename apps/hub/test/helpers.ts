@@ -1,0 +1,82 @@
+import { join } from 'node:path';
+import { createHubApp, type HubConfig } from '../src/app.js';
+import { randomBytes } from 'node:crypto';
+import { createPgliteDb, createPostgresDb, migrate, type Db } from '../src/db.js';
+import { silentLogger } from '../src/log.js';
+import { MemoryMailer } from '../src/mail.js';
+import { main } from '../../../packages/cli/src/cli.js';
+
+export const BASE = 'http://hub.test';
+export const EX = join(__dirname, '../../../examples/revenue-assurance');
+
+/**
+ * The database for one test hub: an embedded Postgres (PGlite) by default; with HUB_TEST_DATABASE_URL (a server
+ * the tests may create databases on), a fresh database on a real Postgres, so CI also runs everything there.
+ */
+export async function testDb(): Promise<Db> {
+  const admin = process.env.HUB_TEST_DATABASE_URL;
+  if (!admin) return createPgliteDb();
+  const { default: pg } = await import('pg');
+  const name = `mt_test_${randomBytes(6).toString('hex')}`;
+  const client = new pg.Client({ connectionString: admin });
+  await client.connect();
+  await client.query(`create database ${name}`);
+  await client.end();
+  const url = new URL(admin);
+  url.pathname = `/${name}`;
+  return createPostgresDb(url.toString());
+}
+
+export async function startHub(extra: Partial<HubConfig> = {}) {
+  const db: Db = await testDb();
+  await migrate(db);
+  const mailer = new MemoryMailer();
+  const app = createHubApp({ db, mailer, log: silentLogger, baseUrl: BASE, secure: false, ...extra });
+
+  class Browser {
+    cookie = '';
+    async get(path: string) {
+      const res = await app.request(`${BASE}${path}`, { headers: this.cookie ? { Cookie: this.cookie } : {} });
+      return { res, text: await res.text() };
+    }
+    async csrf() { return /name="csrf" value="([0-9a-f]{32})"/.exec((await this.get('/onboarding')).text)![1]!; }
+    async post(path: string, form: Record<string, string>) {
+      const body = new URLSearchParams(form);
+      if (this.cookie) body.set('csrf', await this.csrf());
+      const res = await app.request(`${BASE}${path}`, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: BASE, ...(this.cookie ? { Cookie: this.cookie } : {}) } });
+      return { res, text: await res.text() };
+    }
+    async signIn(email: string) {
+      await this.post('/login', { email });
+      const link = /http:\/\/hub\.test(\/auth\/verify\?token=\S+)/.exec(mailer.sent.filter((m) => m.to === email).at(-1)!.text)![1]!;
+      // The link opens a page with a button; signing in is the POST (a mail scanner's GET signs nobody in).
+      const token = new URL(`${BASE}${link}`).searchParams.get('token')!;
+      const res = await app.request(`${BASE}/auth/verify`, { method: 'POST', body: new URLSearchParams({ token }), headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: BASE } });
+      this.cookie = /bc_session=[^;]+/.exec(res.headers.get('set-cookie')!)![0];
+      return this;
+    }
+    async setUp(org: string) {
+      const { res } = await this.post('/onboarding', { org, project: 'Production billing' });
+      const loc = res.headers.get('location')!;
+      const orgId = /\/o\/([0-9a-f-]+)\//.exec(loc)![1]!;
+      const created = await this.post(`${loc}/connect/token`, { name: 'CI' });
+      return { orgId, base: loc, token: /(bck_[0-9A-Za-z]{43})/.exec(created.text)![1]! };
+    }
+  }
+
+  /** Runs `billconcile assure` against the example, uploading to this hub. */
+  async function assure(token: string, args: string[] = []) {
+    let out = '';
+    let err = '';
+    const code = await main(['assure', '-c', join(EX, 'billconcile.yml'), '--upload', '--hub-url', 'http://localhost', '--fail-on', 'never', ...args], {
+      stdout: (s) => { out += s; }, stderr: (s) => { err += s; }, color: false, env: { BILLCONCILE_HUB_TOKEN: token },
+      hubFetch: async (url, init) => {
+        const res = await app.request(url.replace('http://localhost', BASE), { method: init.method, headers: init.headers, ...(init.body ? { body: init.body } : {}) });
+        return { status: res.status, text: () => res.text() };
+      },
+    });
+    return { code, out, err };
+  }
+  const api = (token: string, path: string) => app.request(`${BASE}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  return { db, mailer, app, Browser, assure, api };
+}

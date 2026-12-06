@@ -1,0 +1,38 @@
+name: Release
+
+# Publishes the packages to npm with provenance, through npm trusted publishing (OIDC): no npm token is stored in the
+# repository. Runs only when started by hand (Actions → Release → Run workflow) on a tag that matches the version.
+# Before the first run, on npmjs.com, add this repository and workflow file as a trusted publisher for each
+# @billconcile package (RELEASING.md). Provenance shows where a package was built, not that it is correct.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "publish" to publish to npm'
+        required: true
+
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing and provenance
+
+jobs:
+  publish:
+    if: github.event.inputs.confirm == 'publish' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5 or later.
+      - run: npm install -g npm@latest
+      - run: npm ci
+      - name: Tag matches the packages' version
+        run: |
+          v=$(node -p "require('./packages/cli/package.json').version")
+          [ "${GITHUB_REF_NAME}" = "v$v" ] || { echo "Tag ${GITHUB_REF_NAME} is not v$v"; exit 1; }
+      - run: scripts/release.sh --publish
+        env:
+          NPM_CONFIG_PROVENANCE: 'true'

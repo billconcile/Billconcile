@@ -1,0 +1,16 @@
+// Cloudflare Workers Builds deploys the website from here (`npx wrangler deploy` at the repository root).
+// The site is static: Workers static assets serve apps/website/dist, with its _headers and 404.html.
+// `build.command` builds it first, so the deploy works whatever the dashboard's build command is.
+// Set SITE_URL as a build variable in Cloudflare (Settings → Build → Variables) to the site's https address:
+// without it the build marks every page noindex and leaves out the sitemap.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "billconcile",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "npm run site:build" },
+  "assets": {
+    "directory": "./apps/website/dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

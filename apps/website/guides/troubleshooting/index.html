@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Troubleshooting Billconcile · Billconcile</title>
+  <meta name="description" content="Every message Billconcile might show you while setting up and running revenue assurance, and what to do about it.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Reference</span>
+      <h1>Troubleshooting</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>5 minute read</span></div>
+
+      <p class="lede">Messages are listed as Billconcile prints them. Start with <code>npx billconcile ledger check</code>: most problems show up there first, with the row.</p>
+      <h2 id="setup">Setting up</h2>
+<h3 id="no-config"><code>there is no billconcile.yml here</code></h3>
+      <p>Run <code>npx billconcile init</code> in the folder you run from, or pass <code>-c path/to/billconcile.yml</code>.</p>
+<h3 id="no-ledger"><code>No usage export: pass --ledger, or set assure.ledger in the config</code></h3>
+      <p>Set <code>assure.ledger</code> to your export’s path, relative to the config. <a href="/guides/export-your-usage/">Export your usage</a>.</p>
+<h3 id="no-period"><code>No period: pass --period last-month …</code></h3>
+      <p>Set <code>assure.period</code> (for example <code>last-month</code>), or pass <code>--period</code>.</p>
+<h3 id="plans"><code>Several plans are defined (…); choose one with --plan</code></h3>
+      <p>Set <code>assure.plan</code>. If customers are on different plans, give <code>assure.customerPlans</code> a CSV of <code>customer,plan</code>.</p>
+<h2 id="keys">Keys and access</h2>
+<h3 id="live-consent"><code>That is a LIVE key. Reading live billing data needs explicit consent</code></h3>
+      <p>You used a restricted live key (<code>rk_live_</code>) without consent. Add <code>allowLiveRead: true</code> to <code>assure</code>, or pass <code>--allow-live-read</code>. Billconcile still only reads.</p>
+<h3 id="live-secret"><code>Refusing a live SECRET key</code></h3>
+      <p>Full secret keys (<code>sk_live_</code>) can change anything, so they are always refused. Create a restricted key with <b>Read</b> on Billing Meters, Invoices, Prices (and Customers if you map by metadata), and nothing else.</p>
+<h3 id="no-stripe-key"><code>No Stripe key. Set STRIPE_SECRET_KEY …</code></h3>
+      <p>Set the variable in the environment that runs the command. Keys never go in the config file.</p>
+<h3 id="no-metronome"><code>No Metronome token. Set METRONOME_API_TOKEN …</code></h3>
+      <p>Create one under Connections → API tokens, ideally scoped read-only by Metronome support.</p>
+<h3 id="midnight"><code>must be a UTC midnight for Metronome usage queries</code></h3>
+      <p>Metronome answers usage for whole UTC days. Use a period like <code>2026-01</code> or <code>last-month</code>, or dates without times.</p>
+<h3 id="scan-skipped"><code>billconcile scan</code>: <code>Not compared: … transforms the quantity (packages)</code></h3>
+      <p>The scan compares invoice quantities with meter totals. A price that bundles units into packages, or a meter that bills the last value instead of a sum, can't be compared that way, so it is listed and left out. Draft invoices are left out too, since their usage can still change. Use <code>billconcile assure</code> with invoices for these.</p>
+<h3 id="scan-potential"><code>billconcile scan</code>: a gap is potential, not confirmed</h3>
+      <p>Stripe's meter totals can only be read by the whole minute. When an invoice line's period doesn't start and end on a whole minute, events near its edges may belong to the next or previous period, so the gap stays potential. Billed more than counted is always potential: check before crediting.</p>
+<h3 id="no-error-code"><code>no error code column (error_code or code)</code></h3>
+      <p>The CSV given to <code>--stripe-meter-errors</code> needs an <code>error_code</code> (or <code>code</code>) column, and ideally an <code>identifier</code> column. <a href="/guides/stripe-rejected-events/#get">Getting the reports</a>.</p>
+<h3 id="samples"><code>Stripe's error reports carry samples: 1 of 3 invalid events have an identifier</code></h3>
+      <p>Error report events list only a few sample events. Billconcile finds those and reports the total, but can't name the rest. Export the invalid events table from Stripe Sigma or Data Pipeline for the full list.</p>
+<h2 id="ledger">Your usage export</h2>
+<h3 id="no-customer"><code>no customer column (one of customer, customer_id, …)</code></h3>
+      <p>Rename the column in your query (<code>select account_id as customer …</code>), or use one of the <a href="/guides/export-your-usage/#columns">recognised names</a>.</p>
+<h3 id="quantity"><code>quantity "…" is not a decimal number</code></h3>
+      <p>Quantities must be plain numbers: <code>1200</code> or <code>0.5</code>, without thousands separators, currency or units. Export the raw column rather than a formatted one.</p>
+<h3 id="no-zone"><code>timestamps have no timezone, so the period they fall in is ambiguous</code></h3>
+      <p>Export UTC with a zone: <code>PGTZ=UTC</code> with a <code>timestamptz</code> column in Postgres, <code>format_timestamp("%Y-%m-%dT%H:%M:%SZ", …)</code> in BigQuery. <a href="/guides/export-your-usage/#time">Timestamps</a>.</p>
+<h3 id="millis"><code>timestamps look like milliseconds</code></h3>
+      <p>Divide by 1000, or export ISO-8601.</p>
+<h3 id="no-rows"><code>No row falls inside … Is the period right?</code></h3>
+      <p>The export and the period don’t overlap: check <code>--period</code>, and that the export query covers the same month in UTC.</p>
+<h2 id="findings">Findings that look wrong</h2>
+<h3 id="everything">Every customer has a finding</h3>
+      <p>Usually a mismatch of scope, not real losses: the export covers a different period, a different meter, or test traffic. Check the period, mark internal usage <code>billable=false</code>, and check <code>meter.eventName</code>. If your IDs differ from the provider’s, <a href="/guides/map-customer-ids/">map them</a>.</p>
+<h3 id="no-billing"><code>No billing customer</code></h3>
+      <p>Usage from a customer the provider doesn’t know. Either a real gap (someone uses the product and isn’t billed) or a missing mapping. Add them to the customer map, or mark the rows <code>billable=false</code> if they’re free.</p>
+<h3 id="investigate"><code>To investigate</code></h3>
+      <p>The totals differ and no event explains it, usually because there is no send log. These are never counted as losses. <a href="/guides/production-send-log/">Add a send log</a> and the next run names the events.</p>
+<h3 id="too-old"><code>arrived too old for the provider to accept</code></h3>
+      <p>Usage sent after the provider’s age limit (Stripe 35 days) is refused. Send usage as it happens, and alert on a growing backlog. What was refused can only be billed by hand now.</p>
+<h2 id="hub">The hub</h2>
+<h3 id="hub-token"><code>--upload needs BILLCONCILE_HUB_TOKEN</code></h3>
+      <p>Create a token on the project’s Connect page and set <code>BILLCONCILE_HUB_TOKEN</code> and <code>BILLCONCILE_HUB_URL</code>.</p>
+<h3 id="hub-https"><code>the hub address must use https</code></h3>
+      <p>Plain http is only allowed for localhost, so tokens never cross the network unencrypted.</p>
+<h3 id="hub-refused"><code>the hub refused the request (HTTP 401)</code></h3>
+      <p>The token was revoked or mistyped. Create a new one.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

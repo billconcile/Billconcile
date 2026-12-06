@@ -1,0 +1,51 @@
+{
+  "name": "billconcile",
+  "version": "0.1.0",
+  "description": "Billing assertions for usage-based pricing. Test your billing before it costs you money.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/billconcile/Billconcile.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/billconcile/Billconcile/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/billconcile/Billconcile/issues"
+  },
+  "type": "module",
+  "bin": {
+    "billconcile": "dist/bin.js"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@billconcile/core": "0.1.0",
+    "@billconcile/pricing-engine": "0.1.0",
+    "commander": "^14.0.0",
+    "@billconcile/stripe": "0.1.0",
+    "@billconcile/recorder": "0.1.0",
+    "@billconcile/metronome": "0.1.0",
+    "@billconcile/providers": "0.1.0"
+  },
+  "optionalDependencies": {
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "billing",
+    "usage-based-billing",
+    "metered-billing",
+    "stripe",
+    "metronome",
+    "revenue-assurance",
+    "reconciliation"
+  ]
+}

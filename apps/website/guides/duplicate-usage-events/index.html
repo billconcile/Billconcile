@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Stop retries from billing usage twice · Billconcile</title>
+  <meta name="description" content="Why retries double-bill usage-based customers, how Stripe meter event identifiers and the 24-hour dedupe window behave, and how to test it.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Guide · Usage-based billing</span>
+      <h1>How to stop retried requests from being billed twice</h1>
+      <div class="article-meta"><span>Updated November 2026</span><span>7 minute read</span></div>
+      <p class="lede">Most double-billing in usage-based pricing comes from a single choice: which identifier a retry carries. Get it right and both your own pipeline and Stripe will drop the duplicate. Get it wrong and nothing will, and no error is logged.</p>
+
+      <h2 id="what-happens">What actually happens</h2>
+      <p>A client sends a request, your API does the work, and you record a usage event. The response is slow or the connection drops, so the client retries. Your API does the work again, or recognizes it already did, and records another usage event.</p>
+      <p>Whether the customer is billed once or twice depends only on whether the two events share an identifier.</p>
+      <table>
+        <thead><tr><th>Retry carries</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td>A fresh event ID generated per attempt</td><td>Billed twice. The platform sees two different events.</td></tr>
+          <tr><td>The original request's ID, sent within the dedupe window</td><td>Billed once. The repeat is dropped.</td></tr>
+          <tr><td>The original request's ID, sent after the dedupe window</td><td>Billed twice. The window forgot the first one.</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="stripe">How Stripe handles it</h2>
+      <p>Stripe Billing Meters deduplicate on the meter event's <code>identifier</code>. Stripe enforces uniqueness <a href="https://docs.stripe.com/api/billing/meter-event/create" rel="noopener">within a rolling 24-hour period</a> and rejects a repeat with a <code>duplicate_meter_event</code> error. Three consequences follow:</p>
+      <ul>
+        <li><strong>Stripe can only deduplicate what you label as the same.</strong> If the identifier is generated per attempt, every retry is new usage.</li>
+        <li><strong>The protection expires after a day.</strong> A dead-letter queue replayed on Monday morning, or a backfill job, can resend Friday's events with valid identifiers and have them counted again.</li>
+        <li><strong>Identifiers are shared across the whole account.</strong> They are not scoped to a customer. If two customers' requests produce the same identifier, the second is rejected as a duplicate and that usage is never billed. Billconcile confirmed this against Stripe test mode.</li>
+      </ul>
+      <p>Stripe can <a href="https://docs.stripe.com/api/billing/meter-event-adjustment" rel="noopener">cancel a meter event</a> only within 24 hours of receiving it, and cancelling never changes an invoice that is already finalized. By the time a customer notices a double charge, an adjustment is usually no longer possible.</p>
+
+      <h2 id="fix">The fix</h2>
+      <ol>
+        <li><strong>Derive the identifier from the customer and the request, not the attempt.</strong> Use the client's idempotency key or your request ID, plus anything that makes the unit of usage unique, such as <code>req_5521:tokens</code>. Never call a random ID generator at the point of sending.</li>
+        <li><strong>Keep your own ledger of sent identifiers for longer than 24 hours.</strong> Check it before sending, so replays and backfills are dropped no matter what the platform's window is.</li>
+        <li><strong>Treat the platform's duplicate error as success.</strong> It means the usage is already recorded. Retrying or alerting on it creates noise.</li>
+        <li><strong>Test all three cases.</strong> A retry with the same ID, a retry with a fresh ID, and a replay after 25 hours. The second and third should fail your tests if your pipeline is wrong.</li>
+      </ol>
+
+      <h2 id="test">Test it with Billconcile</h2>
+      <p>These scenarios pin down the behavior. The first passes only if retries reuse the request's key. The second documents what a replay outside the window does, so a change to your ledger shows up as a failing test.</p>
+<pre class="code"><span class="k">- name:</span> retried request is billed once
+  <span class="k">plan:</span> simple
+  <span class="k">period:</span> { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+  <span class="k">defaults:</span> { customer: cus_a }
+  <span class="k">events:</span>
+    - { id: evt_1, idempotencyKey: req_123, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+    - { id: evt_1_retry, idempotencyKey: req_123, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:30Z" }
+  <span class="k">expect:</span> { usage: 100, events: { duplicate: 1 } }
+
+<span class="k">- name:</span> replay after 25 hours is counted again by a 24h window
+  <span class="k">plan:</span> simple
+  <span class="k">period:</span> { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+  <span class="k">defaults:</span> { customer: cus_a }
+  <span class="k">events:</span>
+    - { id: evt_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+    - { id: evt_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-06T11:00:00Z" }
+  <span class="k">expect:</span> { usage: 200 }</pre>
+      <p>If your own ledger deduplicates forever, set <code>meter.dedupeWindowHours: null</code> and change the second expectation to <code>usage: 100</code>. When an expectation is wrong, Billconcile names the events involved:</p>
+<pre class="code"><span class="f">✗</span> webhook retry should be billed once
+    usage: expected 140, got 200 <span class="f">(+60)</span>
+    → Events evt_9f1, evt_a07 have the same customer, quantity and timestamp
+      but different identifiers, so all were counted. If they are retries
+      of one request, send the same idempotencyKey.</pre>
+      <h3>Test your real retry code</h3>
+      <p>Hand-written events show what the platform does. To check what <em>your</em> code does, run its own tests under the recording server and lose a response after the platform accepted it. That is the moment a retry double-bills. Point your Stripe SDK's base URL at the printed address, then assert on the recording with <code>eventsFile</code>:</p>
+<pre class="code"><span class="c">$ npx billconcile record -o recordings/usage.jsonl --lose-responses 2 -- pytest tests/test_usage.py</span>
+<span class="c">$ npx billconcile run</span>
+<span class="f">✗</span> every request is billed once
+    customers.cus_a.usage: expected 6, got 8 <span class="f">(+2)</span>
+    → cus_a's excess of 2 equals one event that repeats an earlier quantity
+      seconds later under a new identifier. If these are retries, the
+      identifier must stay the same across attempts.</pre>
+      <p>See <a href="/docs/#recorded">Test what your app sends</a> for SDK settings in each language.</p>
+
+      <p>In production, <code>billconcile assure</code> finds these retries in your real usage. See <a href="/guides/how-discrepancies-work/">how discrepancies are found and priced</a>.</p>
+
+      <h2 id="checklist">Checklist</h2>
+      <ul>
+        <li>The meter event identifier is derived from the customer and the request, never generated per attempt.</li>
+        <li>Your pipeline remembers sent identifiers longer than the platform's 24-hour window.</li>
+        <li>A duplicate error from the platform is logged as success.</li>
+        <li>Tests cover a same-ID retry, a fresh-ID retry and a replay after 25 hours.</li>
+        <li>Your real retry code is tested with a lost response, not only hand-written events.</li>
+        <li>A baseline in CI flags any pull request that changes billed usage.</li>
+      </ul>
+    </article>
+  </main>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

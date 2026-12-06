@@ -1,0 +1,53 @@
+{
+  "name": "@billconcile/stripe",
+  "version": "0.1.0",
+  "description": "Stripe test-mode verification for Billconcile: checks Stripe's recorded usage against Billconcile's model.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/billconcile/Billconcile.git",
+    "directory": "packages/stripe"
+  },
+  "homepage": "https://github.com/billconcile/Billconcile/tree/main/packages/stripe#readme",
+  "bugs": {
+    "url": "https://github.com/billconcile/Billconcile/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@billconcile/core": "0.1.0",
+    "@billconcile/pricing-engine": "0.1.0",
+    "decimal.js": "^10.6.0",
+    "yaml": "^2.9.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "billing",
+    "usage-based-billing",
+    "metered-billing",
+    "stripe",
+    "metronome",
+    "revenue-assurance",
+    "reconciliation"
+  ]
+}

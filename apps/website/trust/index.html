@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Trust model: read-only billing access · Billconcile</title>
+  <meta name="description" content="What Billconcile reads, what it never does, where your data goes, and how to check each claim yourself, instead of a certificate.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Trust model</span>
+      <h1>What Billconcile can touch, and how to check</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Billconcile is built by one developer and has no SOC 2 report. So it is designed to need as little trust as possible, and every claim on this page points at something you can check yourself: the source code, the requests it sends, and what the hub stores.</p>
+
+      <h2 id="runs">Where it runs</h2>
+      <p>The CLI runs on your machine or in your own CI job. It reads your usage export from disk and calls your billing provider directly with a key you provide. Nothing goes to a Billconcile service unless you upload a report to the hosted hub with <code>--upload</code>. Self-hosted use is free and MIT-licensed, so you can read and build every line that runs.</p>
+
+      <h2 id="reads">What it reads, and the limits enforced in code</h2>
+      <ul>
+        <li><strong>Live data only with consent.</strong> A live key is refused unless you pass <code>--allow-live-read</code>.</li>
+        <li><strong>Stripe:</strong> a live secret key (<code>sk_live_</code>) is always refused. A restricted key (<code>rk_live_</code>) is accepted for reading only, and the client refuses any request other than GET before it leaves your machine. Read access to Billing Meters, Invoices and Prices is enough (and Customers, if you map customers by metadata).</li>
+        <li><strong>Metronome:</strong> every token is treated as live, so <code>--allow-live-read</code> is always required, and only GET plus named queries that Metronome exposes as POST but that only read are sent: usage (<code>/v1/usage</code>), and rates, rate cards and products for <code>drift</code> and <code>import</code>. Any other POST is refused before it is sent.</li>
+        <li><strong>Lago, Orb, OpenMeter, Polar, Chargebee:</strong> GET only.</li>
+        <li><strong>Your database</strong> (<code>billconcile ledger export</code>, optional): one SELECT, in a read-only transaction that is rolled back, with a statement timeout. The connection string is read from an environment variable, never the command line, and never printed. Use a database user that can only read the usage table.</li>
+        <li><strong>Writes</strong> happen only in <code>billconcile stripe probe</code>, which accepts test-mode keys only. Writing a config file (<code>import</code>, <code>customers suggest -o</code>) changes your files, not your provider.</li>
+      </ul>
+      <p>What each provider’s client reads, and which facts about each provider are verified, is on the <a href="/providers/">provider matrix</a>.</p>
+
+      <h2 id="never">What it never does</h2>
+      <ul>
+        <li>Write to a live billing account.</li>
+        <li>Send usage, cancel events, issue invoice items, credits or refunds. The corrections pack is a set of files for you to review; acting on it is your decision and your action.</li>
+        <li>Send your keys or your usage export anywhere but your provider.</li>
+        <li>Report a potential finding as confirmed money. Confirmed amounts are proven by your data; potential ones are shown apart and never added in.</li>
+      </ul>
+
+      <h2 id="accuracy">How accurate it is</h2>
+      <p>Billconcile is measured, not just tested: generated billing months with planted faults whose answers are written down first, scored on every change. On the last run every planted fault was found, every amount was exact and clean months raised nothing. It runs on generated data; real customers’ data will be the next measure.</p>
+
+      <h2 id="hub">What the hosted hub stores</h2>
+      <ul>
+        <li><strong>Reports only:</strong> findings with customer IDs, amounts and evidence lines, comments your team writes on them, and run summaries. Never your usage export or raw events.</li>
+        <li><strong>No provider credentials, unless you choose the hosted scan.</strong> The hosted scan is off unless the hub’s operator enables it, and then an admin connects Stripe for a project. Without it the hub holds no provider credential.
+          <ul>
+            <li><strong>Live accounts connect through Stripe</strong>, with the Billconcile Stripe App (OAuth). Stripe shows you what it may read: invoices, prices, billing meters and their usage totals. All four are <em>read</em> permissions, so Stripe itself refuses any write from it, whatever happens on our side. You can revoke it any time by uninstalling the app in your Stripe Dashboard.</li>
+            <li><strong>What the hub keeps:</strong> only a refresh token, encrypted. Each scan exchanges it for an access token that expires within an hour and exists only in memory during the scan. If Stripe stops accepting the connection, the hub deletes it and tells you.</li>
+            <li><strong>A pasted key is for test mode only:</strong> a restricted test key (<code>rk_test_</code>), to try it on test data. Pasted live keys are refused, because the hub cannot check what a pasted key may do, it never expires, and Stripe does not list it among your installed apps.</li>
+            <li>Every scan sends GET requests only. Connecting, disconnecting and saving a key are recorded in the audit log.</li>
+          </ul>
+        </li>
+        <li><strong>Separate organizations:</strong> every table holding an organization’s data has a row-level security policy in Postgres, so a query can only see the organization it runs for.</li>
+        <li><strong>Secrets it must keep are encrypted:</strong> Slack webhook URLs and hosted-scan Stripe credentials are stored with AES-256-GCM under a key held outside the database. A Stripe credential is also bound to its project, so a copy moved to another project’s row cannot be decrypted. API tokens, sign-in links and sessions are stored only as hashes.</li>
+        <li><strong>Logs</strong> hold IDs, routes, statuses and durations: no secrets, emails or report contents.</li>
+        <li><strong>Retention and exit:</strong> reports are deleted after a retention period you set (30 days to 10 years; 400 by default). Admins can export everything as JSON and delete the organization.</li>
+      </ul>
+
+      <h2 id="check">How to check it yourself</h2>
+      <ul>
+        <li>Read the code that enforces the read-only rules: <code>packages/stripe/src/client.ts</code> and the Metronome client, each with tests.</li>
+        <li>Run with a test-mode key first, or behind a proxy that logs requests, and see that only reads are sent.</li>
+        <li>Use <code>--json</code> or <code>-o report.json</code> and read the exact report before you choose to upload it.</li>
+        <li>Self-host the hub (<code>apps/hub</code>) if reports must stay in your infrastructure.</li>
+      </ul>
+
+      <h2 id="report">Reporting a problem</h2>
+      <p>If you find a way Billconcile could write to a live account, leak a key or show one organization another’s data, please report it privately before publishing it, through the project’s security contact in the repository.</p>
+      <nav class="guide-next" aria-label="More"><a href="/docs/#security">Security in the docs</a><a href="/providers/">Provider matrix →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/" aria-current="page">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

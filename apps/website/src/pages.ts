@@ -1,0 +1,30 @@
+// Every page the site builds: Vite's inputs, the sitemap, and the SEO and link tests all read this list.
+import { fileURLToPath } from 'node:url';
+
+const here = (p: string) => fileURLToPath(new URL(`../${p}`, import.meta.url));
+
+export const pages: Record<string, string> = {
+  home: here('index.html'),
+  docs: here('docs/index.html'),
+  guideDuplicates: here('guides/duplicate-usage-events/index.html'),
+  guideDiscrepancies: here('guides/how-discrepancies-work/index.html'),
+  tryIt: here('try/index.html'),
+  guides: here('guides/index.html'),
+  guideQuickStripe: here('guides/quick-start-stripe/index.html'),
+  guideQuickMetronome: here('guides/quick-start-metronome/index.html'),
+  guideExport: here('guides/export-your-usage/index.html'),
+  guideCustomers: here('guides/map-customer-ids/index.html'),
+  guideConfig: here('guides/config-reference/index.html'),
+  guideDaily: here('guides/run-it-every-day/index.html'),
+  guideSendLog: here('guides/production-send-log/index.html'),
+  guideTesting: here('guides/test-your-integration/index.html'),
+  guideTroubleshooting: here('guides/troubleshooting/index.html'),
+  guideOtherProviders: here('guides/other-providers/index.html'),
+  guideRejected: here('guides/stripe-rejected-events/index.html'),
+  guideMigrate: here('guides/switch-billing-providers/index.html'),
+  guideReconciliation: here('guides/usage-based-billing-reconciliation/index.html'),
+  providers: here('providers/index.html'),
+  trust: here('trust/index.html'),
+  privacy: here('privacy/index.html'),
+  support: here('support/index.html'),
+};

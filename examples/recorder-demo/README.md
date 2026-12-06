@@ -1,0 +1,23 @@
+# Recorder demo: test what your app actually sends
+
+`src/usage-reporter.mjs` is ordinary application code: it reports API usage to Stripe Billing Meters and
+retries on network errors and 5xx. `record.mjs` is the app's own test. It drives that code through
+`@billconcile/recorder`, with two faults injected (a lost response after Stripe accepted the request, and a
+503), and records every meter event the app sent. `billing-tests.yml` asserts what Stripe would bill for them.
+
+```bash
+node examples/recorder-demo/record.mjs
+npx billconcile run examples/recorder-demo/billing-tests.yml
+```
+
+Introduce one of these common bugs in `src/usage-reporter.mjs` and the run fails, explaining why:
+
+| Change | Result |
+|---|---|
+| `const identifier = crypto.randomUUID();` | The retry after the lost response is billed twice (usage 8, not 6) |
+| `const identifier = requestId;` | Identifiers are account-wide, so cus_demo_b's usage is dropped |
+| `timestamp: String(now().getTime())` | Every event is rejected: Stripe expects unix seconds |
+
+`examples/recorder-demo/test/demo.test.ts` runs exactly these mutations in CI.
+
+For apps in other languages, see [the Python version](../recorder-demo-python/README.md), which uses `billconcile record`.

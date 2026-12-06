@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Usage-based billing guides · Billconcile</title>
+  <meta name="description" content="Quick starts and guides for Billconcile: set up revenue assurance with Stripe or Metronome, export your usage, map customers, run it every day.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Guides</span>
+      <h1>Guides</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>2 minute read</span></div>
+
+      <p class="lede">Start with a quick start: about 30 minutes from nothing to your first report. The other guides go deeper into one step each.</p>
+
+      <h2 id="start">Start here</h2>
+      <div class="guide-cards">
+        <a class="guide-card" href="/guides/usage-based-billing-reconciliation/"><b>Usage-based billing reconciliation: a checklist</b><span>The four ledgers, eleven steps, the SQL for doing it by hand, and the mistakes that make a reconciliation lie.</span></a>
+        <a class="guide-card" href="/guides/quick-start-stripe/"><b>Quick start: Stripe</b><span>A five-minute scan with a read-only key, then your first full report. 30 minutes.</span></a>
+        <a class="guide-card" href="/guides/quick-start-metronome/"><b>Quick start: Metronome</b><span>The same with Metronome. 30 minutes.</span></a>
+        <a class="guide-card" href="/providers/"><b>Provider verification matrix</b><span>Duplicates, time limits, invoice close: what each provider does, and whether it is verified.</span></a>
+        <a class="guide-card" href="/guides/switch-billing-providers/"><b>Switch billing providers safely</b><span>Compare every customer’s invoice on the old and new provider before you cut over, with a report finance can sign off.</span></a>
+        <a class="guide-card" href="/guides/other-providers/"><b>Quick start: Lago, Orb, OpenMeter, Polar, Chargebee</b><span>Link your plan, set the key, run. 15 minutes.</span></a>
+        <a class="guide-card" href="/try/"><b>Try it in your browser</b><span>A sample report, or your own files, with nothing to install.</span></a>
+      </div>
+
+      <h2 id="setup">Set up</h2>
+      <div class="guide-cards">
+        <a class="guide-card" href="/guides/export-your-usage/"><b>Export your usage</b><span>The file Billconcile compares against: columns, IDs, SQL for Postgres, BigQuery and Snowflake.</span></a>
+        <a class="guide-card" href="/guides/map-customer-ids/"><b>Map your customer IDs</b><span>When your records say <code>acct_123</code> and Stripe says <code>cus_ABC</code>.</span></a>
+        <a class="guide-card" href="/guides/config-reference/"><b>Config reference</b><span>Every setting in <code>billconcile.yml</code>, with a complete example.</span></a>
+      </div>
+
+      <h2 id="run">Run it</h2>
+      <div class="guide-cards">
+        <a class="guide-card" href="/guides/run-it-every-day/"><b>Run it every day</b><span>GitHub Actions, GitLab CI or cron, with alerts through the hub.</span></a>
+        <a class="guide-card" href="/guides/production-send-log/"><b>Name the event in production</b><span>A two-line send log, so findings say which event went missing.</span></a>
+        <a class="guide-card" href="/guides/troubleshooting/"><b>Troubleshooting</b><span>Every message you might see, and what to do about it.</span></a>
+      </div>
+
+      <h2 id="understand">Understand the findings</h2>
+      <div class="guide-cards">
+        <a class="guide-card" href="/guides/how-discrepancies-work/"><b>How discrepancies work</b><span>Matching, categories, confirmed vs potential, money and deadlines, chain coverage and outcomes.</span></a>
+        <a class="guide-card" href="/guides/stripe-rejected-events/"><b>Find usage Stripe refused</b><span>Events Stripe refused, at once or after accepting them: find and price each one.</span></a>
+        <a class="guide-card" href="/guides/duplicate-usage-events/"><b>Stop retries billing twice</b><span>The most common cause of double billing, and the fix.</span></a>
+      </div>
+
+      <h2 id="test">Test your integration</h2>
+      <div class="guide-cards">
+        <a class="guide-card" href="/guides/test-your-integration/"><b>Test your integration</b><span>Catch billing bugs in pull requests: record your app's usage requests in its own tests, and check webhooks.</span></a>
+      </div>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/" aria-current="page">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

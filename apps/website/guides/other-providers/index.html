@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reconcile Lago, Orb, OpenMeter, Polar, Chargebee · Billconcile</title>
+  <meta name="description" content="Revenue assurance with Lago, Orb, OpenMeter, Polar or Chargebee: link your plan, set the key, run assure.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Quick start · Other providers</span>
+      <h1>Lago, Orb, OpenMeter, Polar and Chargebee</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>4 minute read</span></div>
+
+      <p class="lede">The same report as with Stripe: what your provider counted and invoiced, against what your app recorded. Three steps: link the plan, set the key, run.</p>
+
+      <h2 id="link">1. Link your plan to the provider</h2>
+      <p>Start from <code>npx billconcile init --provider lago</code> (or <code>orb</code>, <code>openmeter</code>, <code>polar</code>, <code>chargebee</code>): it writes all of this for you, with placeholders. Then fill in where the plan’s usage is counted:</p>
+<pre class="code">plans:
+  pro:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.002" }
+    lago: { billableMetric: api_calls }                 <span class="c"># Lago: the billable metric's code</span>
+    <span class="c"># orb: { billableMetric: bm_... }                  Orb: the billable metric's ID</span>
+    <span class="c"># openmeter: { meter: tokens }                     OpenMeter: the meter's slug</span>
+    <span class="c"># polar: { meter: ..., price: ... }                Polar: the meter ID and the metered price ID</span>
+    <span class="c"># chargebee: { itemPrice: tokens-USD-monthly }     Chargebee: the metered item price</span>
+assure:
+  ledger: usage.csv
+  period: last-month
+  usage: lago          <span class="c"># or orb, openmeter, polar, chargebee</span>
+  invoices: lago
+  allowLiveRead: true</pre>
+
+      <h2 id="key">2. Set the key</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Provider</th><th>Environment</th><th>Test data</th></tr></thead>
+        <tbody>
+          <tr><td>Lago</td><td><code>LAGO_API_KEY</code>; self-hosted: <code>LAGO_API_URL=https://lago.example.com/api/v1</code></td><td>needs <code>allowLiveRead</code></td></tr>
+          <tr><td>Orb</td><td><code>ORB_API_KEY</code></td><td>needs <code>allowLiveRead</code></td></tr>
+          <tr><td>OpenMeter</td><td><code>OPENMETER_API_KEY</code>; self-hosted: <code>OPENMETER_URL</code></td><td>needs <code>allowLiveRead</code></td></tr>
+          <tr><td>Polar</td><td><code>POLAR_ACCESS_TOKEN</code>; sandbox: <code>POLAR_API_URL=https://sandbox-api.polar.sh</code></td><td>the sandbox needs no consent</td></tr>
+          <tr><td>Chargebee</td><td><code>CHARGEBEE_API_KEY</code> and <code>CHARGEBEE_SITE</code></td><td>a <code>-test</code> site needs no consent</td></tr>
+        </tbody>
+      </table></div>
+      <p>Billconcile only sends GET requests to these providers. Use a read-only key where the provider offers one.</p>
+
+      <h2 id="run">3. Run it</h2>
+<pre class="code"><span class="c">$ npx billconcile ledger check
+$ npx billconcile assure</span></pre>
+
+      <h2 id="know">Worth knowing</h2>
+      <ul>
+        <li><strong>Customers:</strong> Lago, Orb, OpenMeter and Polar key customers by your own IDs (their external ID or subject). For Chargebee, use the IDs you created customers with, or a <a href="/guides/map-customer-ids/">customer map</a>.</li>
+        <li><strong>Lago:</strong> for closed periods, Lago’s usage figures are what it invoiced; for the open period, what it counts now. The report says which. Lago invoices a subscription the moment it ends, and the recovery advice takes that into account.</li>
+        <li><strong>Open periods:</strong> before a period ends, a customer without an invoice is not a finding; it is listed under “Not compared”.</li>
+        <li><strong>Event rules:</strong> <code>meter.profile: openmeter</code> or <code>polar</code> gives the test recorder and the model each provider’s rules, read from its source (see the <a href="/providers/">provider verification matrix</a>). OpenMeter drops a repeated <code>id</code> from the same <code>source</code> for 24 hours, but self-hosted OpenMeter ships with deduplication off: set <code>dedupeWindowHours: 0</code> there, and every retry counts twice. Polar drops a repeated <code>external_id</code> forever, never deduplicates events without one, and refuses a whole request if one timestamp is more than 5 seconds ahead of its clock.</li>
+        <li><strong>Polar:</strong> orders show usage amounts without quantities, so they are priced at what Polar’s meter counted. Meter credits reduce what Polar bills: give the plan the same <code>includedUnits</code>.</li>
+        <li><strong>Periods:</strong> each line on an invoice is matched by its own service dates, so January’s usage is found on the invoice issued in February.</li>
+        <li><strong>Verification:</strong> the Lago reader was run against a real, self-hosted Lago (v1.57.0). Lago, OpenMeter and Polar readers were checked against those projects’ own source code; Orb and Chargebee against their official SDK and specification. Run one against your sandbox before relying on it.</li>
+      </ul>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/export-your-usage/">Next: Export your usage →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

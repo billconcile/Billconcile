@@ -1,0 +1,272 @@
+# Billconcile hub
+
+The hosted half of Billconcile: history, a dashboard and alerts for the revenue assurance reports that
+`billconcile assure --upload` sends. Everything self-run stays free; the hub is what the paid plans will sell.
+
+**What it stores:** reports only. Each report holds findings, customer IDs, amounts and the evidence lines
+behind them. It never sees provider keys (Stripe, Metronome) or raw usage. Those stay where the CLI runs.
+
+## How it works
+
+```
+your CI job                                        hub
+billconcile assure ... --upload  ── GET  /api/v1/statuses ──▶  statuses your team set (resolved, ignored, ...)
+                               ── POST /api/v1/reports  ──▶  run history, findings, email alerts
+```
+
+1. Sign in with an emailed link, create an organization and a project, and create an API token in Settings.
+2. Set `BILLCONCILE_HUB_URL` and `BILLCONCILE_HUB_TOKEN` in the job and add `--upload` to `billconcile assure`.
+3. Each upload is a run. Findings keep their stable IDs across runs: new ones are marked and emailed (confirmed
+   only), findings a newer run no longer finds are marked as such, and statuses set in the dashboard are applied
+   to the next run, so resolved findings stop failing the job.
+
+**Alerts** go by email to members with alerts on and to Slack channels (incoming webhooks):
+- new confirmed discrepancies in an upload;
+- a run that failed before uploading (`--upload` reports the error, with keys, tokens and local paths removed),
+  at most once an hour per project;
+- a missing run: a project set to expect a report every N hours that has none for longer, once per gap.
+
+**Alert rules.** Each Slack channel (set by admins) and each member's email (set by the member) has a rule for money
+alerts: a minimum amount, in the project's currency, and a minimum confidence (confirmed only; confirmed or
+potential; any). A money alert (new confirmed findings, fixes that did not take, fixes due before the close) is sent
+when its largest finding reaches the amount and its most certain finding reaches the confidence; amounts are
+compared in exact decimals. Operational alerts (failed and missed runs, unusual usage) ignore the rules. Each alert is
+still sent once: findings, closing fixes and anomalies are deduplicated by ID as before.
+
+**First look.** An empty project offers sample data: the repository's example, marked as sample and removable in
+one click.
+
+**For finance.**
+- **Customer pages:** each customer has a page with usage and charges per period, every finding with how to recover
+  it, and what was recovered.
+- **Trend:** confirmed revenue not billed, confirmed over-billing and revenue recovered, per period. A chart from
+  three periods on, with a table view; a table before that.
+- **Close page:** one billing period as finance closes it. Invoiced against what your records say should have been
+  billed, with customers billed less and more kept apart (never netted); confirmed under- and over-billing found,
+  as a share of invoiced revenue in integer basis points, and where it went (prevented, billed after, credited,
+  written off, still open); potential findings shown apart; open findings by age; every customer with a total row; a
+  CSV per customer for the close file; and a print layout.
+- **Sign-off:** members and up sign off a period with a note, required while material confirmed findings are open.
+  It records who, when and the numbers; a later run or status change that moves any of them shows the period as
+  changed since sign-off, naming what moved. Sign-offs are only added, never edited, and are in the audit log and
+  the data export. Signing off changes no finding and sends nothing to the provider.
+- **Materiality:** admins set a threshold per project in Settings. Open findings below it fold into one line on the
+  overview, the findings list, customer pages and the close page, with a link to show them. They stay in every
+  export and alert rule, and nothing is resolved for you unless you turn on the rule. The rule (per project, off
+  by default) marks confirmed findings under the threshold that are still New as Accepted risk after each upload,
+  with a note saying so; findings someone is working on, reopened, or whose proposal a person rejected are left alone. A finding whose cause adds up to the threshold or more stays open, potential findings are never
+  accepted, a finding the rule accepted reopens when a later run puts it at or above the threshold, and with second
+  approval on the rule only proposes. Written-off amounts are reported as written off, never as recovered.
+- **Chain coverage:** `/o/:org/coverage` shows, for every project, which links of the billing chain its latest run
+  checked and how many of its runs in the last 90 days checked each link, so a clean project is read alongside how
+  much was checked.
+- **Evidence packs:** with `billconcile assure --upload --evidence <dir> --upload-evidence`, the packs the CLI writes
+  (one per customer: a Markdown summary and that customer's events as CSV) are stored with the run. The hub checks
+  the CSV against the SHA-256 the pack states, keeps both hashes, and never changes a pack; they go with their run
+  at the retention limit. Customer pages list them and finding pages link to the one for their period; opening and
+  downloading are audited, and the page says whether both files still match their hashes. Off unless asked for,
+  since packs hold usage events and reports never do.
+- **Second approval (maker-checker):** an admin can require a different member to approve each period sign-off.
+  One member prepares it; another approves it on the same numbers. The preparer cannot approve, and a prepared
+  sign-off whose numbers moved has to be prepared again.
+  The same setting covers decisions that settle a finding with an amount (recovered, accepted risk, false
+  positive), one at a time or in bulk: they are proposed, and the finding keeps its status and counts as open
+  until a different member approves. An approval on a changed amount is refused; the proposer can withdraw, others
+  can reject. The overview, the findings list (Waiting for approval) and the close page show what is waiting, the
+  API reports it as `awaitingApproval`, and the finding page names who proposed and who approved.
+- **Plain language:** findings show their type (Late usage, Wrong price), what the amount should have been and was,
+  how sure Billconcile is, and the evidence by source (your usage records, sent to the provider, the provider's
+  total); the formula and internal codes are under Technical detail.
+- **Weekly digest:** a weekly email (Mondays, 08:00 UTC; each member can turn it off) gives new findings, what is
+  still open, what was recovered, and the deadlines coming up.
+- **HTML email:** every email has an HTML version alongside the plain text.
+
+**Causes and decisions.** Open findings are listed by cause, each with its advice and totals. One decision applies
+to a whole cause, or to ticked findings. Findings already recovered, accepted or marked false positive are left as
+they are.
+
+**Workflow.** Each finding moves through **New → Acknowledged → Investigating → Correction prepared**, and ends as
+**Recovered** (say how: billed after all, usage corrected, or credited), **Accepted risk** (written off) or **False
+positive**. The first four count toward revenue at risk, alerts and the close window. "Correction prepared" means a
+correction is ready for someone to approve; Billconcile never sends one. Stored as `status` + `resolution` (migration
+010), so older clients and the CLI's `--previous` keep working: the API and the status form accept either vocabulary
+(`open`, `resolved` + resolution, `ignored`), `GET /api/v1/discrepancies` returns both `status` and `workflow`, the CSV
+export ends with a `workflow` column, and the CLI sees Acknowledged and Correction prepared as `investigating`.
+
+**Statuses in an uploaded report.** The CLI carries statuses over from its previous report (`--previous`). For a finding
+the hub has not seen, the uploaded status is kept. One exception: when the organization requires a second approval, a
+status that settles a finding with an amount (recovered, written off, false positive, ignored) is not applied by the
+upload, because an upload token is not a second person. The finding arrives New with that decision proposed, and a
+member approves or rejects it; a decision the status form itself would refuse (credited without its credit note)
+arrives New with a note saying why. The upload's answer counts them (`awaitingApproval`), and the audit log records
+`report.decisions_carried` with what was applied, proposed and refused. For a finding the hub already has, an uploaded
+status changes nothing: the hub's own is kept. The one case an upload reopens is a usage correction that did not reach
+the bill.
+
+**Recovered revenue.** Resolving a finding records how it was settled:
+- billed after all
+- credited or refunded
+- usage corrected before the invoice
+- written off
+- not an issue
+
+The first three record the amount recovered: the finding's own impact, or an amount you enter. Billed after all and
+credited also need the provider's document: the invoice, invoice item or credit note ID (`in_…`, `ii_…`, `cn_…`, or
+another provider's ID). Only then does the money count as recovered; older entries without one are shown apart, as
+recorded without a provider document, and not counted. Usage corrected before the invoice needs none: it is
+prevented, an estimate, and the totals are never added together. The overview shows
+revenue recovered and over-billing refunded, the figures that show what Billconcile is worth. Resolutions flow back
+to the CLI with the statuses.
+
+**Unusual usage.** When a run covers a period that has ended, each customer's recorded usage is compared with their
+usual: the median of up to six earlier periods (the latest run of each), so one odd month does not raise a flag the
+next. Customers whose usage stopped, fell below half of usual, or rose above three times usual are shown and alerted
+once; each project can set its own share and multiple (Settings → Unusual usage). A member reviews each flag on the
+overview or the run as **a problem** or **expected**, with an optional reason; the review is kept once and written to
+the audit log (`anomaly.reviewed`), and the detected numbers themselves cannot be changed. Your
+records and the provider can agree while both are wrong, for example when usage is no longer recorded at all; the
+reconciliation alone cannot see that. When the runs carry the provider's own counts, usage that **reached the provider** is compared too: a
+customer whose submitted usage stopped or fell by more than half while their recorded usage held is alerted as
+"Usage stopped reaching the provider", the signature of a broken integration.
+
+**Assignment.** A finding can be assigned to a member, who gets an email. The list filters by "Assigned to me".
+
+**Connect.** Each project has a Connect page with the config, a token and a daily GitHub Actions workflow, filled in
+with this hub's address.
+
+**Read API.** A project token reads its own project, never another:
+- `GET /api/v1/runs`
+- `GET /api/v1/runs/:id`
+- `GET /api/v1/discrepancies` (the same filters as the page: `status`, `confidence`, `category`, `customer`,
+  `period`, `group`, `active=1`, `pending=1`). Each finding carries its recovery advice, customer name and
+  `awaitingApproval`; the response states `minorUnitDigits` for the amounts.
+- `GET /api/v1/discrepancies/:id`
+- `GET /api/v1/causes`
+- `GET /api/v1/exposure`
+
+A token with "Read and upload" access can also upload reports, failures and evidence packs (`POST /api/v1/reports`,
+`/api/v1/failures`, `/api/v1/runs/:id/evidence`); a "Read only" token is refused there (403). Give dashboards and
+the MCP server (`packages/mcp`) read-only tokens.
+
+**Your data.** The owner can export everything as JSON (tokens by prefix only) and delete the organization for
+good, with everything it owns.
+
+Pages: overview (confirmed and potential exposure, recovered, recent runs), discrepancies (filters, CSV export,
+detail with evidence, calculation, history and status), customers, runs, settings (projects, tokens, members,
+retention, audit log).
+
+## Browser tests
+
+`npm run test:e2e` serves the hub on a local port and drives it through Chromium (playwright-core): sign-in by
+link, a finding with its provider document, a close prepared and approved by two people, materiality, and the audit
+log as an auditor. It fails on any server error, console error or CSP violation. Install the browser once with
+`npx playwright-core install chromium`, or set `CHROME` to a Chromium binary. CI runs it on every push.
+
+## Run it locally
+
+```bash
+npm run build
+node apps/hub/dist/server.js        # http://localhost:8787, embedded database in ./.hub-data
+```
+
+Without `RESEND_API_KEY`, emails (including sign-in links) are printed to the terminal. Then upload a report:
+
+```bash
+BILLCONCILE_HUB_URL=http://localhost:8787 BILLCONCILE_HUB_TOKEN=bck_... \
+  npx billconcile assure -c examples/revenue-assurance/billing.yml --ledger examples/revenue-assurance/ledger.csv \
+  --recording examples/revenue-assurance/recording.jsonl --provider-usage examples/revenue-assurance/provider-usage.csv \
+  --invoices examples/revenue-assurance/invoices.json --start 2026-01-01T00:00:00Z --end 2026-02-01T00:00:00Z --upload
+```
+
+## Deploy
+
+One Node 22 process and one Postgres database: no queue, no cache, no separate worker.
+
+| Variable | |
+|---|---|
+| `DATABASE_URL` | Postgres connection string (Neon, Supabase, RDS, ...). Migrations run at start-up. |
+| `HUB_BASE_URL` | Public `https://` address. With https, the hub refuses to start without the three variables below and the email ones. |
+| `RESEND_API_KEY`, `HUB_EMAIL_FROM` | Email through Resend: sign-in links, invitations, alerts. |
+| `HUB_ENCRYPTION_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts stored credentials (Slack webhook URLs, Stripe keys and refresh tokens) with AES-256-GCM. Required with https. Keep it outside the database. |
+| `HUB_ENCRYPTION_KEYS_PREVIOUS` | Earlier keys, comma-separated, base64: used only to decrypt, during a key rotation (below). |
+| `HUB_TRUST_PROXY` | `1` when exactly one reverse proxy (a load balancer, Cloudflare) appends to `X-Forwarded-For`. The per-address sign-in limit then uses the last address in it, the one the proxy added; otherwise the header is ignored, because a client could set it to dodge the limit. |
+| `HUB_HOSTED_SCAN` | `1` turns on the hosted Stripe scan (off by default). Needs `HUB_ENCRYPTION_KEY`. |
+| `HUB_STRIPE_APP_CLIENT_ID`, `HUB_STRIPE_APP_KEY` | The Billconcile Stripe App's client id, and your own restricted key with Write on Connect OAuth (for the token exchange only). Offers **Connect Stripe**, the only way to scan a live account. Allow `<HUB_BASE_URL>/stripe/connected` as a redirect. See [apps/stripe-app](../stripe-app/README.md). |
+| `HUB_STRIPE_APP_AUTHORIZE_URL` | Optional: a test install link, before the app is published. |
+| `PORT` | Default 8787. |
+
+Build and start with `npm ci && npm run build && node apps/hub/dist/server.js`, or use the container image
+(`apps/hub/Dockerfile`). Run a single instance: the scheduled jobs (missed-run alerts, the weekly digest, the daily
+retention purge, hosted scans) run inside the process. `GET /healthz` answers `ok` while the database does.
+
+**Ready-made setups** ([docs/deploy.md](../../docs/deploy.md)): `compose.yaml` runs the hub and Postgres on one
+machine with Docker or Podman; `render.yaml` deploys the hub and the website to Render, with the database on Neon.
+
+## Security model
+
+- **Tenant isolation in the database.** Every table with an organization's data has `org_id` and a Postgres
+  row-level security policy. Tenant queries run as role `hub_app` with `app.org_id` set for the transaction, so a
+  missing `where` clause cannot leak another organization's rows. The owner role is used only to resolve
+  tokens, sessions and memberships, and to create organizations (`src/auth.ts`, `src/orgs.ts`). Tests check
+  that a tenant cannot read or write another's rows, and that pages of another organization return 404.
+- **Secrets as hashes.** Sign-in links (15 minutes, single use), sessions (30 days at most, 7 days idle) and API tokens are 256-bit
+  random values stored only as SHA-256 hashes. A token is shown once, can upload to one project and read that
+  project's statuses, and nothing else. Tokens can be revoked.
+- **Browser protections.** Cookies are HttpOnly and SameSite=Lax, plus Secure over https. Form posts must come
+  from the hub's own origin and carry a CSRF token. The Content-Security-Policy allows no scripts at all, and
+  every value from a report is HTML-escaped. CSV exports neutralize spreadsheet formulas.
+- **Roles.** Owner and admin manage projects, tokens, members, retention and the sign-off rules. Members change
+  statuses and sign off periods. Viewers read. Auditors read, see the full audit log with its hash check, get no
+  emails unless they turn them on, and can be given an end date after which they no longer open the organization.
+  Findings are assigned only to people who can work on them (not viewers or auditors).
+- **Cloudflare.** Email addresses are marked `email_off`, so Cloudflare's email obfuscation, which needs a script,
+  leaves them readable.
+- **Logs.** Logs are structured JSON with request IDs, routes, statuses and durations. They never contain
+  secrets, email addresses, request bodies or report contents.
+- **Audit log.** Uploads, status changes, sign-offs, tokens, members, projects, materiality and retention changes
+  are recorded. Entries are append-only: `hub_app` may insert and read them, never update or delete. Each entry
+  carries the SHA-256 of its contents and of the previous entry in its organization (a hash chain, written under a
+  per-organization lock). The audit page (owners, admins, auditors) recomputes the chain and names the first entry
+  that does not fit; the latest hash is shown and is in every export, so a rewrite of the whole chain after a point is
+  detectable once that hash is kept elsewhere. Entries from before migration 018 have no hash and are reported apart.
+- **Stored credentials.** Slack webhook URLs, pasted Stripe test keys and Stripe refresh tokens are encrypted with
+  AES-256-GCM under `HUB_ENCRYPTION_KEY` (Stripe ones bound to their project, so a value copied to another row does
+  not decrypt), shown only by their last four characters, decrypted only to use, and never logged.
+- **Sign-in limits** are kept in Postgres (hashed keys), so they hold across hub processes and restarts.
+- **Audit chain checks.** A page view checks the entries written since the last full check (after confirming the
+  entry that check ended on is unchanged); a full check from the first entry runs daily and on request
+  ("Check from the first entry now"). The CSV download is streamed.
+- **Evidence storage** is limited per plan (trial 100 MB, starter 1 GB, growth 10 GB, business 100 GB, enterprise 1 TB).
+- **Key rotation.** Make a new key current (`HUB_ENCRYPTION_KEY`) and move the old one to
+  `HUB_ENCRYPTION_KEYS_PREVIOUS`; restart; run `npm run rotate-keys -w @billconcile/hub` with the same environment. It
+  re-encrypts every stored credential under the new key, prints counts only, and adds an audit entry per
+  organization. When it reports nothing left under a previous key, remove `HUB_ENCRYPTION_KEYS_PREVIOUS`.
+- **Retention.** Each organization keeps runs and findings for a set period (default 400 days, from 30 to 3650),
+  and a daily purge deletes anything older.
+- **Plans** (approved 2026-12-05; `PLAN_LIMITS` in `src/orgs.ts`): Starter $99/month up to $100k of usage revenue
+  watched a month (1 project, 3 people), Growth $399 up to $1M (5 projects, 20 people), Business $999 up to $5M (20
+  projects, 100 people), Enterprise quoted above that. Each also caps uploads per 30 days and evidence storage.
+  Nothing limits how many invoices, events or customers are read. **Usage revenue watched** is measured, not
+  declared (`src/usage-revenue.ts`): the expected usage charges of the latest run of each billing period, per
+  calendar month, sample data left out, averaged over the last three complete months. Bands are in USD; other
+  currencies are shown as measured and compared by hand, never converted with a guessed rate. Two complete months in
+  a row above the band show an upgrade notice in Settings; monitoring and alerts never stop.
+- **The CLI side.** The CLI sends tokens only over https (plain http only to localhost), never prints them, and
+  names report sources by file name, so no local paths are uploaded.
+
+- **Hosted scan (opt-in).** Connect Stripe uses OAuth with read-only app permissions: Stripe refuses writes, and
+  the customer can uninstall the app. The hub stores the refresh token only, encrypted and bound to its project
+  (AES-GCM associated data), refreshes it under a row lock (Stripe replaces it on every exchange), keeps access
+  tokens in memory for the scan, and clears the connection when Stripe refuses a refresh. The OAuth state is
+  random, stored hashed, single-use, tied to the user who started it and expires in 10 minutes. Pasted keys are
+  accepted for test mode only (`rk_test_`).
+
+## Not built yet
+
+- Billing for the paid plans (Stripe subscriptions).
+- Generic webhook notifications (Slack only for now).
+- Unusual-usage thresholds per project (fixed today: stopped, below half, above three times; customers under 1%
+  of the previous total are ignored).
+- Managed reconciliation of the full chain (`assure`) in the hub. The hosted Stripe scan (Connect Stripe) covers
+  counted vs invoiced; the rest needs the customer's usage, which stays with them.
+- Single sign-on.

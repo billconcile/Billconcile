@@ -1,0 +1,48 @@
+name: Billconcile billing checks
+description: Test usage-based billing in CI. Runs billing scenarios, catches invoice changes against a baseline, and comments on PRs.
+author: Billconcile
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  config:
+    description: Path to the scenario file (YAML or JSON), relative to working-directory.
+    default: billing-tests.yml
+  baseline:
+    description: Path to a baseline JSON file. When set, any change in invoice totals or usage beyond the tolerance fails the check.
+    default: ''
+  tolerance:
+    description: Allowed percent change vs the baseline before failing.
+    default: '0'
+  comment:
+    description: >-
+      Post a pull request comment (updated in place) when scenarios fail or invoices change.
+      Requires `permissions: pull-requests: write`. Set to "false" to disable.
+    default: 'true'
+  junit-path:
+    description: Where to write the JUnit XML report, relative to working-directory. Empty to skip.
+    default: billconcile-results.xml
+  working-directory:
+    description: Directory to resolve paths from.
+    default: .
+  github-token:
+    description: Token used to post the PR comment.
+    default: ${{ github.token }}
+outputs:
+  passed:
+    description: Number of passing scenarios.
+  failed:
+    description: Number of failing scenarios.
+  errored:
+    description: Number of scenarios that could not be evaluated.
+  regressions:
+    description: Number of baseline changes beyond the tolerance.
+  invoices-changed:
+    description: Number of (scenario, customer) invoice totals that differ from the baseline.
+  largest-change:
+    description: Largest percent change in an invoice total vs the baseline, e.g. "+14.17%". Empty if none.
+  junit-path:
+    description: Absolute path of the JUnit report, if written.
+runs:
+  using: node24
+  main: dist/index.cjs

@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- Source of public/og.png, the social preview image (1200×630). Regenerate: npm run og -w @billconcile/website -->
+<html lang="en"><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=block">
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { background: #f6f7f9; color: #0f1424; font-family: "Archivo", sans-serif; display: grid; grid-template-columns: 1fr 440px; gap: 56px; padding: 68px 80px; box-sizing: border-box; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-stretch: 108%; font-size: 30px; }
+  h1 { font-weight: 720; font-stretch: 108%; font-size: 64px; line-height: 1.0; letter-spacing: -0.03em; margin: 44px 0 22px; }
+  p { font-size: 24px; line-height: 1.4; color: #525a70; margin: 0; max-width: 560px; }
+  ol { list-style: none; margin: 0; padding: 0 30px 0 0; display: grid; }
+  li { background: #e7eafb; border: 1px solid #c3c9ee; border-radius: 4px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: baseline; font-size: 20px; color: #525a70; margin-top: -6px; position: relative; }
+  li:nth-child(1) { background: #fff; border-color: #dce0e8; margin-top: 0; z-index: 4; }
+  li:nth-child(2) { transform: translateX(10px); z-index: 3; border-color: #e4a7ab; box-shadow: inset 3px 0 0 #c42630; }
+  li:nth-child(3) { transform: translateX(20px); z-index: 2; }
+  li:nth-child(4) { transform: translateX(30px); z-index: 1; }
+  li b { font-weight: 700; font-stretch: 108%; font-size: 30px; color: #2639c4; }
+  li:nth-child(1) b { color: #0f1424; }
+  li:nth-child(2) b { color: #c42630; }
+  .finding { margin: 18px 30px 0 0; background: #fff; border: 1px solid #dce0e8; border-left: 3px solid #c42630; border-radius: 4px; padding: 14px 18px; font-size: 19px; line-height: 1.4; }
+  .finding b { color: #c42630; }
+</style></head>
+<body>
+  <div>
+    <div class="brand"><svg width="34" height="34" viewBox="0 0 26 26"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="#0f1424" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="#2639c4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Billconcile</div>
+    <h1>Prove every usage charge before the invoice closes.</h1>
+    <p>Your usage records against what Stripe, Metronome or Lago counted and invoiced. Every gap priced and proven.</p>
+  </div>
+  <div>
+    <ol>
+      <li><span>Recorded by your app</span><b>1,800</b></li>
+      <li><span>Sent to Stripe</span><b>1,300</b></li>
+      <li><span>Counted by Stripe</span><b>1,300</b></li>
+      <li><span>On the draft invoice</span><b>1,300</b></li>
+    </ol>
+    <div class="finding">Confirmed: 500 requests never sent, <b>100.00 USD</b> not billed.</div>
+  </div>
+</body></html>

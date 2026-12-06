@@ -1,0 +1,178 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays: the live provider checks below
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write # lets the Billconcile step comment on PRs
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      # Every test, with coverage; fails if line or branch coverage drops below the thresholds in vitest.config.ts.
+      - run: npm run coverage
+
+      - name: Action bundle is up to date
+        run: |
+          npm run build -w @billconcile/github-action
+          git diff --exit-code packages/github-action/dist || (echo "::error::Run 'npm run build' and commit packages/github-action/dist" && exit 1)
+
+      # Dogfood: run the action from this repo against the example scenarios.
+      - name: Billconcile
+        uses: ./packages/github-action
+        with:
+          config: examples/basic-usage/billing-tests.yml
+          baseline: examples/basic-usage/billing-baseline.json
+
+      - name: Billconcile edge cases
+        uses: ./packages/github-action
+        with:
+          config: examples/edge-cases/billing-tests.yml
+          junit-path: billconcile-edge-cases.xml
+
+      - name: Billconcile Metronome rules
+        uses: ./packages/github-action
+        with:
+          config: examples/metronome-rules/billing-tests.yml
+          junit-path: billconcile-metronome-rules.xml
+
+      - name: Billconcile Metronome tutorial
+        uses: ./packages/github-action
+        with:
+          config: examples/metronome-tutorial/billing-tests.yml
+          junit-path: billconcile-metronome-tutorial.xml
+
+      - name: Billconcile vBilling
+        uses: ./packages/github-action
+        with:
+          config: examples/vbilling/billing-tests.yml
+          junit-path: billconcile-vbilling.xml
+
+      - name: Billconcile backfill and corrections
+        uses: ./packages/github-action
+        with:
+          config: examples/backfill-and-corrections/billing-tests.yml
+          junit-path: billconcile-backfill.xml
+
+      # Must find exactly the four planted faults (exit 1); anything else is a regression.
+      - name: Revenue assurance example
+        run: |
+          set +e
+          node packages/cli/dist/bin.js assure -c examples/revenue-assurance/billing.yml \
+            --ledger examples/revenue-assurance/ledger.csv --recording examples/revenue-assurance/recording.jsonl \
+            --provider-usage examples/revenue-assurance/provider-usage.csv --invoices examples/revenue-assurance/invoices.json \
+            --start 2026-01-01T00:00:00Z --end 2026-02-01T00:00:00Z --json > assure.json
+          code=$?
+          set -e
+          test "$code" = 1
+          node -e "const r=require('./assure.json'); if (r.summary.discrepancies!==4||r.summary.confirmedUnderBilledMinor!==30000||r.summary.confirmedOverBilledMinor!==12000) { console.error(r.summary); process.exit(1) }"
+          # The same run from the example's billconcile.yml, with no flags, after checking its usage export.
+          (cd examples/revenue-assurance && node ../../packages/cli/dist/bin.js ledger check)
+          set +e; (cd examples/revenue-assurance && node ../../packages/cli/dist/bin.js assure --json > ../../assure-config.json); code=$?; set -e
+          test "$code" = 1
+          node -e "const r=require('./assure-config.json'); if (r.summary.discrepancies!==4) { console.error(r.summary); process.exit(1) }"
+
+      # The pattern for your own repo: run the app's tests that record its usage requests, then assert on them.
+      - name: Record the demo app's usage requests
+        run: npm run build && node examples/recorder-demo/record.mjs
+
+      - name: Billconcile recorded app traffic
+        uses: ./packages/github-action
+        with:
+          config: examples/recorder-demo/billing-tests.yml
+          junit-path: billconcile-recorder-demo.xml
+
+      # An app in another language asserts its billing in its own tests, run under the recording server.
+      - name: Python demo app's tests, with billing assertions
+        run: >-
+          node packages/cli/dist/bin.js record -o examples/recorder-demo-python/recordings/api-usage.jsonl
+          --config examples/recorder-demo-python/billing-tests.yml -- python3 examples/recorder-demo-python/test/test_usage.py
+
+  # The hub on a real Postgres (the main job uses the embedded PGlite): drivers differ (bigint as string, for one).
+  hub-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: pw }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx vitest run apps/hub
+        env:
+          HUB_TEST_DATABASE_URL: postgres://postgres:pw@localhost:5432/postgres
+
+  # Mutation testing of the money code (stryker.config.mjs): each small change to the code must make a test fail.
+  # The pricing engine on every push (a few minutes); the whole engine weekly and by hand (about half an hour).
+  # The hub in a real browser: sign-in, findings, the close with a second approval, materiality, the audit log.
+  hub-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run test:e2e
+
+  mutation-pricing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run mutation:pricing
+
+  mutation:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run mutation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mutation-report, path: reports/mutation/ }
+
+  # Weekly, and by hand: read the real provider sandboxes and check the response shapes Billconcile depends on.
+  # Read-only. A provider whose secret is not set is skipped. Use sandbox / test-mode keys only.
+  live-providers:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run test:live
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_TEST_RESTRICTED_KEY }}
+          METRONOME_API_TOKEN: ${{ secrets.METRONOME_SANDBOX_TOKEN }}
+          LAGO_API_KEY: ${{ secrets.LAGO_API_KEY }}
+          LAGO_API_URL: ${{ secrets.LAGO_API_URL }}

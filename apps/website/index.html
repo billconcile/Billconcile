@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Usage-based billing reconciliation · Billconcile</title>
+  <meta name="description" content="Billconcile checks the usage your app recorded against what Stripe, Metronome or Lago counted and invoiced, and prices every gap. Free and open source.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body class="home">
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="h-hero" aria-labelledby="hero-title">
+      <div class="h-copy">
+        <h1 id="hero-title">Prove every usage charge before the invoice closes.</h1>
+        <p class="h-lede">For software companies that bill by usage through Stripe, Metronome or Lago. Billconcile compares the usage your app recorded with what your billing provider counted and invoiced, and prices every gap, customer by customer.</p>
+        <div class="hero-actions">
+          <a class="btn btn-lg" href="/try/">Try it on sample data</a>
+          <a class="btn btn-lg btn-ghost" href="#pricing">See pricing</a>
+        </div>
+        <div class="h-install">
+          <code id="install-cmd">npx billconcile scan</code>
+          <button type="button" data-copy="install-cmd">Copy</button>
+        </div>
+        <p class="h-small">The scan reads your Stripe account with a read-only key and lists usage that was counted but never billed. Free and open source. It runs on your machine and never changes an invoice.</p>
+      </div>
+
+      <figure class="carbon" aria-labelledby="carbon-caption">
+        <figcaption id="carbon-caption" class="carbon-head">
+          <span>Customer <b class="mono">cus_acme</b>, January</span>
+          <span class="mono">billconcile assure</span>
+        </figcaption>
+        <ol class="sheets">
+          <li class="sheet"><span class="sheet-name">Recorded by your app</span><span class="sheet-qty">1,800</span></li>
+          <li class="sheet short"><span class="sheet-name">Sent to Stripe</span><span class="sheet-qty">1,300</span><span class="sheet-note">500 requests never sent</span></li>
+          <li class="sheet"><span class="sheet-name">Counted by Stripe</span><span class="sheet-qty">1,300</span></li>
+          <li class="sheet"><span class="sheet-name">On the draft invoice</span><span class="sheet-qty">1,300</span></li>
+        </ol>
+        <div class="slip">
+          <p><span class="tag confirmed">Confirmed</span> Event <span class="mono">evt_3</span> was never sent: <span class="amount">100.00 USD</span> not billed.</p>
+          <p class="when">The invoice is still a draft. Send the usage before Stripe finalizes it and it is billed the normal way. Billconcile wrote the correction; it sent nothing.</p>
+        </div>
+      </figure>
+    </section>
+
+    <section class="band" id="problem" aria-labelledby="problem-title">
+      <div class="section-head">
+        <h2 id="problem-title">Your billing provider can only check what reached it.</h2>
+        <p>A worker crashes, a queue stops, a retry goes out under a new identifier. Your app logged the usage and the provider returned 200, so every system looks right on its own. Billconcile starts from your own records and checks each hand-off: never sent, dropped, counted twice, or invoiced at the wrong price.</p>
+      </div>
+    </section>
+
+    <section class="band" id="offer" aria-labelledby="offer-title">
+      <div class="section-head">
+        <h2 id="offer-title">What you get</h2>
+        <p>Three things, and each one works without the others.</p>
+      </div>
+      <div class="offer">
+        <article class="offer-item">
+          <h3>The command-line tool</h3>
+          <p class="offer-tag">Free, open source (MIT)</p>
+          <dl>
+            <dt><code>scan</code></dt><dd>One command against Stripe: usage counted but never billed, on every invoice of the last year.</dd>
+            <dt><code>assure</code></dt><dd>Your usage export against what the provider counted and invoiced. Each gap is priced through your tiers and minimums, grouped by cause, with the fix and the deadline to make it.</dd>
+            <dt><code>migrate compare</code></dt><dd>Two billing providers side by side: every customer’s invoice compared, and each difference explained.</dd>
+            <dt>Corrections pack</dt><dd>Usage to resend, duplicates to cancel, charges to make by hand, written as files for you to review. Nothing is sent.</dd>
+          </dl>
+        </article>
+        <article class="offer-item">
+          <h3>The hosted hub</h3>
+          <p class="offer-tag">Paid, early access</p>
+          <p>Your daily runs upload their reports to one place, so the team works from the same list.</p>
+          <ul class="ticks">
+            <li>History of every finding: new, still open, resolved</li>
+            <li>Email and Slack alerts, and an alert when a daily run goes missing</li>
+            <li>Month-end close with a sign-off and a second approval</li>
+            <li>Evidence for one customer’s charges, when they dispute one</li>
+            <li>A tamper-evident log of every decision</li>
+          </ul>
+          <p class="offer-small">It stores reports only, never your keys or your usage data.</p>
+        </article>
+        <article class="offer-item">
+          <h3>A migration check</h3>
+          <p class="offer-tag">Done with you, fixed price</p>
+          <p>Moving from Stripe to Metronome, or between any two supported providers? Run both in parallel and we compare every customer, every period, until they match.</p>
+          <ul class="ticks">
+            <li>Each difference traced to usage, price, base fee or credit</li>
+            <li>A sign-off report for finance, reviewed with you</li>
+            <li>60 days of the hosted hub</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="band" id="how" aria-labelledby="how-title">
+      <div class="section-head">
+        <h2 id="how-title">How a check runs</h2>
+        <p>About an afternoon to set up the first time, then a daily job in your CI. Prefer to do it by hand first? Follow <a href="/guides/usage-based-billing-reconciliation/">the usage-based billing reconciliation checklist</a>.</p>
+      </div>
+      <ol class="steps">
+        <li>
+          <h3>Export your usage</h3>
+          <p>CSV or JSON Lines: customer, quantity, time, and the identifier your app sends to the provider. <a href="/guides/export-your-usage/">What to export</a></p>
+        </li>
+        <li>
+          <h3>Give it a read-only key</h3>
+          <p>A restricted Stripe key, or the equivalent for your provider. Your plans are imported from your Stripe prices. <a href="/guides/quick-start-stripe/">Stripe set-up</a></p>
+        </li>
+        <li>
+          <h3>Read the report</h3>
+          <p>Findings are confirmed, potential or to investigate. Only confirmed ones count as money. <a href="/guides/how-discrepancies-work/">How findings work</a></p>
+        </li>
+      </ol>
+<pre class="code report" aria-label="Report excerpt"><span class="c">$ npx billconcile assure --period 2026-01</span>
+4 discrepancies: 3 confirmed, 1 potential, 0 to investigate.
+  Confirmed, not billed     <span class="f">300.00 USD</span>
+  Confirmed, over-billed    <span class="f">120.00 USD</span>
+  Potential, over-billed    180.00 USD
+
+  1. 1 event arrived too old for the provider to accept
+     (cus_cove): confirmed +200.00 USD
+     <span class="k">→ Send usage as it happens, and alert on a backlog.</span></pre>
+    </section>
+
+    <section class="band h-proof" id="providers" aria-labelledby="providers-title">
+      <div class="section-head">
+        <h2 id="providers-title">Billing providers</h2>
+        <p>Each provider drops, delays and closes invoices by its own rules. Here is how far each one has been checked.</p>
+      </div>
+      <div class="table-scroll">
+        <table class="ledger two">
+          <thead><tr><th scope="col">Provider</th><th scope="col">How its rules were checked</th></tr></thead>
+          <tbody>
+            <tr><td>Stripe</td><td><span class="ok">Tested</span> against Stripe in test mode: 11 rules for usage events and 16 results on draft invoices and mid-period price changes</td></tr>
+            <tr><td>Metronome</td><td><span class="ok">Tested</span> in a Metronome sandbox: 5 rules for usage events</td></tr>
+            <tr><td>Lago</td><td><span class="ok">Tested</span> on a running Lago: a lost call and a double-billed retry, both found and priced</td></tr>
+            <tr><td>Orb, OpenMeter, Polar, Chargebee, 3scale</td><td>Read from their documentation or source code. Not yet run against a real account.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="seams-note">Any other provider works from exported files. <a href="/providers/">Each provider’s rules in detail</a></p>
+    </section>
+
+    <section class="band" id="trust" aria-labelledby="trust-title">
+      <div class="section-head">
+        <h2 id="trust-title">Read-only, and it runs where your data is.</h2>
+      </div>
+      <div class="trio">
+        <div>
+          <h3>Never writes to billing</h3>
+          <p>Live accounts are read only when you pass <code>--allow-live-read</code>, and for Stripe only with a restricted key. Refunds, invoices and usage corrections stay your decision.</p>
+        </div>
+        <div>
+          <h3>Your data stays with you</h3>
+          <p>The tool runs on your machine or in your CI with your keys. Only a finished report leaves, and only if you upload it to the hub.</p>
+        </div>
+        <div>
+          <h3>Exact, never estimated</h3>
+          <p>Amounts are exact decimals, never floating point. A gap nothing explains is left to investigate, with no money attached. <a href="/trust/">How to check each claim</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="pricing" aria-labelledby="pricing-title">
+      <div class="section-head">
+        <h2 id="pricing-title">Pricing</h2>
+        <p>Everything you run yourself stays free. You pay only when we run it for you or do the work with you, never a share of what it finds.</p>
+      </div>
+      <div class="plans">
+        <div class="plan">
+          <h3>Open source</h3>
+          <div class="price">$0</div>
+          <p class="plan-band">Run it yourself, any size</p>
+          <ul>
+            <li>Scan, reconciliation and migration checks</li>
+            <li>Corrections packs</li>
+            <li>Every supported provider</li>
+          </ul>
+          <a class="btn" href="/docs/">Read the docs</a>
+        </div>
+        <div class="plan featured">
+          <h3>Hosted</h3>
+          <div class="price">$399 <small>/ month</small></div>
+          <p class="plan-band">Up to $1M of usage revenue a month</p>
+          <ul>
+            <li>The hosted hub: history, alerts, close and sign-off</li>
+            <li>5 projects, 20 people</li>
+            <li>No limit on invoices, events or customers</li>
+          </ul>
+          <a class="btn" href="#early-access">Request early access</a>
+        </div>
+        <div class="plan">
+          <h3>Migration check</h3>
+          <div class="price">$2,500 <small>once</small></div>
+          <p class="plan-band">Up to 1,000 customers; $5,000 above</p>
+          <ul>
+            <li>Every period of your parallel run</li>
+            <li>A sign-off report, reviewed with you</li>
+            <li>60 days of the hosted hub</li>
+          </ul>
+          <a class="btn" href="#early-access">Book a migration check</a>
+        </div>
+      </div>
+      <p class="plans-note">Usage revenue is what your own records say customers owe for usage, averaged over three months. Above $1M a month, ask for a quote. Hosted plans open to a few teams first: if confirmed findings in your first three months are less than you paid, the next month is free.</p>
+    </section>
+
+    <section class="band faq" id="faq" aria-labelledby="faq-title">
+      <div class="section-head">
+        <h2 id="faq-title">Questions</h2>
+      </div>
+      <details>
+        <summary>Our billing provider already checks events. What does this add?</summary>
+        <p>Providers check the events they receive. None can see usage that never reached them: a crashed worker, a stopped queue, a request that failed and was never retried. Billconcile starts from your own records, so those show up as findings with an amount.</p>
+      </details>
+      <details>
+        <summary>Why not write our own reconciliation script?</summary>
+        <p>Many teams start there. The hard part is each provider’s rules: which events it drops, when its invoice closes, what it does with late usage, and how to price a gap through tiers and minimums. That is what Billconcile models, and it is free to run yourself.</p>
+      </details>
+      <details>
+        <summary>How do I know a reported loss is real?</summary>
+        <p>Each finding lists its evidence and how its amount was worked out. Only what the data proves is <b>confirmed</b>, and only confirmed findings count as money. Findings that depend on a provider’s rules are <b>potential</b>. Differences nothing explains are left to <b>investigate</b>.</p>
+      </details>
+      <details>
+        <summary>Can it change my invoices or send corrections?</summary>
+        <p>No. It only reads from live accounts. The corrections pack is a set of files for you to review; sending usage and billing customers stay your action.</p>
+      </details>
+      <details>
+        <summary>Who is behind it?</summary>
+        <p>One developer, building in the open. The code you run yourself is MIT-licensed, so it never depends on us staying around.</p>
+      </details>
+    </section>
+
+    <section class="band" id="early-access" aria-labelledby="early-title">
+      <div class="h-final">
+        <div class="h-copy">
+          <h2 id="early-title">Start with last month’s invoices.</h2>
+          <p class="h-lede">One command and a read-only key show what Stripe counted but never billed. For the hosted hub or a migration check, leave your email and we will reply to arrange it.</p>
+          <div class="h-install">
+            <code id="install-cmd-2">npx billconcile scan</code>
+            <button type="button" data-copy="install-cmd-2">Copy</button>
+          </div>
+        </div>
+        <form class="signup" id="signup-home" data-done="Thanks. We will reply to that address." novalidate>
+          <label for="email-home">Your work email</label>
+          <input id="email-home" name="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+          <label for="interest-home">I’m interested in</label>
+          <select id="interest-home" name="interest">
+            <option value="hosted">The hosted hub</option>
+            <option value="migration">A migration check</option>
+            <option value="both">Both</option>
+          </select>
+          <button type="submit" class="btn">Request access</button>
+          <p class="status" role="status" aria-live="polite"></p>
+          <p class="note">A reply about what you asked for. No newsletter.</p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

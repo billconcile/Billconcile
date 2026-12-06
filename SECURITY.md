@@ -1,0 +1,36 @@
+# Security
+
+Billconcile's trust model (what it reads, what it never does, what the hub stores) is on the website at `/trust/`
+(source: `apps/website/trust/index.html`).
+
+## Reporting a vulnerability
+
+Please report privately, never in a public issue: open a **confidential issue** in the GitLab repository (tick
+"This issue is confidential"), or write to the address in the website's `/.well-known/security.txt`. Especially:
+
+- any way Billconcile could send a write request to a live billing account;
+- a key, token or secret appearing in logs, reports or the hub's database in plaintext (including a hosted-scan
+  Stripe test key or Stripe connection refresh token, which must only ever be stored encrypted);
+- the "Connect Stripe" flow accepting a state another user started, a reused or expired state, or a redirect
+  anywhere but the hub's own `/stripe/connected`;
+- `billconcile ledger export` writing to a database, or a `next` link on the hub sending someone off-site;
+- one hub organization seeing another's data.
+
+You will get an answer within a week, and credit in the fix's release notes if you want it.
+
+## How the code is checked
+
+Free, open-source tools in GitLab CI (`ci/security.gitlab-ci.yml`); how to run them yourself and what to do with a
+finding: [docs/security-scanning.md](docs/security-scanning.md).
+
+| What | Tool | When |
+|---|---|---|
+| Secrets in commits | gitleaks | Every pipeline (its own commits); the whole history weekly |
+| Code patterns (injection, weak crypto, risky Node APIs) | Semgrep, TypeScript, Node.js and OWASP Top 10 rules | Every pipeline |
+| Known vulnerabilities in what ships | `npm audit --omit=dev` (blocking) | Every pipeline |
+| Known vulnerabilities in every dependency, dev tools included | osv-scanner (reported) | Every pipeline |
+| The hub's container image | Trivy (OS packages and `node_modules`; fails on fixable HIGH or CRITICAL) | Hub changes, `main`, weekly |
+| The running hub, from outside | OWASP ZAP baseline (passive) | Weekly |
+| Dependency updates and security fixes | Renovate merge requests; new releases wait 7 days, security fixes do not | Weekly |
+
+The hub image runs as a non-root user, without npm or yarn, with Debian's security updates applied at build time.

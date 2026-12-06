@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Log usage events sent to Stripe or Metronome · Billconcile</title>
+  <meta name="description" content="A send log records what your app sent to Stripe or Metronome, so every finding names the exact event that went missing.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Guide · Run it</span>
+      <h1>Name the event in production</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>5 minute read</span></div>
+
+      <p class="lede">Without a send log, Billconcile compares totals: “Acme was billed 1,300 tokens fewer than your records show.” With one, it names the event: “evt_3 was never sent”, or “the retry of evt_7 went out under a new identifier.” That’s the difference between knowing and fixing.</p>
+
+      <h2 id="what">What it records</h2>
+      <p>One line per usage request: the identifier, customer, quantity and timestamp, plus whether the provider took it (accepted, rejected, failed, or no response). Never keys, headers or any other field. Writing it never slows or breaks a request: if the file can’t be written, it warns once and carries on.</p>
+
+      <h2 id="node">Node.js</h2>
+<pre class="code"><span class="c">$ npm install @billconcile/recorder</span></pre>
+<pre class="code">import Stripe from 'stripe';
+import { createSendLog } from '@billconcile/recorder';
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+  httpClient: Stripe.createFetchHttpClient(createSendLog({ file: 'logs/usage-{month}.jsonl' })),
+});</pre>
+      <p>For Metronome, pass the same wrapped fetch to its SDK: <code>new Metronome({ fetch: createSendLog({ file: ..., metronomeProperties: ['tokens'] }) })</code>, naming the property that holds the quantity.</p>
+
+      <h2 id="ledger">Write your records too</h2>
+      <p>The send log says what left. Your records say what happened. If your app has no usage table to export, write the records the same way, one line per billable event, <em>before</em> it is sent, with the identifier you send:</p>
+<pre class="code">import { createUsageLedger } from '@billconcile/recorder';
+
+const ledger = createUsageLedger({ file: 'logs/ledger-{month}.jsonl' });
+const id = randomUUID();                       <span class="c">// once, when the usage happens</span>
+await ledger.record({ id, customer: 'cus_123', quantity: '1500' });
+await stripe.billing.meterEvents.create({ event_name: 'api_requests', identifier: id, payload: { stripe_customer_id: 'cus_123', value: '1500' } });</pre>
+<pre class="code">assure:
+  ledger: "logs/ledger-{month}.jsonl"
+  recording: "logs/usage-{month}.jsonl"</pre>
+      <p>If the process dies between the two lines, the ledger has the event and the send log does not, and <code>assure</code> reports it as never sent. Quantities are written as strings, never through a float. In another language, write the same JSON line: <code>{"id", "customer", "quantity", "timestamp"}</code>.</p>
+
+      <h2 id="python">Python, or any other language</h2>
+      <p>Write the same JSON line yourself after each send. This helper wraps Stripe’s Python SDK:</p>
+<pre class="code"># send_log.py
+import json, os, time
+from datetime import datetime, timezone
+
+LOG = os.environ.get("BILLCONCILE_SEND_LOG", "logs/usage-{month}.jsonl")
+
+def _write(line):
+    try:
+        now = datetime.now(timezone.utc)
+        path = LOG.replace("{month}", now.strftime("%Y-%m"))
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "a") as f:
+            f.write(json.dumps(line) + "\n")
+    except OSError:
+        pass  # logging must never break billing
+
+def send_meter_event(stripe, event_name, identifier, customer, value, timestamp=None):
+    ts = int(timestamp or time.time())
+    sent_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    outcome, status = "unknown", None
+    try:
+        event = stripe.billing.MeterEvent.create(
+            event_name=event_name, identifier=identifier, timestamp=ts,
+            payload={"stripe_customer_id": customer, "value": str(value)})
+        outcome, status = "accepted", 200
+        return event
+    except stripe.error.StripeError as e:
+        status = getattr(e, "http_status", None)
+        outcome = "unknown" if status is None else "rejected" if status &lt; 500 else "failed"
+        raise
+    finally:
+        line = {"provider": "stripe", "sentAt": sent_at, "outcome": outcome,
+                "body": {"event_name": event_name, "identifier": identifier, "timestamp": str(ts),
+                         "payload": {"stripe_customer_id": customer, "value": str(value)}}}
+        if status is not None:
+            line["status"] = status
+        _write(line)</pre>
+      <p>Each line looks like this; any language can write it:</p>
+<pre class="code">{"provider":"stripe","sentAt":"2026-01-15T12:00:01Z","outcome":"accepted","status":200,"body":{"event_name":"tokens","identifier":"req_81f2","timestamp":"1768478400","payload":{"stripe_customer_id":"cus_PqR8s1","value":"1200"}}}</pre>
+
+      <h2 id="use">Use it</h2>
+<pre class="code">assure:
+  recording: logs/usage-{month}.jsonl     <span class="c"># {month} becomes the period's month</span></pre>
+      <p>When the app runs on several machines, collect their logs into one file per month first (<code>cat host-*/usage-2026-01.jsonl &gt; logs/usage-2026-01.jsonl</code>). Keep logs only as long as you reconcile: two or three months is enough.</p>
+      <p>Check your export’s IDs match what was sent: <code>npx billconcile ledger check --recording logs/usage-2026-01.jsonl</code>.</p>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/test-your-integration/">Next: Test your integration →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

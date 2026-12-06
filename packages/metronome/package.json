@@ -1,0 +1,52 @@
+{
+  "name": "@billconcile/metronome",
+  "version": "0.1.0",
+  "description": "Read-only Metronome adapter for Billconcile revenue assurance: usage totals and invoices.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/billconcile/Billconcile.git",
+    "directory": "packages/metronome"
+  },
+  "homepage": "https://github.com/billconcile/Billconcile/tree/main/packages/metronome#readme",
+  "bugs": {
+    "url": "https://github.com/billconcile/Billconcile/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@billconcile/core": "0.1.0",
+    "decimal.js": "^10.6.0",
+    "@billconcile/pricing-engine": "0.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "billing",
+    "usage-based-billing",
+    "metered-billing",
+    "stripe",
+    "metronome",
+    "revenue-assurance",
+    "reconciliation"
+  ]
+}

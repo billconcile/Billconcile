@@ -1,0 +1,27 @@
+{
+  "name": "@billconcile/hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Billconcile hub: hosted history, dashboard and alerts for revenue assurance reports uploaded by the CLI.",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -b",
+    "start": "node dist/server.js",
+    "dev": "node --watch dist/server.js",
+    "rotate-keys": "node dist/rotate-keys.js"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@hono/node-server": "^2.1.11",
+    "@billconcile/core": "0.1.0",
+    "@billconcile/stripe": "0.1.0",
+    "hono": "^4.13.23",
+    "pg": "^8.23.1",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.0",
+    "playwright-core": "^1.60.0"
+  }
+}

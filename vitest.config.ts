@@ -1,0 +1,25 @@
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
+
+const src = (pkg: string) => fileURLToPath(new URL(`./packages/${pkg}/src/index.ts`, import.meta.url));
+
+export default defineConfig({
+  // Tests run against workspace sources, so no build step is needed first.
+  resolve: { alias: { '@billconcile/core/browser': fileURLToPath(new URL('./packages/core/src/browser.ts', import.meta.url)), '@billconcile/core': src('core'), '@billconcile/stripe': src('stripe'), '@billconcile/metronome': src('metronome'), '@billconcile/providers': src('providers'), '@billconcile/recorder': src('recorder'), '@billconcile/pricing-engine': src('pricing-engine') } },
+  test: { globalSetup: ['./vitest.global-setup.ts'], include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts', 'examples/*/test/**/*.test.ts'],
+    // Live provider checks read real sandboxes: only `npm run test:live` runs them.
+    exclude: ['**/node_modules/**', 'packages/*/test/live/**'],
+    // Hub tests run the CLI against an in-memory Postgres; under a full parallel run some pass 5 s, the default.
+    testTimeout: 20_000,
+    // `npm run coverage`: which lines and branches no test reaches. The thresholds stop coverage from slipping.
+    coverage: {
+      provider: 'v8',
+      include: ['packages/*/src/**/*.ts', 'apps/hub/src/**/*.ts'],
+      exclude: ['**/*.d.ts', 'packages/*/src/bin.ts', 'apps/hub/src/server.ts'],
+      reporter: ['text-summary', 'json-summary', 'html'],
+      reportsDirectory: 'coverage',
+      reportOnFailure: true,
+      thresholds: { lines: 94, statements: 94, branches: 80, functions: 90 },
+    },
+  },
+});

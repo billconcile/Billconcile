@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reconcile Metronome usage billing: quick start · Billconcile</title>
+  <meta name="description" content="From nothing to your first Metronome usage reconciliation report in about 30 minutes: export usage, map customers, run one command.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Quick start · Metronome</span>
+      <h1>Quick start: Metronome</h1>
+      <div class="article-meta"><span>Updated December 2026</span><span>6 minute read</span></div>
+
+      <p class="lede">At the end you will have a report of what Metronome missed or counted twice last month, priced, with what to do about each finding. It runs on your machine; nothing is sent to Billconcile.</p>
+
+      <h2 id="need">What you need</h2>
+      <ul>
+        <li><strong>Node.js 20 or later.</strong></li>
+        <li><strong>Your usage records</strong> for last month: customer, quantity, timestamp, and ideally the <code>transaction_id</code> you send to Metronome. <a href="/guides/export-your-usage/">How to export it</a>.</li>
+        <li><strong>A Metronome API token</strong> (Connections → API tokens). Ask Metronome support to scope it to read-only access. Metronome tokens look the same in sandbox and production, so Billconcile treats every token as live and needs your explicit consent (<code>allowLiveRead: true</code>); it only sends read requests.</li>
+        <li><strong>The billable metric's ID</strong> (Offering → Billable metrics → your metric) and, to check invoices, the <strong>product's ID</strong>.</li>
+      </ul>
+
+      <h2 id="init">1. Create the config</h2>
+<pre class="code"><span class="c">$ npx billconcile init --provider metronome --ledger usage.csv --unit tokens --customers provider</span></pre>
+      <p>Keep <code>--customers provider</code> when your records use the IDs you send to Metronome as <code>customer_id</code>: Billconcile finds each Metronome customer by that ingest alias. Otherwise see <a href="/guides/map-customer-ids/">Map your customer IDs</a>.</p>
+
+      <h2 id="config">2. Describe your meter and price</h2>
+      <p>Open <code>billconcile.yml</code>: set the event type, and link the plan to Metronome so usage and invoice lines are read from the right metric and product.</p>
+<pre class="code">meter:
+  eventName: tokens                  <span class="c"># the event_type you send</span>
+  profile: metronome
+  unit: tokens
+plans:
+  standard:
+    currency: usd
+    usage: { type: per_unit, unitPrice: "0.00002" }
+    metronome:
+      billableMetric: 6c1b1b9e-...   <span class="c"># Offering → Billable metrics</span>
+      product: 0a9d2f7c-...          <span class="c"># the product on your rate card</span></pre>
+      <p>If your price depends on a property (per model, per tier), add a <code>dimension</code>: see <a href="/guides/config-reference/#dimension">Config reference</a>.</p>
+
+      <h2 id="export">3. Check your usage export</h2>
+<pre class="code"><span class="c">$ npx billconcile ledger check</span></pre>
+      <p>Fix anything marked <b>✗</b>: <a href="/guides/troubleshooting/#ledger">Troubleshooting</a>.</p>
+
+      <h2 id="run">4. Run it</h2>
+<pre class="code"><span class="c">$ export METRONOME_API_TOKEN=...
+$ npx billconcile assure</span>
+Reading Metronome data, read-only (Billconcile cannot tell a sandbox token from a production one).
+Revenue assurance · 2026-01-01 to 2026-02-01 · plan standard
+...</pre>
+      <p>Metronome answers usage questions for whole UTC days, so periods must start and end at midnight UTC; <code>last-month</code> and <code>2026-01</code> always do.</p>
+      <p>Amounts are read from invoices whose credit type is a currency in cents (for example "USD (cents)"); invoices in custom credit types are listed as not compared.</p>
+
+      <h2 id="next">5. Next</h2>
+      <ul>
+        <li><a href="/guides/run-it-every-day/">Run it every day</a>, with alerts.</li>
+        <li><a href="/guides/production-send-log/">Add the send log</a> so findings name the exact event.</li>
+      </ul>
+      <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/export-your-usage/">Next: Export your usage →</a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

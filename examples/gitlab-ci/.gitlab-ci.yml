@@ -1,0 +1,45 @@
+# Billconcile in GitLab CI: copy into your repository's .gitlab-ci.yml and adjust the paths.
+#
+#   billing-tests       every merge request: your app's own tests drive your usage reporter through the
+#                       Billconcile recorder (lost responses, timeouts, rate limits, an outage), and the scenario
+#                       file says what the provider must bill. A double-billing retry or dropped usage fails the MR.
+#   revenue-assurance   on a pipeline schedule (Build > Pipeline schedules): reconcile the closing period against
+#                       the live provider, read-only, and upload the report to the hub.
+#
+# Keys: add STRIPE_SECRET_KEY (a restricted rk_live_ key, read-only) and BILLCONCILE_HUB_TOKEN as masked, protected
+# CI/CD variables. The merge-request job needs no keys: nothing in it reaches a provider.
+
+stages: [test, assure]
+
+billing-tests:
+  stage: test
+  image: node:22
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - npm ci
+    # Any language: `billconcile record` stands in for the provider while your tests run, with named faults.
+    # Point your SDK's base URL at $BILLCONCILE_RECORDER_URL in the test environment.
+    - npx billconcile record -o recordings/usage.jsonl --faults flaky-network -- npm test
+    - npx billconcile run billing-tests.yml --format junit --output billconcile.xml
+  artifacts:
+    when: always
+    reports:
+      junit: billconcile.xml
+    paths: [recordings/usage.jsonl]
+    expire_in: 2 weeks
+
+revenue-assurance:
+  stage: assure
+  image: node:22
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+  script:
+    - ./scripts/export-usage.sh > usage.csv   # or: npx billconcile ledger sql --dialect postgres --table usage_events | psql ...
+    - npx --yes billconcile assure --period closing --allow-live-read --corrections corrections --markdown summary.md --upload --fail-on never
+  artifacts:
+    when: always
+    # Customer IDs and amounts: keep this project private, and the artifacts short-lived.
+    paths: [summary.md, corrections/]
+    expire_in: 7 days

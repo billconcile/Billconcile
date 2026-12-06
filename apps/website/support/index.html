@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Support · Billconcile</title>
+  <meta name="description" content="How to get help with Billconcile: what to check first, what to include, disconnecting the Stripe App, and how to report a security problem.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/#offer">What you get</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-cta" href="/try/">Try it</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap article">
+    <article class="prose">
+      <span class="label">Support</span>
+      <h1>Get help</h1>
+      <div class="article-meta"><span>Updated December 2026</span></div>
+
+      <p class="lede">Billconcile is built and supported by one developer. Write to <span data-placeholder="contact">[contact email]</span> and you will get an answer within two business days.</p>
+
+      <h2 id="before">Before you write</h2>
+      <ul>
+        <li><a href="/guides/troubleshooting/">Troubleshooting</a> covers the common errors, with the fix for each.</li>
+        <li><a href="/docs/">The docs</a> list every command and setting.</li>
+      </ul>
+
+      <h2 id="what">What to include</h2>
+      <ul>
+        <li>The command you ran, or the hub page you were on, and what you expected.</li>
+        <li>The error message, with any keys removed. Billconcile already redacts Stripe keys from its own messages.</li>
+        <li>Your Billconcile version: <code>billconcile --version</code>.</li>
+      </ul>
+      <p>Never send an API key or token. We will never ask for one.</p>
+
+      <h2 id="stripe">The Stripe App</h2>
+      <p>To stop the hosted scan reading your Stripe account, click Disconnect in the hub’s Settings, and uninstall Billconcile under Settings, Installed apps, in your Stripe Dashboard.</p>
+
+      <h2 id="security">Security problems</h2>
+      <p>Report anything that could leak a key, write to a billing account or show one organization another’s data privately to <span data-placeholder="contact">[contact email]</span>, before publishing it. See the <a href="/trust/">trust model</a>.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>Billconcile, built by a solo developer</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/try/">Try it</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/providers/">Providers</a>
+        <a href="/trust/">Trust</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/support/" aria-current="page">Support</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

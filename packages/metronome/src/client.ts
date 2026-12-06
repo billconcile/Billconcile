@@ -1,0 +1,93 @@
+/**
+ * Minimal, READ-ONLY Metronome REST client.
+ *
+ * Metronome API tokens do not say whether they belong to a sandbox or to production, and no response says so
+ * either. So every Metronome token is treated as possibly live:
+ *   - it is used only with explicit consent (allowLiveRead, the CLI's --allow-live-read);
+ *   - only reads are sent: GET, plus the two usage queries that Metronome exposes as POST. Anything else is
+ *     refused before it is sent;
+ *   - the token is never logged: errors are passed through redact().
+ * Ask Metronome support for a token scoped to read-only access.
+ */
+
+import { withRetries } from '@billconcile/core';
+
+type RetryOptions = Parameters<typeof withRetries>[1];
+export class MetronomeSafetyError extends Error {
+  override name = 'MetronomeSafetyError';
+}
+
+export class MetronomeApiError extends Error {
+  override name = 'MetronomeApiError';
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+/** Metronome endpoints that are queries although they use POST. Nothing else may be POSTed. */
+export const READ_ONLY_POSTS = new Set([
+  '/v1/usage', '/v1/usage/groups',
+  // Pricing reads (drift, import): Metronome's contract-pricing API reads with POST.
+  '/v1/contract-pricing/rate-cards/getRates', '/v1/contract-pricing/rate-cards/get', '/v1/contract-pricing/products/get',
+]);
+
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
+  status: number;
+  headers?: { get(name: string): string | null };
+  text: () => Promise<string>;
+}>;
+
+export class MetronomeClient {
+  readonly #token: string;
+  readonly #fetch: FetchLike;
+  readonly #retry: RetryOptions;
+  readonly #base: string;
+  requests = 0;
+
+  constructor(token: string | undefined, opts: { fetch?: FetchLike; baseUrl?: string; allowLiveRead?: boolean; retry?: RetryOptions } = {}) {
+    const t = token?.trim();
+    if (!t) throw new MetronomeSafetyError('No Metronome token. Set METRONOME_API_TOKEN to an API token, ideally one Metronome support has scoped to read-only access.');
+    if (!opts.allowLiveRead) {
+      throw new MetronomeSafetyError('Metronome tokens do not show whether they are sandbox or production, so Billconcile treats every one as live. Reading it needs explicit consent: pass --allow-live-read. Billconcile only sends read requests to Metronome.');
+    }
+    this.#token = t;
+    this.#fetch = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
+    this.#retry = opts.retry ?? {};
+    this.#base = opts.baseUrl ?? 'https://api.metronome.com';
+  }
+
+  redact(text: string): string {
+    return text.split(this.#token).join('[REDACTED]');
+  }
+
+  async request<T>(method: 'GET' | 'POST', path: string, opts: { query?: Record<string, string | number | boolean | undefined>; body?: unknown } = {}): Promise<T> {
+    const route = path.split('?')[0]!;
+    if (method !== 'GET' && !(method === 'POST' && READ_ONLY_POSTS.has(route))) {
+      throw new MetronomeSafetyError(`Refusing ${method} ${route}: Billconcile only reads from Metronome.`);
+    }
+    const qs = Object.entries(opts.query ?? {}).filter(([, v]) => v !== undefined).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&');
+    const url = `${this.#base}${path}${qs ? `?${qs}` : ''}`;
+    const headers: Record<string, string> = { Authorization: `Bearer ${this.#token}`, 'User-Agent': 'billconcile/0.1' };
+    if (method === 'POST') headers['Content-Type'] = 'application/json';
+    this.requests++;
+    let res;
+    try {
+      // Every request this client sends is a read (see READ_ONLY_POSTS), so all of them may be retried.
+      res = await withRetries(() => this.#fetch(url, method === 'POST' ? { method, headers, body: JSON.stringify(opts.body ?? {}) } : { method, headers }), this.#retry);
+    } catch (err) {
+      throw new Error(this.redact(`Network error calling Metronome ${method} ${route}: ${(err as Error).message}`));
+    }
+    const text = await res.text();
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new MetronomeApiError(this.redact(`Metronome ${method} ${route} returned non-JSON (HTTP ${res.status})`), res.status);
+    }
+    if (res.status >= 400) {
+      const message = (json as { message?: string }).message ?? `HTTP ${res.status}`;
+      throw new MetronomeApiError(this.redact(`Metronome ${method} ${route}: ${message}`), res.status);
+    }
+    return json as T;
+  }
+}
