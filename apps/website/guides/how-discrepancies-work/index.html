@@ -23,6 +23,7 @@
         <a href="/#offer">What you get</a>
         <a href="/#pricing">Pricing</a>
         <a href="/docs/">Docs</a>
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
         <a class="nav-cta" href="/try/">Try it</a>
       </nav>
     </div>
@@ -190,7 +191,7 @@
       <p>Amounts come from what you record when resolving a finding, so a correction that recovered less than the finding shows the smaller amount.</p>
 
       <h2 id="proof">Tested against real integrations</h2>
-      <p>The reconciliation has been run against the unmodified code of two open-source billing integrations, and against a real Lago, with faults injected:</p>
+      <p>The reconciliation has been run against the unmodified code of two open-source billing integrations, and against a real Lago, with faults injected (<a href="https://github.com/billconcile/Billconcile/blob/main/docs/reference-runs.md">how, and how to re-run it</a>):</p>
       <ul>
         <li><strong>Metronome's billing tutorial:</strong> 15 images dropped by a repeating ID generator were found and priced.</li>
         <li><strong>vBilling, sending to both Stripe and Metronome:</strong> a 6-hour delivery outage was found exactly on both providers. Lost responses, retries, a replay and a restart produced no false findings. A deliberately planted retry bug was caught.</li>
@@ -217,6 +218,7 @@ $ npx billconcile assure --period last-month</span></pre>
         <a href="/trust/">Trust</a>
         <a href="/privacy/">Privacy</a>
         <a href="/support/">Support</a>
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
       </nav>
     </div>
   </footer>

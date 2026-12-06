@@ -23,6 +23,7 @@
         <a href="/#offer">What you get</a>
         <a href="/#pricing">Pricing</a>
         <a href="/docs/">Docs</a>
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
         <a class="nav-cta" href="/try/">Try it</a>
       </nav>
     </div>
@@ -78,7 +79,7 @@ $ npx billconcile assure</span></pre>
         <li><strong>Event rules:</strong> <code>meter.profile: openmeter</code> or <code>polar</code> gives the test recorder and the model each provider’s rules, read from its source (see the <a href="/providers/">provider verification matrix</a>). OpenMeter drops a repeated <code>id</code> from the same <code>source</code> for 24 hours, but self-hosted OpenMeter ships with deduplication off: set <code>dedupeWindowHours: 0</code> there, and every retry counts twice. Polar drops a repeated <code>external_id</code> forever, never deduplicates events without one, and refuses a whole request if one timestamp is more than 5 seconds ahead of its clock.</li>
         <li><strong>Polar:</strong> orders show usage amounts without quantities, so they are priced at what Polar’s meter counted. Meter credits reduce what Polar bills: give the plan the same <code>includedUnits</code>.</li>
         <li><strong>Periods:</strong> each line on an invoice is matched by its own service dates, so January’s usage is found on the invoice issued in February.</li>
-        <li><strong>Verification:</strong> the Lago reader was run against a real, self-hosted Lago (v1.57.0). Lago, OpenMeter and Polar readers were checked against those projects’ own source code; Orb and Chargebee against their official SDK and specification. Run one against your sandbox before relying on it.</li>
+        <li><strong>Verification:</strong> the Lago reader was run against a real, self-hosted Lago (v1.57.0). Lago, OpenMeter and Polar readers were <a href="https://github.com/billconcile/Billconcile/blob/main/docs/open-source-verification.md">checked against those projects’ own source code</a>; Orb and Chargebee against their official SDK and specification. Run one against your sandbox before relying on it.</li>
       </ul>
       <nav class="guide-next" aria-label="More guides"><a href="/guides/">All guides</a><a href="/guides/export-your-usage/">Next: Export your usage →</a></nav>
     </article>
@@ -95,6 +96,7 @@ $ npx billconcile assure</span></pre>
         <a href="/trust/">Trust</a>
         <a href="/privacy/">Privacy</a>
         <a href="/support/">Support</a>
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
       </nav>
     </div>
   </footer>

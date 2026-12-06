@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { pages } from '../src/pages';
-import { headersFile, headTags, isNoindex, lastChanged, pagePath, readPage, robots, securityTxt, sitemap, siteUrl, structuredData } from '../src/seo';
+import { REPOSITORY, headersFile, headTags, isNoindex, lastChanged, pagePath, readPage, robots, securityTxt, sitemap, siteUrl, structuredData } from '../src/seo';
 
 const ROOT = join(__dirname, '..');
 const NOT_FOUND = join(ROOT, '404.html');
@@ -92,19 +92,30 @@ describe('head tags and sitemap', () => {
     expect(headersFile(undefined)).toMatch(/^\/\*\n(?: {2}.+\n)*? {2}X-Robots-Tag: noindex$/m);
   });
 
-  it('production on its own domain marks the pages.dev addresses noindex; production on pages.dev does not', () => {
+  it('production on its own domain marks the workers.dev and pages.dev addresses noindex', () => {
     const own = headersFile(site);
+    expect(own).toContain('https://:worker.:subdomain.workers.dev/*\n  X-Robots-Tag: noindex');
     expect(own).toContain('https://:project.pages.dev/*\n  X-Robots-Tag: noindex');
     expect(own).toContain('https://:version.:project.pages.dev/*\n  X-Robots-Tag: noindex');
     expect(own.split('\n\n')[0]).not.toContain('X-Robots-Tag');
-    expect(headersFile('https://billconcile.pages.dev')).not.toContain('X-Robots-Tag');
     expect(own).toContain('/assets/*\n  Cache-Control: public, max-age=31536000, immutable');
+  });
+
+  it('never blocks the address the site is served on', () => {
+    const workers = headersFile('https://billconcile.someone.workers.dev');
+    expect(workers).not.toContain('workers.dev/*');
+    expect(workers).toContain('https://:project.pages.dev/*');
+    const pages = headersFile('https://billconcile.pages.dev');
+    expect(pages).not.toContain('pages.dev/*');
+    expect(pages).toContain('https://:worker.:subdomain.workers.dev/*');
   });
 
   it('structured data: the software with only the free offer on the home page; breadcrumbs and an article for guides', () => {
     const h = structuredData(home, site) as Record<string, unknown>[];
     const app = h.find((x) => x['@type'] === 'SoftwareApplication')!;
     expect(app.offers).toMatchObject({ price: '0', priceCurrency: 'USD' });
+    expect(app.sameAs).toEqual([REPOSITORY]);
+    expect(h.find((x) => x['@type'] === 'Organization')!.sameAs).toEqual([REPOSITORY]);
     const g = structuredData(guide, site) as Record<string, unknown>[];
     expect(g.map((x) => x['@type'])).toEqual(['BreadcrumbList', 'TechArticle']);
     expect((g[0]!.itemListElement as { name: string }[]).map((x) => x.name)).toEqual(['Billconcile', 'Guides', 'Usage-based billing reconciliation: a checklist']);
@@ -163,5 +174,18 @@ describe('the 404 page', () => {
     expect(page).toContain('<title>Page not found · Billconcile</title>');
     expect(page.match(/<h1[\s>]/g)?.length).toBe(1);
     expect(page).toContain('href="/guides/"');
+  });
+
+  it('links every page to the source on GitHub, and every link into the repository to a file that exists', () => {
+    const repoRoot = join(ROOT, '..', '..');
+    const missing: string[] = [];
+    for (const f of [...files, NOT_FOUND]) {
+      const text = html(f);
+      expect(text, relative(ROOT, f)).toContain(`<a href="${REPOSITORY}">GitHub</a>`);
+      for (const [, path] of text.matchAll(new RegExp(`href="${REPOSITORY}/(?:blob|tree)/main/([^"#]+)`, 'g'))) {
+        if (!existsSync(join(repoRoot, path!))) missing.push(`${relative(ROOT, f)} → ${path}`);
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });

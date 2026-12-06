@@ -11,6 +11,8 @@ import type { Plugin } from 'vite';
 export const SITE_NAME = 'Billconcile';
 const TITLE_SUFFIX = / · Billconcile$/;
 export const OG_IMAGE = '/og.png';
+/** The public source repository. */
+export const REPOSITORY = 'https://github.com/billconcile/Billconcile';
 
 export interface PageInfo {
   /** URL path, with a trailing slash: "/", "/guides/quick-start-stripe/". */
@@ -45,7 +47,7 @@ const SECTIONS: Record<string, string> = { guides: 'Guides' };
 
 export function structuredData(page: PageInfo, site: string): unknown[] {
   const url = `${site}${page.path}`;
-  const org = { '@type': 'Organization', '@id': `${site}/#org`, name: SITE_NAME, url: `${site}/`, logo: `${site}/favicon.svg` };
+  const org = { '@type': 'Organization', '@id': `${site}/#org`, name: SITE_NAME, url: `${site}/`, logo: `${site}/favicon.svg`, sameAs: [REPOSITORY] };
   if (page.path === '/') {
     return [
       { '@context': 'https://schema.org', ...org },
@@ -53,7 +55,7 @@ export function structuredData(page: PageInfo, site: string): unknown[] {
       {
         '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: SITE_NAME, url: `${site}/`,
         applicationCategory: 'BusinessApplication', applicationSubCategory: 'Billing reconciliation', operatingSystem: 'Linux, macOS, Windows (Node.js 22+)',
-        description: page.description, license: 'https://opensource.org/licenses/MIT', isAccessibleForFree: true,
+        description: page.description, license: 'https://opensource.org/licenses/MIT', isAccessibleForFree: true, sameAs: [REPOSITORY],
         // Only the plan that exists today: the open-source CLI. Paid plans are not live, so they are not offered here.
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', description: 'Open source, self-hosted' },
         publisher: { '@id': `${site}/#org` },
@@ -123,9 +125,11 @@ export function robots(site: string | undefined): string {
 }
 
 /**
- * Cloudflare Pages' _headers. Every build: long caching for hashed assets, and basic security headers. Production
- * on its own domain: the *.pages.dev addresses (the project's and every preview's) are marked noindex, so only the
- * real domain is indexed. Without SITE_URL (a preview build), everything is noindex.
+ * Cloudflare's _headers (Workers static assets and Pages read the same file). Every build: long caching for hashed
+ * assets, and basic security headers. Production on its own domain: Cloudflare's own addresses are marked noindex, so
+ * only the real domain is indexed: *.workers.dev (the Worker's address, and each preview's, a version prefix on the
+ * same subdomain) and *.pages.dev (if the site is ever served by Pages again). Without SITE_URL (a preview build),
+ * everything is noindex.
  */
 export function headersFile(site: string | undefined): string {
   const out = [
@@ -139,8 +143,15 @@ export function headersFile(site: string | undefined): string {
     '  Cache-Control: public, max-age=31536000, immutable',
     '',
   ];
-  if (site && !new URL(site).hostname.endsWith('.pages.dev')) {
-    out.push('https://:project.pages.dev/*', '  X-Robots-Tag: noindex', '', 'https://:version.:project.pages.dev/*', '  X-Robots-Tag: noindex', '');
+  const host = site ? new URL(site).hostname : '';
+  // Never block the address the site itself is served on.
+  const cloudflare = [
+    { suffix: '.workers.dev', patterns: ['https://:worker.:subdomain.workers.dev/*'] },
+    { suffix: '.pages.dev', patterns: ['https://:project.pages.dev/*', 'https://:version.:project.pages.dev/*'] },
+  ];
+  for (const { suffix, patterns } of cloudflare) {
+    if (!site || host.endsWith(suffix)) continue;
+    for (const p of patterns) out.push(p, '  X-Robots-Tag: noindex', '');
   }
   return out.join('\n');
 }

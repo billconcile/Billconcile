@@ -22,8 +22,9 @@ npm run site:build    # static output in apps/website/dist/
 `<title>` and meta description are the source. Build with `SITE_URL=https://your.domain npm run site:build`.
 - **Without `SITE_URL`** (local and preview builds): every page is `noindex`, in a meta tag and an `X-Robots-Tag`
   header, with no canonical URLs, social cards, structured data or sitemap, so a preview never competes with the site.
-- **With `SITE_URL` on your own domain:** the `*.pages.dev` addresses (the project's and every preview's) answer
-  `X-Robots-Tag: noindex`, so only your domain is indexed. With `SITE_URL` on `pages.dev` itself, nothing is blocked.
+- **With `SITE_URL` on your own domain:** Cloudflare's own addresses answer `X-Robots-Tag: noindex`, so only your
+  domain is indexed: `*.workers.dev` (the Worker's address and every preview's) and `*.pages.dev`. With `SITE_URL` on
+  a `workers.dev` or `pages.dev` address itself, that platform's addresses are not blocked.
 - **Sitemap dates** come from each page's last git commit (`lastmod`). In a shallow clone they are left out rather
   than all set to the build day.
 - **`404.html`** is served by Cloudflare Pages, with status 404, for every address without a file. Without it,
@@ -62,7 +63,7 @@ Once, when the site moves to its own domain:
    Redirect `www` to the bare domain (or the reverse) with a Cloudflare redirect rule, so there is one address.
 2. **`SITE_URL`:** set the production `SITE_URL` to `https://<your domain>` and redeploy. Check the live site:
    `curl -s https://<your domain>/robots.txt` names the sitemap, a page's source has
-   `<link rel="canonical" href="https://<your domain>/…">`, and `curl -sI https://billconcile.pages.dev/` shows
+   `<link rel="canonical" href="https://<your domain>/…">`, and `curl -sI https://billconcile.<subdomain>.workers.dev/` shows
    `x-robots-tag: noindex`.
 3. **Google Search Console:** add a **Domain** property for `<your domain>` and verify it with the DNS TXT record
    Google gives (in Cloudflare DNS). Then Sitemaps → submit `https://<your domain>/sitemap.xml`, and use URL inspection →
