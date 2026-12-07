@@ -34,7 +34,7 @@ check_e2e()       { build && npm run -s test:e2e; }
 check_coverage()  { npm run -s coverage; }
 check_accuracy()  { npx vitest run packages/core/test/accuracy.test.ts --testTimeout=600000; }
 check_mutation()  { npm run -s mutation; }
-check_release()   { scripts/release.sh; }
+check_release()   { [ -x gitlab-only/scripts/release.sh ] || return 77; gitlab-only/scripts/release.sh; }   # maintainers only (not on GitHub)
 check_source()    { node scripts/verify/source-facts.mjs ${SOURCE_LATEST:+--latest}; }
 check_drift()     { node scripts/verify/source-facts.mjs --latest; }
 check_container() { in_container 'npm ci --no-audit --no-fund >/dev/null && npm run -s typecheck && npx vitest run && npm run -s build >/dev/null && npm run -s test:e2e'; }

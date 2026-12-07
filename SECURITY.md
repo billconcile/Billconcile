@@ -34,5 +34,6 @@ finding: [docs/security-scanning.md](docs/security-scanning.md).
 | The hub's container image | Trivy (OS packages and `node_modules`; fails on fixable HIGH or CRITICAL) | Hub changes, `main`, weekly |
 | The running hub, from outside | OWASP ZAP baseline (passive) | Weekly |
 | Dependency updates and security fixes | Renovate merge requests; new releases wait 7 days, security fixes do not | Weekly |
+| Each release | The scanners above on the new commits and on the exact packages about to be published, plus package contents, install scripts and licences; a security review of the change, signed off by a maintainer; after publishing, a check that npm serves byte-identical, signed packages | Before publishing |
 
 The hub image runs as a non-root user, without npm or yarn, with Debian's security updates applied at build time.

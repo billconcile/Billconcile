@@ -8,6 +8,9 @@
   "name": "billconcile",
   "compatibility_date": "2026-12-01",
   "build": { "command": "npm run site:build" },
+  // Branches other than main deploy as previews (`npx wrangler preview`), which refuses to run without this block.
+  // Empty is enough: assets and compatibility settings come from the top level.
+  "previews": {},
   "assets": {
     "directory": "./apps/website/dist",
     "html_handling": "auto-trailing-slash",

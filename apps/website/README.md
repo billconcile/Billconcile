@@ -36,7 +36,7 @@ next page. The documentation was one page until December 2026; `src/docs-moved.t
 - **`404.html`** is served by Cloudflare Pages, with status 404, for every address without a file. Without it,
   Pages would answer unknown addresses with the home page and status 200, which search engines treat as a soft 404. It
   is `noindex` and not in the sitemap.
-- **Placeholders:** a production build warns while any page still has a `data-placeholder` (privacy, support).
+- **Placeholders:** a production build warns while any page still has a `data-placeholder`. None do now.
 
 `test/seo.test.ts` checks every page has its own title (at most 65 characters) and description (70 to 160), one
 `h1`, and no broken internal links, and checks the noindex and header rules above. A new page goes in `src/pages.ts`.

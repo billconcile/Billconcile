@@ -70,4 +70,6 @@ When a PR changes pricing on purpose, run the same command in the PR branch and 
 
 `dist/index.cjs` is an esbuild bundle of `src/` plus `@billconcile/core`, and it is committed because GitHub runs actions without installing dependencies. Rebuild with `npm run build` from the repo root. CI fails if the committed bundle is stale.
 
-**Publishing:** GitHub Marketplace requires `action.yml` at the root of a dedicated public repository. The release step copies `action.yml`, `dist/` and this README into `billconcile/action` and tags `v1`. That step isn't automated yet. Until it is, this action can be used from the monorepo as `uses: <owner>/<repo>/packages/github-action@<ref>`.
+**Publishing:** GitHub Marketplace requires `action.yml` at the root of a dedicated public repository, so releases go
+to [billconcile/action](https://github.com/billconcile/action). The maintainers' release step copies `action.yml`,
+`dist/`, this README and the licence there, tags `vX.Y.Z` and moves the major tag (`v1`).

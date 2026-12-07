@@ -2,6 +2,9 @@ MIT License
 
 Copyright (c) 2026 The Billconcile authors
 
+This license covers the whole repository except apps/hub/src/ee/, which is under
+the Business Source License 1.1 (apps/hub/src/ee/LICENSE).
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights

@@ -19,3 +19,5 @@ __pycache__/
 .wrangler/
 # A copy of the root README made when the CLI is packed (packages/cli prepack).
 packages/cli/README.md
+# Release check reports and security review working files (gitlab-only/scripts).
+.release/

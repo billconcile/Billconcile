@@ -15,6 +15,12 @@ What runs, how to run it yourself, and what to do with a finding. The CI jobs ar
    Each hub change pushes an image for the scans.
 4. **Protect `main`:** Settings → Repository → Protected branches: no force push, merge through merge requests.
 
+## Before a release
+
+The maintainers' release checks run the same scanners, with the same images, on two things: the commits since the last
+release, and the exact packages about to be published. They add checks on package contents, install scripts and
+licences. A maintainer signs off a security review of the change before anything is published.
+
 ## Run them locally
 
 All are containers, so Docker or Podman works. Run them from a clone on a Linux filesystem: rootless Podman cannot

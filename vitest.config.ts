@@ -19,7 +19,9 @@ export default defineConfig({
       reporter: ['text-summary', 'json-summary', 'html'],
       reportsDirectory: 'coverage',
       reportOnFailure: true,
-      thresholds: { lines: 94, statements: 94, branches: 80, functions: 90 },
+      // Statements have their own, lower floor: since vitest 4 the v8 provider counts each statement, not each line,
+      // so the same tests score about four points lower on statements than on lines.
+      thresholds: { lines: 94, statements: 91.5, branches: 80, functions: 90 },
     },
   },
 });

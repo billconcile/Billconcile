@@ -694,8 +694,6 @@ packages/recorder/ records the usage requests an app sends, for `eventsFile`
 
 ## Develop
 
-Releasing: [RELEASING.md](RELEASING.md).
-
 ```bash
 npm install
 npm test          # vitest; runs against sources, no build needed
