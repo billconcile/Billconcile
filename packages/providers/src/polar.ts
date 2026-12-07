@@ -40,9 +40,10 @@ export async function fetchPolarUsage(
   meter: string,
   customers: string[],
   period: { start: string; end: string },
-): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[] }> {
+): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; unread: Record<string, string> }> {
   const totals: Record<string, string> = {};
   const warnings: string[] = [];
+  const unread: Record<string, string> = {};
   for (const customer of customers) {
     try {
       const res = await client.get<{ quantities: { timestamp: string; quantity: number }[] }>(`/v1/meters/${encodeURIComponent(meter)}/quantities`, {
@@ -51,11 +52,11 @@ export async function fetchPolarUsage(
       totals[customer] = res.quantities.filter((q) => ms(q.timestamp) >= ms(period.start) && ms(q.timestamp) < ms(period.end))
         .reduce((s, q) => s.plus(String(q.quantity)), new Decimal(0)).toString();
     } catch (err) {
-      if ((err as { status?: number }).status === 404) { warnings.push(`Polar has no customer "${customer}"; their usage could not be read.`); totals[customer] = '0'; continue; }
+      if ((err as { status?: number }).status === 404) { warnings.push(`Polar has no customer "${customer}"; their usage could not be read and is not compared.`); unread[customer] = 'no such Polar customer'; continue; }
       throw err;
     }
   }
-  return { totals, byValue: {}, warnings };
+  return { totals, byValue: {}, warnings, unread };
 }
 
 interface Item { id: string; label: string; amount: number; proration: boolean; product_price_id: string | null; start_timestamp: string | null; end_timestamp: string | null }

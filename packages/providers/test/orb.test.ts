@@ -25,8 +25,10 @@ const client = () => orbClient(KEY, { fetch: api.fetch, allowLiveRead: true });
 describe('Orb reader', () => {
   it('sums daily usage inside the period, reading quantities as decimals', async () => {
     const r = await fetchOrbUsage(client(), 'bm_tokens', ['acme', 'ghost'], JAN);
-    expect(r.totals).toEqual({ acme: '3000.5', ghost: '0' });
-    expect(r.warnings).toEqual(['ghost has no Orb subscription; nothing can be billed for their usage.']);
+    // No subscription is unknown, not zero: a wrong customer ID must not read as total loss.
+    expect(r.totals).toEqual({ acme: '3000.5' });
+    expect(r.unread).toEqual({ ghost: 'no Orb subscription' });
+    expect(r.warnings).toEqual(['ghost has no Orb subscription: their usage is not compared (check the customer ID; if it is right, nothing bills their usage).']);
     const q = api.calls.find((c) => c.path.endsWith('/usage'))!.query;
     expect([q.get('billable_metric_id'), q.get('granularity'), q.get('view_mode')]).toEqual(['bm_tokens', 'day', 'periodic']);
   });

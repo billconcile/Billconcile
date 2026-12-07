@@ -15,8 +15,8 @@ need your accounts; `scripts/release.sh` does the rest.
 4. **npm.** `npm login`, then create the `@billconcile` organization (free for public packages). The unscoped name
    `billconcile` and `@billconcile/*` were unclaimed on 2026-12-03; check again before publishing.
 5. **The GitHub Action.** The docs use `uses: billconcile/action@v1`. Either create a `billconcile/action` repository that
-   holds `packages/github-action` (its `action.yml` and `dist/`), or change the four places that name it
-   (`README.md`, `apps/website/docs/index.html`, `packages/github-action/README.md`, `packages/cli/README.md`) to
+   holds `packages/github-action` (its `action.yml` and `dist/`), or change the three places that name it
+   (`README.md`, `apps/website/docs/testing/index.html`, `packages/github-action/README.md`) to
    `<owner>/<repo>/packages/github-action@v1`. Tag `v1` after each release.
 6. **CI secrets** for the weekly live provider checks: `STRIPE_TEST_RESTRICTED_KEY`, `METRONOME_SANDBOX_TOKEN`,
    `LAGO_API_KEY`, `LAGO_API_URL` (see `.github/workflows/ci.yml`). Use test-mode and sandbox keys only.

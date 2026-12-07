@@ -38,7 +38,9 @@ describe('OpenMeter reader', () => {
 
   it('sums whole UTC days inside the period, per subject and per dimension value', async () => {
     const r = await fetchOpenMeterUsage(client(), 'tokens', ['acme', 'ghost'], JAN, { dimensionKey: 'model' });
-    expect(r.totals).toEqual({ acme: '2000.25', ghost: '0' });
+    // A subject with no row is unknown (unused, or not a subject): never read as zero.
+    expect(r.totals).toEqual({ acme: '2000.25' });
+    expect(r.unread).toEqual({ ghost: 'OpenMeter returned no usage for this subject' });
     expect(r.byValue).toEqual({ small: { acme: '1500.25' }, large: { acme: '500' } });
     const q = om.calls[0]!.query;
     expect([q.get('windowSize'), q.getAll('groupBy'), q.getAll('subject')]).toEqual(['DAY', ['subject', 'model'], ['acme', 'ghost']]);

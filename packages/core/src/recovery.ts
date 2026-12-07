@@ -8,6 +8,7 @@
  * be cancelled only within the provider's cancellation window after it was received (Stripe: 24 hours).
  */
 import { providerName } from './labels.js';
+import { isoSeconds } from './time.js';
 
 export type RecoveryAction = 'resend' | 'cancel' | 'invoice_item' | 'credit' | 'fix_setup' | 'investigate' | 'none';
 
@@ -50,7 +51,7 @@ export interface RecoveryContext {
   unitsText: string | null;
 }
 
-const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const iso = isoSeconds;
 const day = (ms: number) => iso(ms).replace('T', ' ').replace(/:\d\dZ$/, ' UTC');
 const byHand = (p?: string) => (p === 'stripe' ? 'an invoice item' : p === 'metronome' ? 'a one-off charge (or a credit grant in reverse)' : 'a one-off charge');
 
@@ -61,8 +62,9 @@ export function recoveryFor(cause: string, ctx: RecoveryContext): Recovery {
   const amount = ctx.amount ?? 'the amount';
   if (cause === 'identifier_mismatch') return { action: 'none', text: 'Nothing to recover: it was billed. Fix how retries build identifiers, so the next lost response does not bill twice.' };
   if (cause === 'missing_invoice') return { action: 'fix_setup', text: `Check the subscription of ${ctx.customer} in ${P}: if the invoice should exist, issue it.` };
+  if (cause === 'duplicate_invoice') return { action: 'credit', text: `Void or credit the duplicate invoice for ${ctx.customer} (${(ctx.amount ?? 'the amount').replace(/^[−-]/, '')}), and find what issued it twice.` };
   if (cause === 'currency') return { action: 'fix_setup', text: 'Align the plan\'s currency with the customer\'s price, then reconcile again.' };
-  if (cause === 'unexplained' || cause === 'not_in_ledger') return { action: 'investigate', text: 'Investigate before acting: find out whether your records or the provider are right, then credit or bill the difference.' };
+  if (cause === 'unexplained' || cause === 'not_in_ledger' || cause === 'ledger_duplicate' || cause === 'provider_unread' || cause === 'rounding') return { action: 'investigate', text: 'Investigate before acting: find out whether your records or the provider are right, then credit or bill the difference.' };
   if (ctx.amountMinor === 0) return { action: 'none', text: 'No money to recover: these units fall within the customer\'s allowance or minimum charge. Fix the cause so it does not happen on a paid tier.' };
 
   const over = ctx.amountMinor !== null && ctx.amountMinor < 0;
@@ -118,5 +120,6 @@ export const CATEGORY_LABELS: Record<string, string> = {
   pricing: 'Wrong price',
   unbilled_overage: 'Unbilled overage',
   missing_invoice: 'Missing invoice',
+  duplicate_invoice: 'Invoiced twice',
 };
 export const categoryLabel = (c: string) => CATEGORY_LABELS[c] ?? c;

@@ -1,4 +1,4 @@
-/** Set-based ingest (review R3): thousands of findings in one upload, across the 1,000-row chunks, stored exactly. */
+/** Set-based ingest: thousands of findings in one upload, across the 1,000-row chunks, stored exactly. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { parseLedger, reconcileRevenue } from '@billconcile/core';
 import { ingestReport } from '../src/reports.js';

@@ -55,6 +55,9 @@ export const defaultIo: Io = {
   } : {}),
 };
 
+/** The time now, by the injected clock when there is one (tests). */
+export const nowOf = (io: Io): Date => io.now?.() ?? new Date();
+
 export function readText(path: string): string {
   try {
     return readFileSync(path, 'utf8');

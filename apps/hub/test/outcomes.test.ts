@@ -20,13 +20,13 @@ describe('outcomes and chain coverage on the dashboard', () => {
   it('stores the run\'s coverage and shows which links it checked', async () => {
     const [run] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ coverage: { checked: number; of: number } | null }>('select coverage from runs order by uploaded_at desc limit 1'));
     expect(run!.coverage).toMatchObject({ checked: 4, of: 4 });
-    const page = (await b.get(org.base)).text;
+    const page = (await b.get(`${org.base}/reports`)).text;
     expect(page).toContain('Chain coverage, latest run: 4 of 4 links checked');
     expect(page).toContain('Sent → counted by the provider');
   });
 
   it('shows no outcomes until a finding is settled, then each outcome with its money and a link to its findings', async () => {
-    expect((await b.get(org.base)).text).not.toContain('<h2>Outcomes</h2>');
+    expect((await b.get(`${org.base}/reports`)).text).not.toContain('<h2>Outcomes</h2>');
     expect((await risk()).outcomes.prevented).toEqual({ minor: 0, count: 0 });
     const sent = await idOf('never_sent');
     await b.post(`${org.base}/discrepancies/${sent}/status`, { status: 'recovered', resolution: 'usage_corrected', note: 'resent before the close' });
@@ -36,7 +36,7 @@ describe('outcomes and chain coverage on the dashboard', () => {
     expect(o.prevented).toEqual({ minor: 10_000, count: 1 });
     expect(o.writtenOff.count).toBe(1);
     expect(o.writtenOff.minor).toBeGreaterThan(0);
-    const page = (await b.get(org.base)).text;
+    const page = (await b.get(`${org.base}/reports`)).text;
     expect(page).toContain('<h2>Outcomes</h2>');
     expect(page).toContain('fixed in the provider before the invoice');
     expect(page).toContain('discrepancies?resolution=usage_corrected');

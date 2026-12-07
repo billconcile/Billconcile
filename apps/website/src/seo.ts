@@ -96,7 +96,7 @@ export function headTags(page: PageInfo, site: string | undefined): string {
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${attr(shortTitle(page.title))}">`,
     `<meta name="twitter:description" content="${attr(page.description)}">`,
-    `<meta name="theme-color" content="#f5f6f9">`,
+    `<meta name="theme-color" content="#f6f7fa">`,
   ];
   {
     const url = `${site}${page.path}`;

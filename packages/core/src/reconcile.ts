@@ -1,9 +1,6 @@
 /**
- * Reconciliation: compare the usage your application recorded (its own ledger) with what the billing
- * provider counted, customer by customer. Shortfalls are revenue leakage; excesses are over-billing.
- *
- * The provider side is either a recording priced by Billconcile (offline, in CI) or a provider's own totals
- * (`billconcile stripe reconcile`, Stripe test mode). This module only parses ledgers and compares.
+ * The usage ledger: reading the usage your application recorded (CSV, TSV, JSON Lines), totalling it per customer,
+ * and checking it before the first run (`billconcile ledger check`). The comparison itself is in assurance.ts.
  */
 import { Decimal } from 'decimal.js';
 import { ConfigError } from './config.js';
@@ -103,6 +100,12 @@ export type LedgerParseOptions = {
    * counted in `outside`). Memory then grows with customers × kept values, not rows.
    */
   compact?: { period: { start: string; end: string }; outside?: { before: number; after: number } };
+  /**
+   * With compact: rows inside the period that repeat an earlier row exactly (same ID, customer, quantity and time) are
+   * counted here per customer (rows, and their summed quantity); they stay in the sums. Summing loses the IDs, so the
+   * engine could not tell repeats apart afterwards.
+   */
+  duplicates?: Map<string, { rows: number; quantity: Decimal }>;
 };
 
 export function parseLedger(text: string, source: string, opts: LedgerParseOptions = {}): LedgerRow[] {
@@ -134,6 +137,8 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
   const cStart = compact ? parseTimestamp(compact.period.start)! : 0;
   const cEnd = compact ? parseTimestamp(compact.period.end)! : 0;
   const groups = new Map<string, { row: LedgerRow; sum: Decimal; t: number | null }>();
+  const dupes = compact ? opts.duplicates : undefined;
+  const seenIds = new Set<string>();
   // Customers seen only outside the period stay known (a zero row), so what a provider billed them is still checked.
   // Kept per customer and kept columns (a pricing dimension's value, a name), and billable only if a row was.
   const seenOutside = new Map<string, { customer: string; fields?: Record<string, string>; billable: boolean }>();
@@ -150,6 +155,15 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
     if (r.timestamp !== undefined && t === null) { out.push(r); return; } // unreadable: the engine reports it as always
     if (t !== null && t < cStart) { if (compact.outside) compact.outside.before++; outsideAt(r); return; }
     if (t !== null && t >= cEnd) { if (compact.outside) compact.outside.after++; outsideAt(r); return; }
+    if (dupes && r.id !== undefined && r.id !== '' && r.billable !== false) {
+      const k = `${r.id}\u0000${r.customer}\u0000${new Decimal(r.quantity).toString()}\u0000${t ?? ''}`;
+      if (seenIds.has(k)) {
+        const d = dupes.get(r.customer) ?? { rows: 0, quantity: new Decimal(0) };
+        d.rows += 1;
+        d.quantity = d.quantity.plus(r.quantity);
+        dupes.set(r.customer, d);
+      } else seenIds.add(k);
+    }
     const key = `${r.customer}\u0000${r.billable === false ? 0 : 1}\u0000${t === null ? 0 : 1}\u0000${r.fields ? JSON.stringify(r.fields) : ''}`;
     const g = groups.get(key);
     if (!g) { groups.set(key, { row: { ...r, count: 1 }, sum: new Decimal(r.quantity), t }); return; }
@@ -281,65 +295,6 @@ export function aggregateLedger(rows: LedgerRow[], aggregation: MeterConfig['agg
     }
   }
   return Object.fromEntries([...by.entries()].map(([c, a]) => [c, (aggregation === 'count' ? new D(a.count) : aggregation === 'last' ? a.last!.q : a.sum).toString()]));
-}
-
-export interface ReconcileLine {
-  customer: string;
-  ledger: string;
-  billed: string;
-  /** billed − ledger */
-  difference: string;
-  status: 'match' | 'missing' | 'over_billed' | 'not_in_ledger';
-  /** Why usage was not counted, when the provider side can say (recordings). */
-  reasons: string[];
-}
-
-export interface ReconcileResult {
-  ok: boolean;
-  lines: ReconcileLine[];
-  /** Units in the ledger that were not billed. */
-  missing: string;
-  /** Units billed beyond the ledger. */
-  overBilled: string;
-}
-
-export function reconcileUsage(
-  ledger: Record<string, string>,
-  billed: Record<string, string>,
-  opts: { tolerance?: string; reasons?: Record<string, string[]>; ledgerIsComplete?: boolean } = {},
-): ReconcileResult {
-  const tol = new D(opts.tolerance ?? '0');
-  const customers = [...new Set([...Object.keys(ledger), ...Object.keys(billed)])].sort();
-  let missing = new D(0);
-  let over = new D(0);
-  const lines: ReconcileLine[] = customers.map((customer) => {
-    const l = new D(ledger[customer] ?? '0');
-    const b = new D(billed[customer] ?? '0');
-    const diff = b.minus(l);
-    let status: ReconcileLine['status'] = 'match';
-    if (ledger[customer] === undefined && !b.isZero()) status = 'not_in_ledger';
-    else if (diff.abs().greaterThan(tol)) status = diff.isNegative() ? 'missing' : 'over_billed';
-    if (status === 'missing') missing = missing.plus(diff.neg());
-    if (status === 'over_billed' || status === 'not_in_ledger') over = over.plus(diff);
-    return { customer, ledger: l.toString(), billed: b.toString(), difference: diff.isZero() ? '0' : (diff.isPositive() ? '+' : '') + diff.toString(), status, reasons: opts.reasons?.[customer] ?? [] };
-  });
-  return { ok: lines.every((x) => x.status === 'match'), lines, missing: missing.toString(), overBilled: over.toString() };
-}
-
-export function formatReconcile(r: ReconcileResult, providerLabel: string): string {
-  const label = { match: '✓', missing: '✗ missing', over_billed: '✗ over-billed', not_in_ledger: '✗ billed, not in ledger' } as const;
-  const width = Math.max(8, ...r.lines.map((l) => l.customer.length));
-  const out = [`${'customer'.padEnd(width)}  ${'ledger'.padStart(12)}  ${providerLabel.padStart(12)}  difference`];
-  for (const l of r.lines) {
-    out.push(`${l.customer.padEnd(width)}  ${l.ledger.padStart(12)}  ${l.billed.padStart(12)}  ${l.difference.padStart(10)}  ${label[l.status]}`);
-    if (l.status !== 'match') for (const reason of l.reasons) out.push(`${' '.repeat(width + 2)}→ ${reason}`);
-    if (l.status === 'missing' && l.reasons.length === 0) out.push(`${' '.repeat(width + 2)}→ no dropped event explains it: this usage was never sent to the provider`);
-  }
-  out.push('');
-  out.push(r.ok
-    ? `Reconciled: ${providerLabel} matches the ledger for all ${r.lines.length} customers.`
-    : `Revenue leakage: ${r.missing} units in the ledger were not billed. Over-billing: ${r.overBilled} units billed beyond the ledger.`);
-  return `${out.join('\n')}\n`;
 }
 
 // ---------------------------------------------------------------------------------------------------------

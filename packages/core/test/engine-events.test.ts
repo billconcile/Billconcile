@@ -311,9 +311,9 @@ describe('matchEvents: the finer points (B3)', () => {
     expect(d.find((x) => x.key === 'x')!.evidence[1]!.detail).toBe('not in the send log, which ends at 2026-01-10T00:00:00Z, before this event');
   });
 
-  it('a ledger row without a time is never "after the log": confirmed never sent, not kept for the totals', () => {
+  it('a ledger row without a time is never "after the log", and never proof: potential never sent, not kept for the totals', () => {
     const { drafts, out } = run([row('e1'), row('x', { timestamp: undefined })], [sent('e1')]);
-    expect(drafts.map((d) => [d.key, d.confidence])).toEqual([['x', 'confirmed']]);
+    expect(drafts.map((d) => [d.key, d.confidence])).toEqual([['x', 'potential']]);
     expect(out.afterLog.size).toBe(0);
   });
 
@@ -342,9 +342,14 @@ describe('matchEvents: the finer points (B3)', () => {
     expect(d.map((x) => [x.customer, x.expected, x.actual, x.units])).toEqual([['b', '2', '0', '2'], ['a', '4', '1', '3']]);
   });
 
-  it('counted for the right customer and for another: one wrong-customer pair, no duplicate', () => {
+  it('counted for the right customer and for another: the owner was billed, so only the other side is a finding', () => {
     const d = run([row('w')], [sent('w', { customer: 'b' }), sent('w')]).drafts;
-    expect(d.map((x) => [x.customer, x.key, x.cause])).toEqual([['a', 'w::from', 'wrong_customer'], ['b', 'w::to', 'wrong_customer']]);
+    expect(d.map((x) => [x.customer, x.key, x.cause])).toEqual([['b', 'w::to', 'wrong_customer']]);
+  });
+
+  it('two copies billed to other customers: the owner lost the event once', () => {
+    const d = run([row('w')], [sent('w', { customer: 'b', ref: 'r1' }), sent('w', { customer: 'c', ref: 'r2' })]).drafts;
+    expect(d.map((x) => [x.customer, x.key])).toEqual([['a', 'w:r1:from'], ['b', 'w:r1:to'], ['c', 'w:r2:to']]);
   });
 
   it('late and refused attempts together are not a late count: reported as the first one\'s outcome', () => {

@@ -106,7 +106,7 @@ describe('recovered money needs its provider document', () => {
     const [d] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>("select id from discrepancies where impact_minor > 0 and (recovered_ref is null or resolution <> 'invoiced') order by id limit 1"));
     // An older record, from before documents were asked for.
     await hub.db.tenant(org.orgId, (tx) => tx.query("update discrepancies set status = 'resolved', resolution = 'invoiced', recovered_minor = 1234, recovered_ref = null where id = $1", [d!.id]));
-    const overview = (await b.get(org.base)).text;
+    const overview = (await b.get(`${org.base}/reports`)).text;
     expect(overview).toContain('12.34 USD recorded without a provider document, not counted');
     expect((await b.get(`${org.base}/discrepancies/${d!.id}`)).text).toContain('no document recorded: not counted as recovered');
   });

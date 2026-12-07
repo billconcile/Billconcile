@@ -1,0 +1,287 @@
+/**
+ * Account security routes: the Account page; passkeys; Google and Microsoft; confirming it is you before sensitive
+ * actions; and each organization's Security settings. Single sign-on and directory sync (WorkOS) are in ee/sso.ts,
+ * which shares the OAuth flow helpers below.
+ *
+ * Every sign-in ends in signInAs (routes/signin.ts): one session, one device check, one record of it.
+ * OAuth flows (Google, Microsoft, single sign-on) keep their state in auth_flows, hashed, used once, 10 minutes, and
+ * the browser that started one holds a cookie with its state: a callback in any other browser is refused, so nobody
+ * can sign a visitor in to an account the visitor did not choose.
+ */
+import type { Context } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
+import { createConfirmToken, normalizeEmail, recentlyConfirmed, SESSION_IDLE_MS, userForEmail, type SignInPolicy } from '../auth.js';
+import { endSessionById, identityOwner, IdentityTakenError, linkIdentity, listIdentities, listSessions, securityEvent, securityHistory, unlinkIdentity } from '../account.js';
+import { hashSecret, sha256 } from '../crypto.js';
+import { audit, HubError } from '../orgs.js';
+import { authenticationOptions, finishAuthentication, finishRegistration, listPasskeys, registrationOptions, removePasskey } from '../passkeys.js';
+import { authorizeUrl, finishOidc, OidcError, pkcePair, randomToken, type OidcProviderName } from '../oidc.js';
+import { accountPage, confirmPage } from '../views/account.js';
+import { clientAddress, meetsPolicy, safeNext, type Env, type HubContext } from './shared.js';
+import { signInAs } from './signin.js';
+import { globalFetch } from '@billconcile/core';
+
+const FLOW_COOKIE = 'bc_flow';
+const FLOW_MS = 10 * 60_000;
+
+export function registerAccountRoutes(h: HubContext): void {
+  const { app, cfg, db, log, now, page, requireUser, requireConfirmed, csrfFor, perIpAuth, perEmail, rp, orgAccess } = h;
+  const methods = { google: Boolean(cfg.google), microsoft: Boolean(cfg.microsoft), sso: h.ssoAvailable };
+  const oidcFetch = cfg.oidcFetch ?? globalFetch;
+  const origin = new URL(cfg.baseUrl).origin;
+  const limited = async (c: Context<Env>) => {
+    if (!(await perIpAuth.allow(clientAddress(c, Boolean(cfg.trustProxy)), now()))) throw new HubError('Too many sign-in attempts from your network. Wait a few minutes.', 429);
+  };
+  const fail = (c: Context<Env>, code: string, next?: string | null) => c.redirect(`/login?failed=${code}${next ? `&next=${encodeURIComponent(next)}` : ''}`, 303);
+
+  // ---------------------------------------------------------------- the Account page
+
+  const renderAccount = async (c: Context<Env>, extra: { notice?: string; error?: string } = {}) => {
+    const user = requireUser(c);
+    const session = c.get('session')!;
+    const info = c.get('sessionInfo')!;
+    const [sessions, passkeys, identities, history] = await Promise.all([
+      listSessions(db, user.userId, session, now(), SESSION_IDLE_MS), listPasskeys(db, user.userId), listIdentities(db, user.userId), securityHistory(db, user.userId),
+    ]);
+    c.set('scripts', true);
+    return page(c, { title: 'Your account', scripts: true }, accountPage({
+      email: user.email, csrf: csrfFor(session), methods, sessions, passkeys, identities, history, canAddPasskey: recentlyConfirmed(info, now()), ...extra,
+    }));
+  };
+  const ACCOUNT_NOTICES: Record<string, string> = { added: 'Passkey added. You can sign in with it from now on.', linked: 'Account linked. You can sign in with it from now on.' };
+  app.get('/account', (c) => {
+    const notice = ACCOUNT_NOTICES[c.req.query('done') ?? ''];
+    const failed = c.req.query('failed') === 'linked_elsewhere' ? 'That account is already linked to another Billconcile user.' : undefined;
+    return renderAccount(c, { ...(notice ? { notice } : {}), ...(failed ? { error: failed } : {}) });
+  });
+
+  // Ending a session protects the account, so it needs no confirmation.
+  app.post('/account/sessions/:id/end', async (c) => {
+    const user = requireUser(c);
+    if (await endSessionById(db, user.userId, c.req.param('id'))) await securityEvent(db, user.userId, 'session_ended', {}, now());
+    return c.redirect('/account', 303);
+  });
+
+  app.post('/account/passkeys/:id/remove', async (c) => {
+    const user = requireUser(c);
+    requireConfirmed(c, '/account');
+    const name = await removePasskey(db, user.userId, c.req.param('id'));
+    if (name) await securityEvent(db, user.userId, 'passkey_removed', { name }, now());
+    return c.redirect('/account', 303);
+  });
+
+  app.post('/account/identities/:provider/unlink', async (c) => {
+    const user = requireUser(c);
+    requireConfirmed(c, '/account');
+    const provider = c.req.param('provider');
+    if (provider !== 'google' && provider !== 'microsoft') throw new HubError('Unknown sign-in method', 404);
+    const subject = String((await c.req.parseBody()).subject ?? '');
+    if (await unlinkIdentity(db, user.userId, provider, subject)) await securityEvent(db, user.userId, 'identity_unlinked', { provider }, now());
+    return c.redirect('/account', 303);
+  });
+
+  // ---------------------------------------------------------------- confirming it is you
+
+  const confirmView = async (c: Context<Env>, o: { sent?: boolean; error?: string } = {}) => {
+    const user = requireUser(c);
+    const next = safeNext(c.req.query('next') ?? (await bodyNext(c)));
+    const hasPasskey = (await listPasskeys(db, user.userId)).length > 0;
+    c.set('scripts', true);
+    return page(c, { title: 'Confirm it is you', scripts: true }, confirmPage({ email: user.email, csrf: csrfFor(c.get('session')!), next, hasPasskey, ...o }));
+  };
+  const bodyNext = async (c: Context<Env>) => (c.req.method === 'POST' ? String((await c.req.parseBody()).next ?? '') : undefined);
+  app.get('/confirm', (c) => confirmView(c));
+  app.post('/confirm/email', async (c) => {
+    const user = requireUser(c);
+    const next = safeNext(await bodyNext(c));
+    if (!(await perEmail.allow(user.email, now()))) return confirmView(c, { error: 'Too many links asked for. Wait a few minutes, or use your passkey.' });
+    const secret = await createConfirmToken(db, user.email, c.get('session')!, now());
+    await cfg.mailer.send({
+      to: user.email,
+      subject: 'Confirm it is you on Billconcile',
+      text: `Confirm it is you, to continue what you were doing on Billconcile:\n\n${cfg.baseUrl}/auth/verify?token=${secret}${next ? `&next=${encodeURIComponent(next)}` : ''}\n\nOpen it in the browser you were using. The link works once, for 15 minutes. If you did not ask for it, someone may be using your session: sign out everywhere from ${cfg.baseUrl}/account`,
+    });
+    return confirmView(c, { sent: true });
+  });
+
+  // ---------------------------------------------------------------- passkeys
+
+  /** JSON in, JSON out (the passkey script); errors as {error} so the page can show them. */
+  const passkeyJson = (fn: (c: Context<Env>, body: Record<string, string>) => Promise<Record<string, unknown>>) => async (c: Context<Env>) => {
+    try {
+      const raw = await c.req.parseBody();
+      const body: Record<string, string> = {};
+      for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') body[k] = v;
+      return c.json(await fn(c, body));
+    } catch (err) {
+      if (err instanceof HubError) return c.json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
+  const purposeOf = (body: Record<string, string>) => {
+    const p = body.purpose;
+    if (p !== 'signin' && p !== 'register' && p !== 'confirm') throw new HubError('Unknown passkey request');
+    return p;
+  };
+  const signedInFor = (c: Context<Env>, purpose: string) => {
+    const user = c.get('user');
+    const session = c.get('session');
+    if (!user || !session) throw new HubError('Your session ended. Sign in again.', 401);
+    if (purpose === 'register' && !recentlyConfirmed(c.get('sessionInfo')!, now())) throw new HubError('Confirm it is you first, then add the passkey.', 403);
+    return { user, session };
+  };
+  /** A passkey used in an open session confirms it, and counts as a passkey sign-in (single sign-on stays single sign-on). */
+  // Using a passkey confirms the session and counts for a "passkey" rule (passkey_at). Adding one only confirms it:
+  // adding needs just an email confirmation, so it is no proof the person holds a passkey already registered.
+  const usedPasskey = (session: string) => db.system((tx) => tx.query("update sessions set confirmed_at = $2, passkey_at = $2, method = case when method = 'sso' then method else 'passkey' end where token_hash = $1", [hashSecret(session), now()]));
+  const confirmedSession = (session: string) => db.system((tx) => tx.query('update sessions set confirmed_at = $2 where token_hash = $1', [hashSecret(session), now()]));
+
+  app.post('/auth/passkey/options', passkeyJson(async (c, body) => {
+    const purpose = purposeOf(body);
+    await limited(c);
+    if (purpose === 'signin') return { ...(await authenticationOptions(db, rp, 'signin', now(), undefined, safeNext(body.next))) };
+    const { user, session } = signedInFor(c, purpose);
+    if (purpose === 'register') return { ...(await registrationOptions(db, rp, user, session, now())) };
+    return { ...(await authenticationOptions(db, rp, 'confirm', now(), { userId: user.userId, session }, safeNext(body.next))) };
+  }));
+
+  app.post('/auth/passkey/verify', passkeyJson(async (c, body) => {
+    const purpose = purposeOf(body);
+    let response: unknown;
+    try { response = JSON.parse(body.response ?? ''); } catch { throw new HubError('That passkey response is not complete'); }
+    if (!response || typeof response !== 'object') throw new HubError('That passkey response is not complete');
+    if (purpose === 'signin') {
+      const { userId, next } = await finishAuthentication(db, rp, 'signin', response as AuthenticationResponseJSON, now());
+      await signInAs(h, c, userId, 'passkey');
+      return { redirect: next ?? '/' };
+    }
+    const { user, session } = signedInFor(c, purpose);
+    if (purpose === 'register') {
+      const name = await finishRegistration(db, rp, user.userId, session, response as RegistrationResponseJSON, body.name ?? '', now());
+      await confirmedSession(session);
+      await securityEvent(db, user.userId, 'passkey_added', { name }, now());
+      return { redirect: '/account?done=added' };
+    }
+    const { next } = await finishAuthentication(db, rp, 'confirm', response as AuthenticationResponseJSON, now(), { userId: user.userId, session });
+    await usedPasskey(session);
+    await securityEvent(db, user.userId, 'confirmed', { method: 'passkey' }, now());
+    return { redirect: next ?? '/' };
+  }));
+
+  // ---------------------------------------------------------------- OAuth flows (Google, Microsoft, single sign-on)
+
+  const startFlow = async (c: Context<Env>, kind: OidcProviderName | 'sso', o: { purpose: 'signin' | 'link'; userId?: string; orgId?: string; data?: Record<string, string>; next: string | null }) => {
+    const state = randomToken();
+    await db.system(async (tx) => {
+      await tx.query('delete from auth_flows where expires_at < $1', [now()]);
+      await tx.query('insert into auth_flows (key_hash, kind, purpose, user_id, org_id, data, next, expires_at) values ($1, $2, $3, $4, $5, $6, $7, $8)',
+        [sha256(state), kind, o.purpose, o.userId ?? null, o.orgId ?? null, JSON.stringify(o.data ?? {}), o.next, new Date(now().getTime() + FLOW_MS)]);
+    });
+    // Path "/" because the callbacks live under /auth/callback and /sso; SameSite=Lax still sends it on the redirect back.
+    setCookie(c, FLOW_COOKIE, state, { httpOnly: true, secure: cfg.secure, sameSite: 'Lax', path: '/', maxAge: FLOW_MS / 1000 });
+    return state;
+  };
+  /** Takes (uses up) the flow named by the callback's state; null unless this browser started it, in time. */
+  const takeFlow = async (c: Context<Env>, kind: OidcProviderName | 'sso') => {
+    const state = c.req.query('state') ?? '';
+    const cookie = getCookie(c, FLOW_COOKIE);
+    deleteCookie(c, FLOW_COOKIE, { path: '/' });
+    if (!/^[A-Za-z0-9_-]{43}$/.test(state)) return null;
+    const [row] = await db.system((tx) => tx.query<{ kind: string; purpose: 'signin' | 'link'; user_id: string | null; org_id: string | null; data: Record<string, string>; next: string | null; expires_at: Date }>(
+      'delete from auth_flows where key_hash = $1 returning kind, purpose, user_id, org_id, data, next, expires_at', [sha256(state)]));
+    if (!row || row.kind !== kind || new Date(row.expires_at) < now() || cookie !== state) return null;
+    return row;
+  };
+
+  // Google and Microsoft. ?link=1 from the Account page links the account to the signed-in user instead.
+  for (const provider of ['google', 'microsoft'] as const) {
+    const client = cfg[provider];
+    const redirectUri = `${origin}/auth/callback/${provider}`;
+    app.get(`/auth/${provider}`, async (c) => {
+      if (!client) throw new HubError('This sign-in method is not set up on this hub', 404);
+      await limited(c);
+      const link = c.req.query('link') === '1';
+      if (link) { requireUser(c); requireConfirmed(c, '/account'); }
+      const nonce = randomToken();
+      const pkce = pkcePair();
+      const state = await startFlow(c, provider, { purpose: link ? 'link' : 'signin', ...(link ? { userId: c.get('user')!.userId } : {}), data: { nonce, verifier: pkce.verifier }, next: link ? '/account' : safeNext(c.req.query('next')) });
+      return c.redirect(authorizeUrl(provider, client, { redirectUri, state, nonce, codeChallenge: pkce.challenge }), 303);
+    });
+
+    app.get(`/auth/callback/${provider}`, async (c) => {
+      if (!client) throw new HubError('This sign-in method is not set up on this hub', 404);
+      const flow = await takeFlow(c, provider);
+      if (!flow) return fail(c, 'expired');
+      if (c.req.query('error')) return fail(c, 'declined', flow.next);
+      let id;
+      try {
+        id = await finishOidc(provider, client, { code: c.req.query('code') ?? '', redirectUri, codeVerifier: flow.data.verifier ?? '', nonce: flow.data.nonce ?? '' }, oidcFetch, now());
+      } catch (err) {
+        if (!(err instanceof OidcError)) throw err;
+        log.warn('oidc sign-in refused', { id: c.get('requestId'), provider, reason: err.message });
+        return fail(c, 'provider', flow.next);
+      }
+      if (flow.purpose === 'link') {
+        const user = c.get('user');
+        if (!user || user.userId !== flow.user_id) return fail(c, 'expired');
+        try {
+          await linkIdentity(db, user.userId, provider, id.subject, id.email, now());
+        } catch (err) {
+          if (err instanceof IdentityTakenError) return c.redirect('/account?failed=linked_elsewhere', 303);
+          throw err;
+        }
+        await securityEvent(db, user.userId, 'identity_linked', { provider }, now());
+        return c.redirect('/account?done=linked', 303);
+      }
+      let userId = await identityOwner(db, provider, id.subject, now());
+      let created = false;
+      if (!userId) {
+        const email = id.emailTrusted && id.email ? normalizeEmail(id.email) : null;
+        if (!email) return fail(c, 'unverified', flow.next);
+        ({ userId, created } = await db.system((tx) => userForEmail(tx, email)));
+        try { await linkIdentity(db, userId, provider, id.subject, email, now()); } catch (err) { if (!(err instanceof IdentityTakenError)) throw err; }
+      }
+      await signInAs(h, c, userId, provider, { created });
+      return c.redirect(flow.next ?? '/', 303);
+    });
+  }
+
+  h.enterprise.registerSsoRoutes(h, { startFlow, takeFlow, fail, limited });
+
+  // ---------------------------------------------------------------- organization Security settings
+
+  const securityBase = (orgId: string) => `/o/${orgId}/settings#security`;
+  app.post('/o/:org/settings/security/policy', async (c) => {
+    const a = await orgAccess(c, 'admin');
+    requireConfirmed(c, `/o/${a.m.orgId}/settings`);
+    const policy = String((await c.req.parseBody()).policy ?? '') as SignInPolicy;
+    if (!['any', 'passkey', 'sso'].includes(policy)) throw new HubError('Unknown sign-in rule');
+    // Never a rule the person setting it does not meet: they would lock themselves out of this page.
+    if (!meetsPolicy({ ...a.m, signInPolicy: policy }, c.get('sessionInfo')!)) {
+      throw new HubError(policy === 'sso' ? 'Sign in with single sign-on (or, as the owner, a passkey) first, so this rule does not lock you out' : 'Use your passkey in this session first (add one on your Account page, then "Confirm it is you" with it), so this rule does not lock you out', 409);
+    }
+    await db.tenant(a.m.orgId, async (tx) => {
+      const [o] = await tx.query<{ workos_org_id: string | null; sso_addon: boolean }>('select workos_org_id, sso_addon from organizations');
+      if (policy === 'sso' && !h.ssoAllowed({ plan: a.m.plan, ssoAddon: Boolean(o?.sso_addon) })) throw new HubError(h.enterprise.ssoUpsell(a.m.plan), 403);
+      if (policy === 'sso' && !o?.workos_org_id) throw new HubError('Set up single sign-on first');
+      await tx.query('update organizations set sign_in_policy = $1', [policy]);
+      await audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.sign_in_policy_changed', a.m.orgId, { policy });
+    }, a.user.userId);
+    return c.redirect(securityBase(a.m.orgId), 303);
+  });
+
+  app.post('/o/:org/settings/security/session', async (c) => {
+    const a = await orgAccess(c, 'admin');
+    requireConfirmed(c, `/o/${a.m.orgId}/settings`);
+    const raw = String((await c.req.parseBody()).hours ?? '').trim();
+    const hours = raw === '' ? null : Number(raw);
+    if (hours !== null && (!Number.isInteger(hours) || hours < 1 || hours > 720)) throw new HubError('Enter whole hours from 1 to 720, or leave it empty for the default');
+    await db.tenant(a.m.orgId, async (tx) => {
+      await tx.query('update organizations set session_max_hours = $1', [hours]);
+      await audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.session_lifetime_changed', a.m.orgId, { hours });
+    }, a.user.userId);
+    return c.redirect(securityBase(a.m.orgId), 303);
+  });
+
+}

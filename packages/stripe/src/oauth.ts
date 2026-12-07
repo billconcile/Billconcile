@@ -49,6 +49,7 @@ export async function exchangeStripeOAuth(
   appKey: string,
   grant: { code: string } | { refreshToken: string },
   baseUrl = 'https://api.stripe.com',
+  timeoutMs = 20_000,
 ): Promise<StripeOAuthToken> {
   if (!/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(appKey)) throw new StripeOAuthError('The Stripe app key must be a secret key or a restricted key with Write on Connect OAuth', 0, undefined);
   const body = 'code' in grant
@@ -56,8 +57,9 @@ export async function exchangeStripeOAuth(
     : `grant_type=refresh_token&refresh_token=${encodeURIComponent(grant.refreshToken)}`;
   let res;
   try {
+    // A hung exchange must not hold a scan (or a database connection) forever.
     res = await fetch(`${baseUrl}/v1/oauth/token`, {
-      method: 'POST',
+      method: 'POST', signal: AbortSignal.timeout(timeoutMs),
       headers: { Authorization: `Bearer ${appKey}`, 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'billconcile-hub/0.1' },
       body,
     });

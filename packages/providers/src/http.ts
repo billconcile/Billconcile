@@ -6,7 +6,9 @@
  *   - the key is never logged: every error message passes through redact();
  *   - only HTTPS, except for localhost (a self-hosted instance on the same machine).
  */
+import { Decimal } from 'decimal.js';
 import { withRetries } from '@billconcile/core';
+import { globalFetch } from '@billconcile/core';
 
 export class ProviderSafetyError extends Error {
   override name = 'ProviderSafetyError';
@@ -60,7 +62,7 @@ export class ReadOnlyClient {
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new ProviderSafetyError(`The ${provider} address must use https (plain http only for localhost), so the key is never sent unencrypted.`);
     this.#token = t;
-    this.#fetch = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
+    this.#fetch = opts.fetch ?? globalFetch;
     this.#retry = opts.retry ?? {};
     this.#auth = opts.basicAuth ? `Basic ${Buffer.from(`${t}:`).toString('base64')}` : `Bearer ${t}`;
     this.mode = opts.testData ? 'test' : 'live';
@@ -98,8 +100,8 @@ export class ReadOnlyClient {
 }
 
 /** A decimal string in major units ("12.50") to integer minor units, or null when it does not fit exactly. */
-export function toMinor(amount: string, digits: number, D: typeof import('decimal.js').Decimal): number | null {
-  const v = new D(amount).times(new D(10).pow(digits));
+export function toMinor(amount: string, digits: number): number | null {
+  const v = new Decimal(amount).times(new Decimal(10).pow(digits));
   return v.isInteger() ? v.toNumber() : null;
 }
 
@@ -116,5 +118,8 @@ export const inclusiveEnd = (iso: string) => {
 
 const ZERO = new Set(['bif', 'clp', 'djf', 'gnf', 'isk', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']);
 const THREE = new Set(['bhd', 'iqd', 'jod', 'kwd', 'lyd', 'omr', 'tnd']);
-/** ISO 4217 minor-unit digits. */
+/**
+ * ISO 4217 minor-unit digits, for providers that write amounts the ISO way. Not core's currencyDigits, which
+ * follows Stripe (Stripe sends ISK and UGX as two-decimal amounts, and has its own zero-decimal list).
+ */
 export const currencyDigits = (currency: string) => (ZERO.has(currency.toLowerCase()) ? 0 : THREE.has(currency.toLowerCase()) ? 3 : 2);

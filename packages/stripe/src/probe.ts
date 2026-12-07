@@ -12,6 +12,7 @@
 import { Decimal } from 'decimal.js';
 import { METER_PROFILES, processEvents, type MeterConfig, type UsageEvent } from '@billconcile/core';
 import { StripeApiError, type StripeClient } from './client.js';
+import { isoFromUnix } from '@billconcile/core';
 
 const DAY = 86_400;
 
@@ -108,7 +109,7 @@ export interface ProbeOptions {
   log?: (line: string) => void;
 }
 
-const iso = (sec: number) => new Date(sec * 1000).toISOString().replace('.000Z', 'Z');
+const iso = isoFromUnix;
 const floorMin = (sec: number) => Math.floor(sec / 60) * 60;
 const ceilMin = (sec: number) => Math.ceil(sec / 60) * 60;
 const sameDecimal = (a: string, b: string) => /^-?\d+(\.\d+)?$/.test(a) && /^-?\d+(\.\d+)?$/.test(b) && new Decimal(a).eq(b);

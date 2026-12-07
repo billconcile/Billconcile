@@ -50,7 +50,7 @@ describe('Close page', () => {
     const page = await b.get(`${org.base}/close`);
     expect(page.res.status).toBe(200);
     const t = text(page.text);
-    expect(t).toContain('Close · 2026-01-01 → 2026-02-01');
+    expect(t).toContain('Month-end close: 2026-01-01 → 2026-02-01');
     expect(t).toContain('Not signed off yet');
     expect(t).toMatch(/Invoiced 567\.00 USD what Stripe charged/);
     expect(t).toMatch(/Expected from your records 567\.00 USD/);
@@ -127,8 +127,8 @@ describe('Close page', () => {
     const n = await new hub.Browser().signIn('new@close.test');
     const o = await n.setUp('Empty Close');
     const page = await n.get(`${o.base}/close`);
-    expect(page.text).toContain(`href="${o.base}/close" aria-current="page">Close</a>`);
-    expect(page.text).toContain('No runs yet');
+    expect(page.text).toContain(`href="${o.base}/close" aria-current="page">Month-end close</a>`);
+    expect(page.text).toContain('No reconciliations yet');
   });
 });
 
@@ -147,7 +147,7 @@ describe('materiality', () => {
   it('folds nothing until a threshold is set', async () => {
     const t = text((await b.get(`${org.base}/discrepancies`)).text);
     expect(t).not.toContain('under 150.00 USD each');
-    expect(t).toContain('+100.00 USD');
+    expect(t).toContain('100.00 USD not billed');
   });
 
   it('an admin sets it in Settings; amounts are checked; viewers cannot', async () => {
@@ -167,9 +167,10 @@ describe('materiality', () => {
   it('folds small open findings into one line in the list, with a link to show them; material ones stay', async () => {
     const t = text((await b.get(`${org.base}/discrepancies`)).text);
     expect(t).toContain('2 open findings under 150.00 USD each, 220.00 USD in all. Show them');
-    expect(t).toContain('2 smaller causes under 150.00 USD each, 220.00 USD in all.');
-    expect(t).toContain('+200.00 USD');
-    expect(t).toContain('−180.00 USD');
+    // Causes are their own view of the list.
+    expect(text((await b.get(`${org.base}/discrepancies?active=1&view=causes`)).text)).toContain('2 smaller causes under 150.00 USD each, 220.00 USD in all.');
+    expect(t).toContain('200.00 USD not billed');
+    expect(t).toContain('180.00 USD over-billed');
     expect(t).not.toContain('Event evt_3 was never sent');
     const all = text((await b.get(`${org.base}/discrepancies?small=1`)).text);
     expect(all).toContain('Event evt_3 was never sent');
@@ -222,7 +223,7 @@ describe('plain language for finance', () => {
     const b = await new hub.Browser().signIn('fin@trend.test');
     const org = await b.setUp('Trend Co');
     await hub.assure(org.token);
-    const page = (await b.get(org.base)).text;
+    const page = (await b.get(`${org.base}/reports`)).text;
     expect(page).not.toContain('<svg viewBox');
     const t = text(page);
     expect(t).toContain('Billing period Confirmed, not billed Confirmed, over-billed Recovered 2026-01 300.00 120.00 0.00');

@@ -82,12 +82,22 @@ describe('compareTotals: the provider total confirms predicted drops', () => {
   it('leaves them potential when the shortfall is smaller, or when the count is not the provider\'s', () => {
     const ctx = createContext(base());
     const d1 = draft({ units: new D(4) });
-    compareTotals(ctx, layers({ ledger: m({ a: 10 }), billed: m({ a: 7 }), modelDropped: new Map([['a', [d1]]]), explained: m({ a: 3 }) }));
+    // explained always includes the drop's own units (matchEvents explains what it reports).
+    compareTotals(ctx, layers({ ledger: m({ a: 10 }), billed: m({ a: 7 }), modelDropped: new Map([['a', [d1]]]), explained: m({ a: 4 }) }));
     expect(d1).toMatchObject({ confidence: 'potential', evidence: [] });
     const ctx2 = createContext(base());
     const d2 = draft({ units: new D(1) });
     compareTotals(ctx2, layers({ billedSource: 'invoice', ledger: m({ a: 10 }), billed: m({ a: 7 }), invoicesFor: new Map([['a', [invoice]]]) as Layers['invoicesFor'], modelDropped: new Map([['a', [d2]]]), explained: m({ a: 3 }) }));
     expect(d2.confidence).toBe('potential');
+  });
+
+  it('does not confirm a drop with a shortfall other findings already explain (a never-sent event explains its own units)', () => {
+    // Ledger 20: 10 never sent (confirmed elsewhere) + 10 the model predicts dropped. The provider counted 10, so the
+    // shortfall of 10 is the never-sent event: the drop did not happen.
+    const ctx = createContext(base());
+    const d1 = draft({ units: new D(10) });
+    compareTotals(ctx, layers({ ledger: m({ a: 20 }), billed: m({ a: 10 }), modelDropped: new Map([['a', [d1]]]), explained: m({ a: 20 }) }));
+    expect(d1.confidence).toBe('potential');
   });
 
   it("names the provider as 'provider' when its source has no name", () => {

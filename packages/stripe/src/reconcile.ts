@@ -54,8 +54,9 @@ export async function fetchStripeMeterUsage(client: StripeClient, meterId: strin
         startingAfter = page.data.at(-1)!.id;
       }
     } catch (err) {
-      if (err instanceof StripeApiError && err.code === 'resource_missing' && /no such customer/i.test(err.message)) { notFound.push(customer); total = new Decimal(0); }
-      else throw err;
+      // Unknown, not zero: the run reports it to investigate (a wrong customer ID would otherwise read as total loss).
+      if (err instanceof StripeApiError && err.code === 'resource_missing' && /no such customer/i.test(err.message)) { notFound.push(customer); continue; }
+      throw err;
     }
     out[customer] = total.toString();
   }

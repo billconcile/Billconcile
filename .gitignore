@@ -17,3 +17,5 @@ reports/mutation/
 __pycache__/
 *.pyc
 .wrangler/
+# A copy of the root README made when the CLI is packed (packages/cli prepack).
+packages/cli/README.md

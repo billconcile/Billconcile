@@ -62,23 +62,25 @@ export async function fetchLagoUsage(
   customers: string[],
   period: { start: string; end: string },
   opts: { now?: Date; dimensionKey?: string } = {},
-): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; note?: string }> {
+): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; note?: string; unread: Record<string, string> }> {
   const totals: Record<string, string> = {};
   // Which kind of Lago usage was summed: past_usage (what Lago invoiced) or current_usage (live, from events).
   const used = { past: false, current: false };
   const byValue: Record<string, Record<string, string>> = {};
   const warnings: string[] = [];
+  const unread: Record<string, string> = {};
   const now = (opts.now ?? new Date()).getTime();
   for (const customer of customers) {
     let subs: LagoSubscription[];
     try {
       subs = await all<LagoSubscription>(client, '/subscriptions', 'subscriptions', { external_customer_id: customer, 'status[]': ['active', 'terminated'] });
     } catch (err) {
-      if ((err as { status?: number }).status === 404) { warnings.push(`Lago has no customer "${customer}"; their usage could not be read.`); continue; }
+      if ((err as { status?: number }).status === 404) { warnings.push(`Lago has no customer "${customer}"; their usage could not be read and is not compared.`); unread[customer] = 'no such Lago customer'; continue; }
       throw err;
     }
     let sum = new Decimal(0);
-    let found = false;
+    // A billing period that only partly overlaps this run (anniversary billing) cannot be split: the total is unknown.
+    let partial = false;
     for (const sub of subs) {
       const periods: (UsagePeriod & { current?: boolean })[] = [];
       const past = await all<UsagePeriod>(client, `/customers/${encodeURIComponent(customer)}/past_usage`, 'usage_periods', { external_subscription_id: sub.external_id, billable_metric_code: billableMetric, periods_count: 24 });
@@ -94,12 +96,12 @@ export async function fetchLagoUsage(
       for (const p of periods) {
         if (!overlaps(p.from_datetime, p.to_datetime, period)) continue;
         if (!inside(p.from_datetime, p.to_datetime, period)) {
-          warnings.push(`Lago bills ${customer} (subscription ${sub.external_id}) for ${p.from_datetime} – ${p.to_datetime}, which only partly overlaps the period: reconcile the same billing periods.`);
+          warnings.push(`Lago bills ${customer} (subscription ${sub.external_id}) for ${p.from_datetime} – ${p.to_datetime}, which only partly overlaps the period: ${customer}'s usage is not compared. Reconcile the same billing periods.`);
+          partial = true;
           continue;
         }
         for (const c of p.charges_usage ?? []) {
           if (c.billable_metric?.code !== billableMetric) continue;
-          found = true;
           used[p.current ? 'current' : 'past'] = true;
           sum = sum.plus(c.units);
           if (opts.dimensionKey) {
@@ -113,12 +115,17 @@ export async function fetchLagoUsage(
         }
       }
     }
-    if (subs.length === 0) warnings.push(`${customer} has no Lago subscription; nothing can be billed for their usage.`);
-    totals[customer] = found || subs.length ? sum.toString() : '0';
+    if (subs.length === 0) {
+      warnings.push(`${customer} has no Lago subscription: their usage is not compared (check the customer ID; if it is right, nothing bills their usage).`);
+      unread[customer] = 'no Lago subscription';
+    } else if (partial) {
+      unread[customer] = 'Lago\'s billing period does not line up with this run\'s period';
+      for (const v of Object.values(byValue)) delete v[customer];
+    } else totals[customer] = sum.toString();
   }
   const note = used.past && used.current ? 'invoiced periods as Lago invoiced them, the open period as Lago counts it now'
     : used.past ? 'closed periods as Lago invoiced them' : used.current ? 'the open period as Lago counts it now' : undefined;
-  return { totals, byValue, warnings, ...(note ? { note } : {}) };
+  return { totals, byValue, warnings, unread, ...(note ? { note } : {}) };
 }
 
 interface LagoFee {

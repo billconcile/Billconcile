@@ -47,14 +47,20 @@ export async function fetchChargebeeUsage(
   itemPrice: string,
   customers: string[],
   period: { start: string; end: string },
-): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[] }> {
+): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; unread: Record<string, string> }> {
   const totals: Record<string, string> = {};
   const warnings: string[] = [];
+  const unread: Record<string, string> = {};
   // usage_date[between] is inclusive at both ends: stop one second before the period's end.
   const between = `[${secs(period.start)},${secs(period.end) - 1}]`;
   for (const customer of customers) {
     const subs = await list<{ id: string; status: string }>(client, '/subscriptions', 'subscription', { 'customer_id[is]': customer });
-    if (subs.length === 0) warnings.push(`${customer} has no Chargebee subscription; nothing can be billed for their usage.`);
+    if (subs.length === 0) {
+      // Unknown, not zero: no subscription is as often a wrong customer ID as usage nobody bills.
+      warnings.push(`${customer} has no Chargebee subscription: their usage is not compared (check the customer ID; if it is right, nothing bills their usage).`);
+      unread[customer] = 'no Chargebee subscription';
+      continue;
+    }
     let sum = new Decimal(0);
     for (const s of subs) {
       const usages = await list<{ quantity: string; item_price_id: string }>(client, '/usages', 'usage', { 'subscription_id[is]': s.id, 'item_price_id[is]': itemPrice, 'usage_date[between]': between });
@@ -62,7 +68,7 @@ export async function fetchChargebeeUsage(
     }
     totals[customer] = sum.toString();
   }
-  return { totals, byValue: {}, warnings };
+  return { totals, byValue: {}, warnings, unread };
 }
 
 interface LineItem {

@@ -1,5 +1,5 @@
 /**
- * Sliding-window rate limits in Postgres (review R5): every hub process sees the same counts, a restart forgets
+ * Sliding-window rate limits in Postgres: every hub process sees the same counts, a restart forgets
  * nothing, and a flood of new keys cannot clear the table the way it could clear an in-memory map. Keys are hashed.
  */
 import type { Db } from './db.js';

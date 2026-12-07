@@ -1,5 +1,6 @@
 /** The CLI side of the hub: where to upload, and requests that never show the token. */
 import { VERSION, type Io } from './io.js';
+import { globalFetch } from '@billconcile/core';
 
 export type HubFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ status: number; text: () => Promise<string> }>;
 
@@ -31,7 +32,7 @@ export function redactSecrets(text: string): string {
 }
 
 export async function hubRequest(io: Io, target: { url: string; token: string }, method: 'GET' | 'POST', path: string, body?: string): Promise<unknown> {
-  const f: HubFetch = io.hubFetch ?? (globalThis.fetch as unknown as HubFetch);
+  const f: HubFetch = io.hubFetch ?? globalFetch;
   const headers: Record<string, string> = { Authorization: `Bearer ${target.token}`, 'X-Billconcile-CLI': VERSION, Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res;

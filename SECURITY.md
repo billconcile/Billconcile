@@ -5,8 +5,9 @@ Billconcile's trust model (what it reads, what it never does, what the hub store
 
 ## Reporting a vulnerability
 
-Please report privately, never in a public issue: open a **confidential issue** in the GitLab repository (tick
-"This issue is confidential"), or write to the address in the website's `/.well-known/security.txt`. Especially:
+Please report privately, never in a public issue: on GitHub, open the repository's **Security** tab and choose
+**Report a vulnerability** (a private advisory only the maintainers see), or write to <support@billconcile.com>.
+Especially:
 
 - any way Billconcile could send a write request to a live billing account;
 - a key, token or secret appearing in logs, reports or the hub's database in plaintext (including a hosted-scan
@@ -20,7 +21,8 @@ You will get an answer within a week, and credit in the fix's release notes if y
 
 ## How the code is checked
 
-Free, open-source tools in GitLab CI (`ci/security.gitlab-ci.yml`); how to run them yourself and what to do with a
+Free, open-source tools, run in the maintainers' GitLab CI (`ci/security.gitlab-ci.yml`; the public GitHub repository is
+published from there, and `.github/workflows/ci.yml` runs the tests on GitHub); how to run them yourself and what to do with a
 finding: [docs/security-scanning.md](docs/security-scanning.md).
 
 | What | Tool | When |

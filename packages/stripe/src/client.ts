@@ -12,6 +12,7 @@
  */
 
 import { withRetries } from '@billconcile/core';
+import { globalFetch } from '@billconcile/core';
 
 type RetryOptions = Parameters<typeof withRetries>[1];
 export class StripeSafetyError extends Error {
@@ -66,7 +67,7 @@ export function formEncode(params: Params, prefix = ''): string {
   return parts.join('&');
 }
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   status: number;
   headers?: { get(name: string): string | null };
   text: () => Promise<string>;
@@ -94,7 +95,7 @@ export class StripeClient {
       if (opts.oauth.livemode && !opts.allowLiveRead) throw new StripeSafetyError('That is a LIVE connection. Reading live billing data needs explicit consent.');
       this.mode = opts.oauth.livemode ? 'live-read' : 'test';
     } else if (k && /^rk_live_[A-Za-z0-9]+$/.test(k)) {
-      if (!opts.allowLiveRead) throw new StripeSafetyError('That is a LIVE key. Reading live billing data needs explicit consent: pass --allow-live-read (accepted only by commands that just read: assure, stripe reconcile, stripe drift, stripe import). Billconcile never writes to a live account.');
+      if (!opts.allowLiveRead) throw new StripeSafetyError('That is a LIVE key. Reading live billing data needs explicit consent: pass --allow-live-read (accepted only by commands that just read: assure, stripe drift, stripe import). Billconcile never writes to a live account.');
       this.mode = 'live-read';
     } else if (k && /^sk_live_/.test(k)) {
       throw new StripeSafetyError(opts.allowLiveRead
@@ -105,7 +106,7 @@ export class StripeClient {
       this.mode = 'test';
     }
     this.#key = k!;
-    this.#fetch = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
+    this.#fetch = opts.fetch ?? globalFetch;
     this.#retry = opts.retry ?? {};
     this.#base = opts.baseUrl ?? 'https://api.stripe.com';
   }

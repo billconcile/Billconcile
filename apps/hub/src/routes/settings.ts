@@ -1,4 +1,4 @@
-/** Organization settings: projects, tokens, members, alerts, materiality, approvals, the audit log, hosted scans, export and deletion. Moved out of app.ts unchanged (review R6). */
+/** Organization settings: projects, tokens, members, alerts, materiality, approvals, the audit log, hosted scans, export and deletion. */
 import { type Context } from 'hono';
 import { membershipsOf, normalizeEmail, ROLE_RANK, type Role } from '../auth.js';
 import { addMember, addSlackChannel, audit, deleteOrganization, listChannels, listProjectMonitoring, removeChannel, setExpectedInterval, createProject, createToken, HubError, listMembers, listProjects, listTokens, revokeToken, parseAccessUntil, setMateriality, setRetention, updateMember, checkAuditChain, parseAlertRule, setChannelRule, setMemberAlertRule } from '../orgs.js';
@@ -8,16 +8,20 @@ import { auditLog, auditLogAfter, applyMaterialityRule } from '../queries.js';
 import { parseMajorToMinor } from '../money.js';
 import { usageRevenueWatched } from '../usage-revenue.js';
 import { AUDIT_CSV_HEADER, auditCsvRows, auditPage, coveragePage, errorPage, settingsPage } from '../views/pages.js';
+import { orgSecuritySection } from '../views/account.js';
 import { type HubContext, type Env } from './shared.js';
 
 export function registerSettingsRoutes(h: HubContext): void {
-  const { app, cfg, db, log, now, notifier, stripeApp, scanDeps, csrfFor, page, requireUser, orgAccess } = h;
+  const { app, cfg, db, log, now, notifier, stripeApp, scanDeps, csrfFor, page, requireUser, orgAccess, requireConfirmed } = h;
+  /** Sensitive: the session confirmed who it is in the last 10 minutes (else /confirm, then back to Settings). */
+  const confirmed = (c: Context<Env>, orgId: string) => requireConfirmed(c, `/o/${orgId}/settings`);
   // ---------------------------------------------------------------- settings
 
   const renderSettings = async (c: Context<Env>, newToken?: string) => {
     const a = await orgAccess(c);
     const data = await db.tenant(a.m.orgId, async (tx) => ({
-      org: (await tx.query<{ retention_days: number; plan: string; require_second_approval: boolean }>('select retention_days, plan, require_second_approval from organizations'))[0]!,
+      org: (await tx.query<{ retention_days: number; plan: string; require_second_approval: boolean; sign_in_policy: 'any' | 'passkey' | 'sso'; session_max_hours: number | null; workos_org_id: string | null; sso_domains: string[]; sso_default_role: 'member' | 'viewer' | null; sso_addon: boolean }>(
+        'select retention_days, plan, require_second_approval, sign_in_policy, session_max_hours, workos_org_id, sso_domains, sso_default_role, sso_addon from organizations'))[0]!,
       projects: await listProjects(tx), tokens: await listTokens(tx), members: await listMembers(tx), audit: await auditLog(tx, 100),
       channels: await listChannels(tx), monitoring: await listProjectMonitoring(tx),
       usage: await usageRevenueWatched(tx, (await tx.query<{ plan: string }>('select plan from organizations'))[0]!.plan, now()),
@@ -26,6 +30,11 @@ export function registerSettingsRoutes(h: HubContext): void {
     return page(c, { title: 'Settings', nav: 'settings', org: { id: a.m.orgId, name: a.m.orgName, role: a.m.role }, project: first, projects: data.projects }, settingsPage({
       orgId: a.m.orgId, orgName: a.m.orgName, plan: data.org.plan, retentionDays: data.org.retention_days, role: a.m.role, csrf: csrfFor(c.get('session')!),
       projects: data.projects, tokens: data.tokens, members: data.members, audit: data.audit, meId: a.user.userId, ...(newToken ? { newToken } : {}), requireSecond: data.org.require_second_approval,
+      security: orgSecuritySection({
+        base: `/o/${a.m.orgId}/settings`, csrf: csrfFor(c.get('session')!), canEdit: a.m.role === 'owner' || a.m.role === 'admin', owner: a.m.role === 'owner',
+        policy: data.org.sign_in_policy, sessionMaxHours: data.org.session_max_hours, ssoAvailable: h.ssoAvailable, ssoIncluded: h.ssoAllowed({ plan: data.org.plan, ssoAddon: data.org.sso_addon }), ssoUpsell: h.enterprise.ssoUpsell(data.org.plan), workosOrgId: data.org.workos_org_id,
+        ssoDomains: data.org.sso_domains, ssoDefaultRole: data.org.sso_default_role,
+      }),
       usage: data.usage, channels: data.channels, monitoring: data.monitoring, slackAvailable: Boolean(cfg.encryptionKey), hostedScan: Boolean(cfg.hostedScan && cfg.encryptionKey), stripeConnect: Boolean(cfg.hostedScan && cfg.encryptionKey && stripeApp),
       ...(c.req.query('stripe') === 'connected' ? { notice: 'Stripe is connected. Billconcile can read it, and only read it: run a scan now or set a schedule.' } : {}),
     }));
@@ -35,6 +44,7 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/tokens', async (c) => {
     const a = await orgAccess(c, 'admin');
+    confirmed(c, a.m.orgId);
     const body = await c.req.parseBody();
     const secret = await createToken(db, a.m.orgId, a.user.userId, String(body.project ?? ''), String(body.name ?? ''), body.scope === 'read' ? 'read' : 'write');
     return renderSettings(c, secret);
@@ -55,6 +65,7 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/members', async (c) => {
     const a = await orgAccess(c, 'admin');
+    confirmed(c, a.m.orgId);
     const body = await c.req.parseBody();
     const email = normalizeEmail(String(body.email ?? ''));
     if (!email) throw new HubError('Enter a valid email address');
@@ -71,6 +82,7 @@ export function registerSettingsRoutes(h: HubContext): void {
     const onlyAlerts = (body.alerts !== undefined || body.digest !== undefined) && body.role === undefined && body.remove === undefined;
     // Anyone may switch their own alerts; everything else needs an admin.
     const a = await orgAccess(c, self && onlyAlerts ? 'viewer' : 'admin');
+    if (!(self && onlyAlerts)) confirmed(c, a.m.orgId);
     const role = body.role === undefined ? undefined : String(body.role) as Role;
     if (role && !['admin', 'member', 'viewer', 'auditor'].includes(role)) throw new HubError('Unknown role');
     await updateMember(db, a.m.orgId, a.user.userId, c.req.param('user'), {
@@ -83,6 +95,7 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/channels', async (c) => {
     const a = await orgAccess(c, 'admin');
+    confirmed(c, a.m.orgId);
     const body = await c.req.parseBody();
     await addSlackChannel(db, a.m.orgId, a.user.userId, String(body.name ?? ''), String(body.url ?? ''), cfg.encryptionKey);
     return c.redirect(`/o/${a.m.orgId}/settings`, 303);
@@ -90,6 +103,8 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/channels/:id/rule', async (c) => {
     const a = await orgAccess(c, 'admin');
+    // Removing a channel or raising its threshold can silence alerts: confirmed, like adding one.
+    confirmed(c, a.m.orgId);
     const body = await c.req.parseBody();
     if (!/^[0-9a-f-]{36}$/.test(c.req.param('id'))) throw new HubError('Unknown channel', 404);
     await setChannelRule(db, a.m.orgId, a.user.userId, c.req.param('id'), parseAlertRule(String(body.min_amount ?? ''), String(body.min_confidence ?? '')));
@@ -106,6 +121,8 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/channels/:id/remove', async (c) => {
     const a = await orgAccess(c, 'admin');
+    // Removing a channel or raising its threshold can silence alerts: confirmed, like adding one.
+    confirmed(c, a.m.orgId);
     await removeChannel(db, a.m.orgId, a.user.userId, c.req.param('id'));
     return c.redirect(`/o/${a.m.orgId}/settings`, 303);
   });
@@ -118,6 +135,7 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/second-approval', async (c) => {
     const a = await orgAccess(c, 'admin');
+    confirmed(c, a.m.orgId);
     const body = await c.req.parseBody();
     const on = body.on === '1';
     await db.tenant(a.m.orgId, async (tx) => {
@@ -151,7 +169,7 @@ export function registerSettingsRoutes(h: HubContext): void {
     await db.tenant(a.m.orgId, (tx) => audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'audit_log.exported', a.m.orgId), a.user.userId);
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="audit-log-${a.m.orgId}.csv"`);
-    // Streamed a page at a time (review R4): memory stays flat however long the log is. Entries are append-only, so
+    // Streamed a page at a time: memory stays flat however long the log is. Entries are append-only, so
     // reading by ID in separate transactions cannot skip or repeat one.
     const enc = new TextEncoder();
     let after = '0';
@@ -226,6 +244,7 @@ export function registerSettingsRoutes(h: HubContext): void {
   app.post('/o/:org/settings/projects/:id/stripe-key', async (c) => {
     hostedOn();
     const a = await orgAccess(c, 'admin');
+    confirmed(c, a.m.orgId);
     const body = await c.req.parseBody();
     await saveStripeKey(db, a.m.orgId, c.req.param('id'), a.user.userId, String(body.key ?? ''), cfg.encryptionKey);
     return c.redirect(`/o/${a.m.orgId}/settings`, 303);
@@ -235,6 +254,7 @@ export function registerSettingsRoutes(h: HubContext): void {
     hostedOn();
     if (!stripeApp) throw new HubError('This hub has no Stripe app configured', 404);
     const a = await orgAccess(c, 'admin');
+    confirmed(c, a.m.orgId);
     return c.redirect(await startStripeConnect(db, stripeApp, a.m.orgId, c.req.param('id'), a.user.userId, now()), 303);
   });
   app.get('/stripe/connected', async (c) => {
@@ -272,6 +292,8 @@ export function registerSettingsRoutes(h: HubContext): void {
   // Data protection: an owner can take all of the organization's data with them, or delete all of it.
   app.get('/o/:org/settings/export', async (c) => {
     const a = await orgAccess(c, 'owner');
+    // A link, not a form: after confirming, the browser comes straight back here and the download starts.
+    requireConfirmed(c, `/o/${a.m.orgId}/settings/export`);
     const data = await db.tenant(a.m.orgId, async (tx) => ({
       exportedAt: now().toISOString(),
       organization: (await tx.query('select id, name, plan, retention_days, created_at from organizations'))[0],
@@ -299,6 +321,7 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/delete', async (c) => {
     const a = await orgAccess(c, 'owner');
+    confirmed(c, a.m.orgId);
     const body = await c.req.parseBody();
     if (String(body.confirm ?? '').trim() !== a.m.orgName) throw new HubError('Type the organization\'s name exactly to delete it');
     await deleteOrganization(db, a.m.orgId);
@@ -308,6 +331,7 @@ export function registerSettingsRoutes(h: HubContext): void {
 
   app.post('/o/:org/settings/retention', async (c) => {
     const a = await orgAccess(c, 'admin');
+    confirmed(c, a.m.orgId);
     const body = await c.req.parseBody();
     await setRetention(db, a.m.orgId, a.user.userId, Number(body.days));
     return c.redirect(`/o/${a.m.orgId}/settings`, 303);

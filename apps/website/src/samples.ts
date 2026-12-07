@@ -3,11 +3,11 @@
 // headings, paragraphs, lists, tables, **bold** and `code`.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { esc } from './escape.js';
 
 export const SAMPLES_DIR = fileURLToPath(new URL('../public/samples/', import.meta.url));
 export const SAMPLE_MARKER = /<!-- sample:([A-Za-z0-9_./-]+\.md) -->/g;
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const inline = (s: string) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
 const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
 

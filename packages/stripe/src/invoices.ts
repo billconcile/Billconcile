@@ -11,6 +11,7 @@ import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@billco
 import { StripeApiError, type StripeClient } from './client.js';
 import { fetchPrice } from './drift.js';
 import { StripeReconcileError } from './reconcile.js';
+import { isoFromUnix } from '@billconcile/core';
 
 export interface StripePlanLink {
   plan: string;
@@ -53,7 +54,7 @@ export interface StripeInvoice {
   tax?: number | null;
 }
 
-const iso = (unix: number) => new Date(unix * 1000).toISOString().replace('.000Z', 'Z');
+const iso = isoFromUnix;
 const ref = (v: string | { id: string } | null | undefined) => (v == null ? undefined : typeof v === 'string' ? v : v.id);
 const sum = (xs: AmountEntry[] | null | undefined) => (xs ?? []).reduce((s, x) => s + (x.amount ?? 0), 0);
 

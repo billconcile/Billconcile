@@ -11,6 +11,7 @@
  */
 
 import { withRetries } from '@billconcile/core';
+import { globalFetch } from '@billconcile/core';
 
 type RetryOptions = Parameters<typeof withRetries>[1];
 export class MetronomeSafetyError extends Error {
@@ -51,7 +52,7 @@ export class MetronomeClient {
       throw new MetronomeSafetyError('Metronome tokens do not show whether they are sandbox or production, so Billconcile treats every one as live. Reading it needs explicit consent: pass --allow-live-read. Billconcile only sends read requests to Metronome.');
     }
     this.#token = t;
-    this.#fetch = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
+    this.#fetch = opts.fetch ?? globalFetch;
     this.#retry = opts.retry ?? {};
     this.#base = opts.baseUrl ?? 'https://api.metronome.com';
   }

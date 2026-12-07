@@ -2,6 +2,7 @@
 // /accuracy/ at build time, so the page always shows the numbers CI checks against.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { esc } from './escape.js';
 
 export const ACCURACY_MARKER = '<!-- accuracy-results -->';
 export const ACCURACY_SOURCE = fileURLToPath(new URL('../../../docs/accuracy.json', import.meta.url));
@@ -9,7 +10,6 @@ export const ACCURACY_SOURCE = fileURLToPath(new URL('../../../docs/accuracy.jso
 interface Row { pricing: string; currency?: string; decoys?: number; decoysLeftAlone?: number; track: string; evidence: string; months: number; planted: number; found: number; confirmed: number; recall: number; precision: number; amountPlantedMinor: number; amountErrorMinor: number; findings: number; unmatched: number; unmatchedConfirmed: number }
 interface Published { generatedAt: string; rows: Row[]; byFault: Record<string, { label: string; decoy?: boolean; planted: number; found: number; confirmed: number }> }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const n = (x: number) => x.toLocaleString('en-US');
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const money = (minor: number, currency = 'usd') => {

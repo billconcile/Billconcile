@@ -17,7 +17,7 @@ export type GenericProvider = (typeof GENERIC_PROVIDERS)[number];
 
 type Env = Record<string, string | undefined>;
 type Period = { start: string; end: string };
-type UsageResult = { totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; note?: string };
+type UsageResult = { totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; note?: string; unread?: Record<string, string> };
 type InvoiceResult = { invoices: NormalizedInvoice[]; customerPlans: Record<string, string>; warnings: string[] };
 
 interface ProviderEntry {

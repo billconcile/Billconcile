@@ -49,16 +49,23 @@ export function reconcileRevenueByDimension(input: DimensionAssuranceInput): Ass
   if (currencies.size > 1) throw new ConfigError('Every plan in dimension.plans must use the same currency');
 
   const unlabeled = (input.invoices ?? []).flatMap((i) => i.lines.filter((l) => l.kind === 'usage' && !l.dimension).map((l) => `${i.id}/${l.id}`));
-  const reports = [...values].sort().map((value) => {
+  const reports = [...values].sort().map((value, i) => {
     const plan = plans[value]!;
-    const { dimension: _d, usage: _u, submitted: _s, providerTotals: _p, invoices: _i, ...common } = input;
+    const { dimension: _d, usage: _u, submitted: _s, providerTotals: _p, invoices: _i, ledgerDuplicates: _l, ...common } = input;
     const part: AssuranceInput = {
       ...common,
+      // Repeats counted by a compact read are per customer, not per value: reported once, with the first value.
+      ...(i === 0 && input.ledgerDuplicates ? { ledgerDuplicates: input.ledgerDuplicates } : {}),
       plan,
       scope: { key, value },
       usage: input.usage.filter((r) => ledgerDimension(r, key) === value),
       ...(input.submitted ? { submitted: input.submitted.filter((e) => (e.dimension?.trim() || NONE) === value) } : {}),
-      ...(input.providerTotals ? { providerTotals: input.providerTotals[value] ?? {} } : {}),
+      // Grouped totals list only the values a customer used: a read customer missing from a value used none of it.
+      // (Customers the provider could not be read for are in providerUnread and stay unknown.)
+      ...(input.providerTotals ? { providerTotals: {
+        ...Object.fromEntries(input.usage.filter((r) => ledgerDimension(r, key) === value && !input.providerUnread?.[r.customer]).map((r) => [r.customer, '0'])),
+        ...(input.providerTotals[value] ?? {}),
+      } } : {}),
       ...(input.invoices ? { invoices: input.invoices.map((inv) => ({ ...inv, lines: inv.lines.filter((l) => l.kind === 'usage' && l.dimension === value) })) } : {}),
     };
     return { value, report: reconcileRevenue(part) };

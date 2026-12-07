@@ -14,10 +14,10 @@ const fetch: FetchLike = async (url) => {
 };
 
 describe('a customer Stripe does not know (a wrong ID in the send log)', () => {
-  it('counts nothing and is listed, instead of failing the read; values are summed exactly', async () => {
+  it('has no total (unknown, not zero) and is listed, instead of failing the read; values are summed exactly', async () => {
     const notFound: string[] = [];
     const totals = await fetchStripeMeterUsage(new StripeClient(KEY, { fetch }), 'mtr_1', ['cus_a', 'cus_gone'], '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z', notFound);
-    expect(totals).toEqual({ cus_a: '0.3', cus_gone: '0' });
+    expect(totals).toEqual({ cus_a: '0.3' });
     expect(notFound).toEqual(['cus_gone']);
   });
 

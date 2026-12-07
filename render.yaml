@@ -43,3 +43,18 @@ services:
         value: "1"
       - key: HUB_HOSTED_SCAN        # off until the Stripe App is published (decision D7)
         value: "0"
+      # Optional sign-in methods (apps/hub/README.md, "Signing in"). Leave a pair empty to keep that method off.
+      - key: HUB_GOOGLE_CLIENT_ID
+        sync: false
+      - key: HUB_GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: HUB_MICROSOFT_CLIENT_ID
+        sync: false
+      - key: HUB_MICROSOFT_CLIENT_SECRET
+        sync: false
+      - key: HUB_WORKOS_CLIENT_ID     # single sign-on: Business, Enterprise, or the add-on (src/ee/plans.ts)
+        sync: false
+      - key: HUB_WORKOS_API_KEY
+        sync: false
+      - key: HUB_WORKOS_WEBHOOK_SECRET  # directory sync
+        sync: false

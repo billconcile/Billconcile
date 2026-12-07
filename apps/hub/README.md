@@ -193,6 +193,11 @@ One Node 22 process and one Postgres database: no queue, no cache, no separate w
 | `HUB_HOSTED_SCAN` | `1` turns on the hosted Stripe scan (off by default). Needs `HUB_ENCRYPTION_KEY`. |
 | `HUB_STRIPE_APP_CLIENT_ID`, `HUB_STRIPE_APP_KEY` | The Billconcile Stripe App's client id, and your own restricted key with Write on Connect OAuth (for the token exchange only). Offers **Connect Stripe**, the only way to scan a live account. Allow `<HUB_BASE_URL>/stripe/connected` as a redirect. See [apps/stripe-app](../stripe-app/README.md). |
 | `HUB_STRIPE_APP_AUTHORIZE_URL` | Optional: a test install link, before the app is published. |
+| `HUB_GOOGLE_CLIENT_ID`, `HUB_GOOGLE_CLIENT_SECRET` | Optional: **Continue with Google**. A Google Cloud OAuth client (web application) with the redirect URI `<HUB_BASE_URL>/auth/callback/google`. |
+| `HUB_MICROSOFT_CLIENT_ID`, `HUB_MICROSOFT_CLIENT_SECRET` | Optional: **Continue with Microsoft**. An Entra app registration for "any organizational directory and personal Microsoft accounts", redirect URI `<HUB_BASE_URL>/auth/callback/microsoft`, with the optional ID token claims `email` and `xms_edov` (without `xms_edov`, work accounts sign in by email link once and link Microsoft on their Account page). |
+| `HUB_WORKOS_CLIENT_ID`, `HUB_WORKOS_API_KEY` | Optional: **single sign-on** (SAML or OIDC) through WorkOS, set up per organization by its owner. Redirect URI `<HUB_BASE_URL>/sso/callback`. |
+| `HUB_WORKOS_WEBHOOK_SECRET` | Optional: **directory sync** (SCIM). The secret of a WorkOS webhook endpoint at `<HUB_BASE_URL>/api/webhooks/workos`, sending the `dsync.user.*` events. |
+| `HUB_SSO_EVERY_PLAN` | `1`: single sign-on and directory sync for every organization, whatever its plan. For a self-hosted hub with an enterprise licence; see "Enterprise Edition" below. |
 | `PORT` | Default 8787. |
 
 Build and start with `npm ci && npm run build && node apps/hub/dist/server.js`, or use the container image
@@ -201,6 +206,44 @@ retention purge, hosted scans) run inside the process. `GET /healthz` answers `o
 
 **Ready-made setups** ([docs/deploy.md](../../docs/deploy.md)): `compose.yaml` runs the hub and Postgres on one
 machine with Docker or Podman; `render.yaml` deploys the hub and the website to Render, with the database on Neon.
+
+## Signing in
+
+- **Email link** (always on): a link that works once, for 15 minutes. Opening it shows a button, so mail scanners
+  that open links do not use it up. The same answer whether or not an account exists.
+- **Passkey**: added on the Account page, then "Sign in with a passkey" on the sign-in page. Bound to this hub's
+  host name, so it cannot be phished, and the device's PIN, fingerprint or face is required.
+- **Google, Microsoft** (when configured): OpenID Connect with PKCE, state and nonce; the ID token's signature,
+  issuer, audience and expiry are checked. A new account is created only from an email the provider vouches for
+  (Google: `email_verified`; Microsoft: `xms_edov` or a personal account). Anyone can link either on the Account
+  page; it is then matched on the provider's stable id, never on email.
+- **Single sign-on** (when configured): owners set it up in Settings → Security for their email domains and send
+  their IT admin to WorkOS's setup pages (verify domains, connect the identity provider, optionally directory sync).
+  WorkOS does not check that the person owns the email the identity provider sends, so the hub accepts only
+  addresses at the organization's own domains that WorkOS shows as verified, from a profile of that same
+  organization. People without a membership join with the role the owner chose, or are not added.
+- **Single sign-on and directory sync are paid** (Enterprise Edition, below): on Business and Enterprise, or as a
+  $150-a-month add-on on Starter and Growth (`organizations.sso_addon`, set by hand until billing exists). When an
+  organization stops qualifying, nothing is deleted: single sign-on stops, a "single sign-on only" rule asks for a
+  passkey instead, and directory sync still removes people but no longer adds them.
+- **Directory sync**: a person deactivated or removed in the customer's directory loses the membership at once and
+  every session of theirs ends. The owner is never removed this way (the audit log says so instead). Events are
+  signature-checked (HMAC, 5 minutes) and applied once.
+
+**Confirming it is you.** Creating API tokens, managing members, Slack channels, Stripe credentials, retention,
+second approval, exports, deletion, security settings, passkeys and linked accounts need the session to have signed
+in or confirmed in the last 10 minutes. Otherwise the hub asks for the passkey, or sends a confirmation link that
+only works in the same browser, then returns to the page.
+
+**Organization rules** (Settings → Security, owners and admins): require a passkey (or the organization's single
+sign-on), or single sign-on only (owners may still use a passkey, so a broken identity provider cannot lock everyone
+out), and a shorter session lifetime. A rule the person setting it does not meet is refused. Rules apply to browser
+sessions, not API tokens.
+
+**Account page** (`/account`, from your email address in the header): every session with its device and sign-in
+method (end any one, or all), passkeys, linked Google and Microsoft accounts, and your recent security activity. A
+sign-in from a device you have not used before is emailed to you; every sign-in and sign-out is in the audit log of
+each organization you belong to.
 
 ## Security model
 
@@ -213,8 +256,13 @@ machine with Docker or Podman; `render.yaml` deploys the hub and the website to 
   random values stored only as SHA-256 hashes. A token is shown once, can upload to one project and read that
   project's statuses, and nothing else. Tokens can be revoked.
 - **Browser protections.** Cookies are HttpOnly and SameSite=Lax, plus Secure over https. Form posts must come
-  from the hub's own origin and carry a CSRF token. The Content-Security-Policy allows no scripts at all, and
+  from the hub's own origin and carry a CSRF token. The Content-Security-Policy allows no scripts, except one file
+  from the hub's own origin (`/static/passkey.js`) on the pages that use passkeys (sign-in, Account, confirm), and
   every value from a report is HTML-escaped. CSV exports neutralize spreadsheet formulas.
+- **Sign-in state.** OAuth states and passkey challenges are random, stored hashed, used once and expire (10 and 5
+  minutes); an OAuth callback is accepted only in the browser that started it. Passkeys store public keys only.
+  Linked identities, passkeys, devices and the security history belong to the person and are read only by the
+  hub's system role, never under an organization.
 - **Roles.** Owner and admin manage projects, tokens, members, retention and the sign-off rules. Members change
   statuses and sign off periods. Viewers read. Auditors read, see the full audit log with its hash check, get no
   emails unless they turn them on, and can be given an end date after which they no longer open the organization.
@@ -232,7 +280,8 @@ machine with Docker or Podman; `render.yaml` deploys the hub and the website to 
 - **Stored credentials.** Slack webhook URLs, pasted Stripe test keys and Stripe refresh tokens are encrypted with
   AES-256-GCM under `HUB_ENCRYPTION_KEY` (Stripe ones bound to their project, so a value copied to another row does
   not decrypt), shown only by their last four characters, decrypted only to use, and never logged.
-- **Sign-in limits** are kept in Postgres (hashed keys), so they hold across hub processes and restarts.
+- **Sign-in limits** are kept in Postgres (hashed keys), so they hold across hub processes and restarts. Passkey,
+  Google, Microsoft and single sign-on attempts have their own per-address limit (60 per 15 minutes).
 - **Audit chain checks.** A page view checks the entries written since the last full check (after confirming the
   entry that check ended on is unchanged); a full check from the first entry runs daily and on request
   ("Check from the first entry now"). The CSV download is streamed.
@@ -269,4 +318,15 @@ machine with Docker or Podman; `render.yaml` deploys the hub and the website to 
   of the previous total are ignored).
 - Managed reconciliation of the full chain (`assure`) in the hub. The hosted Stripe scan (Connect Stripe) covers
   counted vs invoiced; the rest needs the customer's usage, which stays with them.
-- Single sign-on.
+
+## Enterprise Edition
+
+Single sign-on and directory sync (`src/ee/`: WorkOS, the plan check, their routes) are under the
+[Business Source License 1.1](src/ee/LICENSE), not MIT. You can read, change and test them freely; using them in
+production needs a commercial licence: a hosted plan that includes them, or an enterprise licence for a self-hosted
+hub (then set `HUB_SSO_EVERY_PLAN=1`). Each version becomes MIT four years after it is published.
+
+Everything else in the hub, including passkeys and Google and Microsoft sign-in, is MIT and free on every plan, and
+does not depend on that folder: `src/ee/` is loaded only when `HUB_WORKOS_API_KEY` and `HUB_WORKOS_CLIENT_ID` are set.
+A hub without them runs MIT code only, and builds and runs with `src/ee/` deleted (`src/enterprise.ts` is the seam;
+`test/licence-boundary.test.ts` checks that nothing else imports from it).

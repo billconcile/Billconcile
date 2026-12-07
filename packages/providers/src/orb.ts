@@ -46,13 +46,18 @@ export async function fetchOrbUsage(
   customers: string[],
   period: { start: string; end: string },
   opts: { dimensionKey?: string } = {},
-): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[] }> {
+): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; unread: Record<string, string> }> {
   const totals: Record<string, string> = {};
   const byValue: Record<string, Record<string, string>> = {};
   const warnings: string[] = [];
+  const unread: Record<string, string> = {};
   for (const customer of customers) {
     const subs = (await all<OrbSubscription>(client, '/subscriptions', { 'external_customer_id[]': [customer] })).filter((s) => s.status !== 'upcoming');
-    if (subs.length === 0) warnings.push(`${customer} has no Orb subscription; nothing can be billed for their usage.`);
+    if (subs.length === 0) {
+      warnings.push(`${customer} has no Orb subscription: their usage is not compared (check the customer ID; if it is right, nothing bills their usage).`);
+      unread[customer] = 'no Orb subscription';
+      continue;
+    }
     let sum = new Decimal(0);
     for (const sub of subs) {
       const query = {
@@ -73,7 +78,7 @@ export async function fetchOrbUsage(
     }
     totals[customer] = sum.toString();
   }
-  return { totals, byValue, warnings };
+  return { totals, byValue, warnings, unread };
 }
 
 interface OrbAdjustment { adjustment_type: string; amount: string }
@@ -104,7 +109,7 @@ export async function fetchOrbInvoices(
       const digits = currencyDigits(inv.currency);
       const lines: NormalizedInvoiceLine[] = [];
       let exact = true;
-      const minor = (amount: string) => { const m = toMinor(amount, digits, Decimal); if (m === null) exact = false; return m ?? 0; };
+      const minor = (amount: string) => { const m = toMinor(amount, digits); if (m === null) exact = false; return m ?? 0; };
       for (const l of items) {
         const metric = l.price?.billable_metric?.id;
         const linePeriod = { period: { start: l.start_date, end: l.end_date } };

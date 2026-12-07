@@ -7,8 +7,8 @@ import {
 import { LEAKAGE_MARKER, renderLeakageScenarios } from './leakage-scenarios';
 import { ACCURACY_MARKER, ACCURACY_SOURCE, renderAccuracy } from './accuracy';
 import { renderSamples } from './samples';
+import { esc } from './escape.js';
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const linkOrText = (s: string) => (/^https:\/\//.test(s) ? `<a href="${esc(s)}">${esc(s.replace(/^https:\/\/(www\.)?/, ''))}</a>` : esc(s));
 const chip = (b: Basis) => `<span class="basis basis-${b}">${BASIS_LABEL[b]}</span>`;
 
@@ -24,14 +24,25 @@ export function renderProviderMatrix(): string {
   }).join('')}</tr>`).join('');
   const grid = `<div class="table-scroll"><table class="matrix"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
   const evidence = (f: Fact) => [f.note, f.ref].filter(Boolean).map((s) => linkOrText(s!)).join('<br>');
+  // One provider's facts each, closed until asked for: a reader needs their own provider's, not all eight.
+  const known = (p: (typeof PROVIDER_MATRIX)[number]) => {
+    const n: Partial<Record<Basis, number>> = {};
+    for (const f of Object.values(p.facts)) n[f!.basis] = (n[f!.basis] ?? 0) + 1;
+    return BASES.filter((b) => n[b]).map((b) => `${n[b]} ${BASIS_LABEL[b].toLowerCase()}`).join(', ');
+  };
   const details = PROVIDER_MATRIX.map((p) => `
-      <h3 id="${p.id}">${esc(p.label)}</h3>
-      <p>${p.modelled ? `Ingest rules modelled: <code>meter.profile: ${p.id}</code> gives the recorder and the model these rules.` : 'Reads only. Its ingest rules are not modelled, so the recorder does not imitate it.'}</p>
-      <div class="table-scroll"><table class="facts"><thead><tr><th>Behavior</th><th>What it does</th><th>Basis</th><th>Evidence</th></tr></thead><tbody>${BEHAVIORS.filter((b) => p.facts[b]).map((b) => {
-        const f = p.facts[b]!;
-        return `<tr><td>${esc(BEHAVIOR_LABEL[b])}</td><td>${esc(f.value)}</td><td>${chip(f.basis)}</td><td>${evidence(f)}</td></tr>`;
-      }).join('')}</tbody></table></div>`).join('');
-  return `${legend}\n      ${grid}\n${details}`;
+      <details class="provider" id="${p.id}">
+        <summary><h3>${esc(p.label)}</h3><span>${known(p)}</span></summary>
+        <p>${p.modelled ? `Ingest rules modelled: <code>meter.profile: ${p.id}</code> gives the recorder and the model these rules.` : 'Reads only. Its ingest rules are not modelled, so the recorder does not imitate it.'}</p>
+        <dl class="defs facts">${BEHAVIORS.filter((b) => p.facts[b]).map((b) => {
+          const f = p.facts[b]!;
+          const proof = evidence(f);
+          return `<div><dt>${esc(BEHAVIOR_LABEL[b])} ${chip(f.basis)}</dt><dd>${esc(f.value)}${proof ? `<small>${proof}</small>` : ''}</dd></div>`;
+        }).join('')}</dl>
+      </details>`).join('');
+  const hint = '<p class="scroll-hint">Scroll the table sideways to see every provider.</p>';
+  const openAll = '<p class="open-all" hidden><button type="button" data-open-all="details.provider">Open every provider</button></p>';
+  return `${legend}\n      ${grid}\n      ${hint}\n      <h2 id="providers">Each provider</h2>\n      ${openAll}${details}`;
 }
 
 /** Vite plugin: fills the generated sections (provider matrix, leakage scenarios) in any page that has their marker. */

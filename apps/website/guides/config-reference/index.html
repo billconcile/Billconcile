@@ -6,35 +6,40 @@
   <title>billconcile.yml config reference · Billconcile</title>
   <meta name="description" content="Every setting in billconcile.yml: the meter, plans and prices, pricing dimensions, and the assure section.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
   <script type="module" src="/src/site.ts"></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="/">
-        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Billconcile
       </a>
-      <nav class="site-nav" aria-label="Main">
-        <a href="/#offer">What you get</a>
-        <a href="/#pricing">Pricing</a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#offer">Product</a>
+        <a href="/pricing/">Pricing</a>
         <a href="/docs/">Docs</a>
-        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="nav-cta" href="/try/">Try it</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/providers/">Providers</a>
       </nav>
+      <div class="site-actions">
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        <a class="btn btn-small" href="/try/">Try it</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
   </header>
-  <main class="wrap article">
+  <main id="main" class="wrap article">
     <article class="prose">
-      <span class="label">Reference</span>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Reference</span></nav>
       <h1>Config reference</h1>
       <div class="article-meta"><span>Updated December 2026</span><span>8 minute read</span></div>
 
       <p class="lede">One file, <code>billconcile.yml</code>, describes your meter, your prices and how to run a reconciliation. <code>npx billconcile init</code> writes a starting point; this page lists everything it can hold.</p>
+      <!-- on-this-page -->
 
       <h2 id="example">A complete example</h2>
 <pre class="code">version: 1
@@ -122,7 +127,7 @@ usage:
       <p>A price that changes during a period: from each <code>from</code> (midnight UTC), usage is priced with <code>plan</code>. Usage is split by event time, and each part is priced on its own, as Metronome bills a rate change.</p>
 <pre class="code">priceChanges:
   - { from: "2026-12-15T00:00:00Z", plan: growth_2027 }</pre>
-      <p>Supported with Metronome and with files. With Stripe, <code>assure</code> refuses it until Stripe’s behaviour across a price change is checked: run each part with <code>--start</code> and <code>--end</code>.</p>
+      <p>Supported with Stripe, Metronome and files. For another provider, run each part with <code>--start</code> and <code>--end</code>. What Stripe does with usage that arrives after a change is in <a href="/docs/reconcile/#price-changes">A price change during a period</a>.</p>
 
       <h2 id="ledgercolumns">ledgerColumns</h2>
       <p>How each field is read from your usage export, when its columns have other names or need adding up. Fields you leave out are found by their usual names. <a href="/guides/export-your-usage/#map">Export your usage</a> explains the expressions.</p>
@@ -146,18 +151,37 @@ usage:
   </main>
   <footer class="site-footer">
     <div class="wrap">
-      <span>Billconcile, built by a solo developer</span>
-      <nav aria-label="Footer">
-        <a href="/docs/">Docs</a>
-        <a href="/guides/">Guides</a>
-        <a href="/try/">Try it</a>
-        <a href="/#pricing">Pricing</a>
-        <a href="/providers/">Providers</a>
-        <a href="/trust/">Trust</a>
-        <a href="/privacy/">Privacy</a>
-        <a href="/support/">Support</a>
-        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Billconcile
+        </a>
+        <p>Usage-based billing reconciliation. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#offer">What you get</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/try/">Try it</a>
+          <a href="/providers/">Providers</a>
+        </div>
+        <div>
+          <span class="foot-title">Learn</span>
+          <a href="/docs/">Docs</a>
+          <a href="/guides/">Guides</a>
+          <a href="/guides/quick-start-stripe/">Quick start: Stripe</a>
+          <a href="/guides/usage-based-billing-reconciliation/">Reconciliation checklist</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/trust/">Trust</a>
+          <a href="/privacy/">Privacy</a>
+          <a href="/support/">Support</a>
+          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        </div>
       </nav>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
     </div>
   </footer>
 </body>

@@ -1,5 +1,7 @@
 // Browser-safe entry: everything except the Node file-system loaders.
 export * from './retry.js';
+export * from './time.js';
+export * from './http.js';
 export * from './meter.js';
 export * from './corrections.js';
 export * from './config.js';

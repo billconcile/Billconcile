@@ -50,7 +50,7 @@ export async function storeEvidence(tx: Tx, orgId: string, projectId: string, ru
   if (existing) return { id: existing.id, duplicate: true };
   const [{ n }] = await tx.query<{ n: number }>('select count(*)::int as n from evidence_packs where run_id = $1', [runId]) as [{ n: number }];
   if (n >= MAX_PACKS_PER_RUN) throw new HubError(`A run keeps at most ${MAX_PACKS_PER_RUN} evidence packs`, 413);
-  // The organization's evidence storage (review R2): packs already kept plus this one, against the plan.
+  // The organization's evidence storage: packs already kept plus this one, against the plan.
   const [org] = await tx.query<{ plan: string; used: string | number }>('select o.plan, (select coalesce(sum(bytes), 0) from evidence_packs) as used from organizations o');
   const allowed = limitsFor(org?.plan ?? 'trial').evidenceBytes;
   if (Number(org?.used ?? 0) + bytes > allowed) {
@@ -82,11 +82,6 @@ export async function evidenceForPeriod(tx: Tx, projectId: string, customer: str
     [projectId, customer, start, end]))[0] ?? null;
 }
 
-/** Packs of a run. */
-export async function evidenceOfRun(tx: Tx, projectId: string, runId: string): Promise<EvidenceRow[]> {
-  if (!/^[0-9a-f-]{36}$/.test(runId)) return [];
-  return tx.query<EvidenceRow>(`select ${COLUMNS} from evidence_packs where project_id = $1 and run_id = $2 order by customer limit ${MAX_PACKS_PER_RUN}`, [projectId, runId]);
-}
 
 /** One pack with its contents; reading it is audited. The stored hashes are checked again on the way out. */
 export async function readEvidence(tx: Tx, orgId: string, projectId: string, id: string, actor: Actor, part: 'page' | 'markdown' | 'csv'): Promise<EvidenceRow & { markdown: string; events_csv: string; intact: boolean }> {

@@ -23,7 +23,7 @@ npm run typecheck
 npx vitest run
 npm run build
 for p in "${ORDER[@]}"; do cp LICENSE "packages/$p/LICENSE"; done
-cp README.md packages/cli/README.md
+# The CLI's package page shows the repository's README: copied when packing (its prepack script), never committed.
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

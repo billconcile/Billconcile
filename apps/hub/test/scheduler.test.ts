@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { migrate } from '../src/db.js';
 import { testDb } from './helpers.js';
 import { silentLogger } from '../src/log.js';
-import { claimJob, tick, type Job } from '../src/scheduler.js';
+import { claimJob, startScheduler, tick, type Job } from '../src/scheduler.js';
+import type { Db } from '../src/db.js';
+import type { Logger } from '../src/log.js';
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 1, 0, min));
 
@@ -72,5 +74,50 @@ describe('scheduler', () => {
     expect(await claimJob(db, long, at(0))).toBe(true);
     expect(await claimJob(db, long, at(2))).toBe(false);
     expect(await claimJob(db, long, at(30))).toBe(true);
+  }, 60_000);
+
+  it('a claim that fails (the database unreachable) is logged and the other jobs still get their turn', async () => {
+    const db = await freshDb();
+    const errors: string[] = [];
+    const log: Logger = { ...silentLogger, error: (m, f) => { errors.push(`${m} ${f?.job}`); } };
+    let calls = 0;
+    // The first claim fails, the next ones reach the real database.
+    const flaky: Db = { ...db, system: (fn) => (calls++ === 0 ? Promise.reject(new Error('connection refused')) : db.system(fn)) };
+    let ran = 0;
+    const jobs: Job[] = [{ name: 'a', everyMs: 60_000, run: async () => { ran++; } }, { name: 'b', everyMs: 60_000, run: async () => { ran++; } }];
+    expect(await tick(flaky, jobs, log, () => at(0))).toEqual(['b']);
+    expect(errors).toEqual(['job claim failed a']);
+    expect(ran).toBe(1);
+  }, 60_000);
+
+  it('startScheduler: a tick never overlaps the last one, and stop waits for the running tick', async () => {
+    const db = await freshDb();
+    let running = 0;
+    let most = 0;
+    let runs = 0;
+    let release: () => void = () => undefined;
+    // No lease and due every millisecond: the database would hand the job out again at once, so only the scheduler's
+    // own rule (skip a tick while the last one runs) keeps a second run from starting.
+    const job: Job = { name: 'slow', everyMs: 1, leaseMs: 0, run: async () => {
+      running++; most = Math.max(most, running); runs++;
+      await new Promise<void>((r) => { release = r; });
+      running--;
+    } };
+    // Ticks every 5 ms while the first run is held open: the interval keeps firing, and every tick is skipped.
+    const s = startScheduler(db, [job], silentLogger, 5);
+    await expect.poll(() => runs).toBe(1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(runs).toBe(1);
+    let stopped = false;
+    const stopping = s.stop().then(() => { stopped = true; });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stopped).toBe(false); // still waiting for the run in progress
+    release();
+    await stopping;
+    expect(running).toBe(0);
+    expect(most).toBe(1);
+    // Stopped: no more ticks.
+    await new Promise((r) => setTimeout(r, 30));
+    expect(runs).toBe(1);
   }, 60_000);
 });

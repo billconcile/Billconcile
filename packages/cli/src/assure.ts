@@ -6,11 +6,11 @@
 import { createReadStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { ConfigError, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, submittedFromRecording, parseInvoices, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput } from '@billconcile/core';
+import { ConfigError, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, submittedFromRecording, parseInvoices, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions } from '@billconcile/core';
 import { fetchMetronomeInvoices, fetchMetronomeMetric, fetchMetronomeQuantityProperty, fetchMetronomeUsage, fetchMetronomeUsageGrouped, MetronomeClient, metronomePlanLinks, resolveMetronomeCustomers } from '@billconcile/metronome';
 import { customerMapFromStripeMetadata, fetchStripeMeterErrors, fetchStripeInvoices, resolvePlanLinks, fetchStripeMeterUsage, meterForPlan, StripeClient, stripeScaleWarnings, unknownStripeCustomer } from '@billconcile/stripe';
 
-import { EXIT, readText, VERSION, type Io } from './io.js';
+import { EXIT, readText, VERSION, type Io, nowOf } from './io.js';
 import { ASSURE_OPTIONS, type AssureOptionKey, type AssureOptions, type OptionSpec } from './assure-options.js';
 import { GENERIC_PROVIDERS, isGenericProvider, PROVIDERS, usageLinkFor, type GenericProvider } from './providers.js';
 import { HubUploadError, hubRequest, hubTarget, redactSecrets } from './hub-client.js';
@@ -22,7 +22,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
   let merged: AssureOptions | undefined;
   try {
     const file = loadTestFile(cliOpts.config, { recordingsOptional: true });
-    const opts = mergeAssureOptions(cliOpts, file, io.now?.() ?? new Date());
+    const opts = mergeAssureOptions(cliOpts, file, nowOf(io));
     merged = opts;
     if (!hub && opts.upload) hub = hubTarget(opts.hubUrl, io.env ?? process.env);
     if (opts.uploadEvidence && (!opts.upload || !opts.evidence)) throw new ConfigError('--upload-evidence needs --upload and --evidence <dir>: it stores the packs written there in the hub');
@@ -55,7 +55,9 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     // Anything that matches events one by one reads every row.
     const compact = !opts.recording && !opts.evidence && !file.priceChanges && ['sum', 'count'].includes(file.meter.aggregation ?? 'sum') && !opts.stripeMeterErrors
       ? { period: { start: opts.start, end: opts.end } } : undefined;
-    const usage = parseLedgerFile(opts.ledger, opts.ledger, { ...(compact ? { compact } : {}), keepFields: [...LEDGER_NAME_COLUMNS, ...(dim ? [dim.key] : [])], ...(file.ledgerColumns ? { columns: file.ledgerColumns } : {}) });
+    // Exact repeats (same ID, customer, quantity and time) are counted once; a compact read counts them here.
+    const ledgerDupes: NonNullable<LedgerParseOptions['duplicates']> = new Map();
+    const usage = parseLedgerFile(opts.ledger, opts.ledger, { ...(compact ? { compact, duplicates: ledgerDupes } : {}), keepFields: [...LEDGER_NAME_COLUMNS, ...(dim ? [dim.key] : [])], ...(file.ledgerColumns ? { columns: file.ledgerColumns } : {}) });
     const env = io.env ?? process.env;
     // One Metronome client for the run, created on first use (only with --allow-live-read; reads only).
     let metronomeClient: MetronomeClient | undefined;
@@ -139,6 +141,9 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     };
     const adapterWarnings: string[] = [...earlyWarnings];
     let providerTotals: Record<string, string> | undefined;
+    // Customers the provider could not be read for (unknown customer, no subscription, periods that do not line up):
+    // unknown, never zero. Keyed like providerTotals until translated to your IDs below.
+    let providerUnread: Record<string, string> = {};
     let dimTotals: Record<string, Record<string, string>> | undefined;
     let providerSource: string | undefined;
     if (segments && opts.metronomeUsage) {
@@ -160,6 +165,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
         const notFound: string[] = [];
         dimTotals[g.label] = await fetchStripeMeterUsage(client, meter, customers, g.start, g.end, notFound);
         if (notFound.length) adapterWarnings.push(unknownStripeCustomer([...new Set(notFound)]));
+        for (const c of notFound) providerUnread[c] = 'no such Stripe customer';
       }
       providerSource = `Stripe meter${new Set(meters).size === 1 ? '' : 's'} ${[...new Set(meters)].join(', ')}, per price period (${modeLabel()})`;
     } else if (dim && opts.providerUsage) {
@@ -178,6 +184,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
         const notFound: string[] = [];
         dimTotals[value] = await fetchStripeMeterUsage(client, meter, customers, opts.start, opts.end, notFound);
         if (notFound.length) adapterWarnings.push(unknownStripeCustomer([...new Set(notFound)]));
+        for (const c of notFound) providerUnread[c] = 'no such Stripe customer';
       }
       providerSource = `Stripe meters ${[...new Set(meters)].join(', ')} (${modeLabel()})`;
     } else if (dim && opts.metronomeUsage && severalMetrics) {
@@ -208,6 +215,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       providerTotals = await fetchStripeMeterUsage(client, meter, customers, opts.start, opts.end, notFound);
       providerSource = `Stripe meter ${meter} (${modeLabel()})`;
       if (notFound.length) adapterWarnings.push(unknownStripeCustomer(notFound));
+      for (const c of notFound) providerUnread[c] = 'no such Stripe customer';
     } else if (opts.metronomeUsage) {
       const metric = opts.metronomeMetric ?? file.plans[planName!]?.metronome?.billableMetric;
       if (!metric) throw new ConfigError('--metronome-usage needs a billable metric: --metronome-metric <id> or metronome: { billableMetric: ... } on the plan');
@@ -230,6 +238,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       const link = usageLinkFor(kind, file, dim ? Object.values(dim.plans) : [planName!]);
       const read = await PROVIDERS[kind].usage(genericClient(kind), link, customers, period, { ...(io.now ? { now: io.now() } : {}), ...(dim ? { dimensionKey: dim.key } : {}) });
       adapterWarnings.push(...read.warnings);
+      Object.assign(providerUnread, read.unread ?? {});
       if (dim) dimTotals = read.byValue; else providerTotals = read.totals;
       providerSource = `${PROVIDERS[kind].label} ${link}${dim ? `, grouped by ${dim.key}` : ''}${(read.note ?? PROVIDERS[kind].usageNote) ? ` (${read.note ?? PROVIDERS[kind].usageNote})` : ''}`;
     }
@@ -287,6 +296,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
           const leftSet = new Set(left);
           usage.splice(0, usage.length, ...usage.filter((r) => !leftSet.has(r.customer)));
           if (providerTotals) providerTotals = Object.fromEntries(Object.entries(providerTotals).filter(([c]) => !leftSet.has(c)));
+          providerUnread = Object.fromEntries(Object.entries(providerUnread).filter(([c]) => !leftSet.has(c)));
           if (invoices) invoices = invoices.filter((i) => !leftSet.has(i.customer));
           if (submitted) submitted = submitted.filter((e) => !leftSet.has(e.customer));
           customerPlans = Object.fromEntries(Object.entries(customerPlans).filter(([c]) => !leftSet.has(c)));
@@ -296,6 +306,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     }
     if (customerMap) {
       if (providerTotals) providerTotals = toApp(providerTotals);
+      providerUnread = toApp(providerUnread);
       if (dimTotals) dimTotals = Object.fromEntries(Object.entries(dimTotals).map(([v, t]) => [v, toApp(t)]));
       if (invoices) invoices = invoices.map((inv) => ({ ...inv, customer: appCustomer(customerMap, inv.customer) }));
     }
@@ -343,15 +354,17 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       aggregation: file.meter.aggregation ?? 'sum',
       usage,
       usageSource: basename(opts.ledger),
+      ...(Object.keys(providerUnread).length > 0 ? { providerUnread } : {}),
+      ...(ledgerDupes.size > 0 ? { ledgerDuplicates: Object.fromEntries([...ledgerDupes].map(([c, d]) => [c, { rows: d.rows, units: (file.meter.aggregation ?? 'sum') === 'count' ? String(d.rows) : d.quantity.toString() }])) } : {}),
       ...(submitted ? { submitted, submittedSource: basename(opts.recording!) } : {}),
       ...(invoices ? { invoices, invoicesSource: invoicesSource! } : {}),
       ...(previousReport ? { previousUsage: { period: previousReport.period, source: basename(opts.previous!), usage: Object.fromEntries((previousReport.customers ?? []).map((c) => [c.customer, c.ledgerUsage])) } } : {}),
       tolerance: opts.tolerance,
       criticalAmount: opts.criticalAmount,
-      detectedAt: (io.now?.() ?? new Date()).toISOString(),
+      detectedAt: nowOf(io).toISOString(),
       // The provider's rules, for recovery deadlines and to say what a predicted drop rests on.
       rules: (() => {
-        const meter = resolveMeter(file, {} as never);
+        const meter = resolveMeter(file);
         // With no meter profile, name the provider the data was read from; Stripe only when nothing else says.
         const provider = file.meter.profile ?? opts.usageFrom ?? opts.invoicesFrom ?? 'stripe';
         return { provider, verified: provider === 'stripe', maxEventAgeDays: meter.maxEventAgeDays, cancelWindowHours: meter.cancelWindowHours, lateArrivalGraceSeconds: meter.lateArrivalGraceSeconds, lateEvents: meter.lateEvents };
@@ -385,7 +398,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     if (opts.stripeInvoices) report = withStripeLinks(report, client?.mode === 'live-read' ? 'live' : 'test');
     if (segments && (opts.stripeUsage || opts.stripeInvoices)) {
       // Stripe bills each part before a price change when the change is made (verified, docs/stripe-verification.md).
-      report = stripePriceChangeRecovery(report, segments, io.now?.() ?? new Date());
+      report = stripePriceChangeRecovery(report, segments, nowOf(io));
       report.compared.push('each part before a price change against what Stripe billed when the change was made (with prorations on, a line at the old price; with proration_behavior "none", nothing; usage for that part sent after the change is not billed; checked in test mode, 2026-12-05)');
     }
     if (meterErrorNotes) { report.compared.push(meterErrorNotes.compared); report.warnings.push(...meterErrorNotes.warnings); }
@@ -396,14 +409,14 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     }
     if (previousReport) report = applyPreviousReport(report, previousReport);
     // When this period's invoice closes, what can still be fixed before it, and how fast events reach the provider.
-    report.close = closeWindow(report, { rules: common.rules, ...(submitted ? { submitted } : {}), now: io.now?.() ?? new Date() });
-    report.exposure = exposureFromReport(report, io.now?.() ?? new Date(), common.rules.provider);
+    report.close = closeWindow(report, { rules: common.rules, ...(submitted ? { submitted } : {}), now: nowOf(io) });
+    report.exposure = exposureFromReport(report, nowOf(io), common.rules.provider);
     report.coverage = coverageOf(report);
     report.audit = await auditFor(report, opts, file, { ...(providerTotals ? { providerTotals } : {}), ...(dimTotals ? { dimTotals } : {}), ...(invoices ? { invoices } : {}), ...(invoicesSource ? { invoicesSource } : {}) });
     if (opts.output) writeFileSync(opts.output, `${JSON.stringify(report, null, 2)}\n`);
     if (opts.markdown) writeFileSync(opts.markdown, formatAssuranceMarkdown(report));
-    if (opts.corrections) io.stderr(writeCorrections(opts.corrections, report, file, usage, customerMap, opts, io.now?.() ?? new Date()));
-    const packs = opts.evidence ? writeEvidence(opts.evidence, report, usage, invoices, submitted, opts.evidenceFor, io.now?.() ?? new Date()) : [];
+    if (opts.corrections) io.stderr(writeCorrections(opts.corrections, report, file, usage, customerMap, opts, nowOf(io)));
+    const packs = opts.evidence ? writeEvidence(opts.evidence, report, usage, invoices, submitted, opts.evidenceFor, nowOf(io)) : [];
     if (opts.evidence) io.stderr(`Evidence packs written to ${opts.evidence}: ${packs.length} customer${packs.length === 1 ? '' : 's'}, one Markdown file and one events CSV each.\n`);
     if (hub) {
       const up = await hubRequest(io, hub, 'POST', '/api/v1/reports', JSON.stringify(report)) as { runId: string; url: string; duplicate: boolean; new: number; newConfirmed: number; reopened?: number; awaitingApproval?: number };
@@ -594,7 +607,7 @@ function mergeAssureOptions(cliIn: AssureCliOptions, file: TestFile, now: Date):
   } else {
     const spec = merged.period as string | undefined;
     if (!spec) throw new ConfigError('No period: pass --period last-month (or 2026-01, 2026-01-01..2026-02-01, ...), or set assure.period in the config');
-    Object.assign(merged, resolvePeriod(spec, now, { graceSeconds: resolveMeter(file, {} as never).lateArrivalGraceSeconds }));
+    Object.assign(merged, resolvePeriod(spec, now, { graceSeconds: resolveMeter(file).lateArrivalGraceSeconds }));
   }
   // A monthly send log (createSendLog({ file: 'logs/usage-{month}.jsonl' })): the period's month.
   if (typeof merged.recording === 'string') merged.recording = merged.recording.replace('{month}', (merged.start as string).slice(0, 7));
@@ -615,6 +628,7 @@ function parseCustomerTerms(text: string, source: string): Record<string, { disc
     const cells = r.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
     const pct = cells[di] ?? '';
     if (!cells[ci] || !/^\d+(\.\d+)?$/.test(pct) || Number(pct) > 100) throw new ConfigError(`${source}: row ${i + 1} needs a customer and a discount_percent from 0 to 100 (got "${pct}")`);
+    if (out[cells[ci]!]) throw new ConfigError(`${source}: ${cells[ci]} appears twice`);
     out[cells[ci]!] = { discountPercent: pct };
   });
   return out;

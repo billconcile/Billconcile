@@ -74,31 +74,33 @@ describe('a finance team closes a month in the browser', () => {
     projectUrl = controller.url();
     orgUrl = projectUrl.replace(/\/p\/.*$/, '');
     await controller.click('text=Load sample data');
-    await expect.poll(async () => (await controller.locator('h1').first().innerText()).trim()).toBe('Revenue at risk');
-    await expect.poll(() => controller.locator('.tile').first().first().innerText()).toContain('300.00 USD');
+    await expect.poll(async () => (await controller.locator('h1').first().innerText()).trim()).toBe('Billing overview');
+    await expect.poll(() => controller.locator('.figure-value').first().innerText()).toContain('300.00 USD');
   });
 
   it('opens a finding from the list and reads it in plain language', async () => {
-    await controller.click('nav.main >> text=Discrepancies');
+    await controller.click('nav.main >> text=Issues');
     await controller.click('text=Event evt_3 was never sent to the provider');
     await expect.poll(async () => (await controller.locator('h1').first().innerText()).trim()).toBe('Event evt_3 was never sent to the provider');
-    await expect.poll(() => controller.locator('dl.facts').first().innerText()).toContain('Missing usage');
-    await expect.poll(() => controller.locator('dl.facts').first().innerText()).toContain('Your data proves this difference.');
-    await controller.click('text=Technical detail');
+    await expect.poll(() => controller.locator('dl.head-facts').first().innerText()).toContain('Missing usage');
+    await expect.poll(() => controller.locator('main').first().innerText()).toContain('Your data proves this difference.');
+    await controller.click('text=The calculation as Billconcile ran it');
     await expect.poll(() => controller.locator('details.tech').first().innerText()).toContain('price(');
   });
 
   it('needs the provider document to record money billed after, then counts it', async () => {
     await controller.selectOption('#status', 'recovered');
+    await controller.click('text=Recording money recovered');
     await controller.selectOption('#dres', 'invoiced');
     await controller.click('form[action$="/status"] button');
     await expect.poll(() => controller.locator('main').first().innerText()).toContain('Enter the invoice or invoice item ID');
     await controller.goBack();
     await controller.selectOption('#status', 'recovered');
+    if (!(await controller.locator('details.recovered-fields[open]').count())) await controller.click('text=Recording money recovered');
     await controller.selectOption('#dres', 'invoiced');
     await controller.fill('#dref', 'ii_1QxE2E');
     await controller.click('form[action$="/status"] button');
-    await controller.goto(projectUrl);
+    await controller.goto(`${projectUrl}/reports`);
     await expect.poll(() => controller.locator('.tile', { hasText: 'Recovered' }).first().innerText()).toContain('100.00 USD');
   });
 
@@ -115,8 +117,8 @@ describe('a finance team closes a month in the browser', () => {
   });
 
   it('prepares the sign-off; a note is required while material confirmed findings are open', async () => {
-    await controller.click('nav.main >> text=Close');
-    await expect.poll(() => controller.locator('h1').first().innerText()).toContain('Close · 2026-01-01 → 2026-02-01');
+    await controller.click('nav.main >> text=Month-end close');
+    await expect.poll(() => controller.locator('h1').first().innerText()).toContain('Month-end close: 2026-01-01 → 2026-02-01');
     await expect.poll(() => controller.locator('.tiles').first().innerText()).toContain('invoiced less by');
     await controller.click('text=Prepare the sign-off');
     await expect.poll(() => controller.locator('.error').first().innerText()).toContain('still open for this period');
@@ -171,7 +173,7 @@ describe('a finance team closes a month in the browser', () => {
     // With second approval on, the rule proposes; the findings list shows what waits.
     await controller.goto(`${projectUrl}/discrepancies?pending=1`);
     await expect.poll(() => controller.locator('main').first().innerText()).toContain('Accepted risk: waiting for approval');
-    await controller.goto(projectUrl);
+    await controller.goto(`${projectUrl}/reports`);
     await controller.click('text=Coverage across all projects');
     await expect.poll(async () => (await controller.locator('h1').first().innerText()).trim()).toBe('Chain coverage');
     await expect.poll(() => controller.locator('.flash').first().innerText()).toMatch(/Latest runs, all projects: \d+ of \d+ links checked/);

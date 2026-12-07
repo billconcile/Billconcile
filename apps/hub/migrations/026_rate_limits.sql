@@ -1,4 +1,4 @@
--- Sign-in rate limits kept in the database (review R5), so they hold across several hub processes and survive a
+-- Sign-in rate limits kept in the database, so they hold across several hub processes and survive a
 -- restart. Keys are SHA-256 hashes of "email:<address>" or "ip:<address>": no address is stored in the clear.
 -- Read and written only by the hub's own system role, never under a tenant.
 create table rate_limit_hits (

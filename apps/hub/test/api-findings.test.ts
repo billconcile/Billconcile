@@ -26,7 +26,7 @@ describe('GET /api/v1/discrepancies', () => {
   });
 });
 
-describe('read-only tokens (review R1)', () => {
+describe('read-only tokens', () => {
   it('read everything a token reads, and every upload is refused', async () => {
     const owner = await new hub.Browser().signIn('owner@scope.test');
     const org = await owner.setUp('Scope Co');

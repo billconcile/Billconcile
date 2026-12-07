@@ -10,7 +10,6 @@ import { Decimal } from 'decimal.js';
 import { decrypt, type EncryptionKey } from './secrets.js';
 
 export type AlertConfidence = 'confirmed' | 'potential' | 'investigate';
-export const ALERT_CONFIDENCES: AlertConfidence[] = ['confirmed', 'potential', 'investigate'];
 const RANK: Record<AlertConfidence, number> = { confirmed: 3, potential: 2, investigate: 1 };
 
 /**

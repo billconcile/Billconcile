@@ -95,6 +95,26 @@ export const CAUSES: Record<string, CauseInfo> = {
     one: 'customer has usage but no billing customer',
     advice: 'Add them to the customer map, or set them up for billing. Until then their usage is not billed.',
   },
+  ledger_duplicate: {
+    label: 'customers have rows repeated exactly in your usage export',
+    one: 'customer has rows repeated exactly in your usage export',
+    advice: 'Rows with the same ID, customer, quantity and time are counted once. A repeated row is usually the export (a join that fans out, a batch exported twice); if they are distinct usage, give each its own ID.',
+  },
+  provider_unread: {
+    label: 'customers whose usage the provider could not report',
+    one: 'customer whose usage the provider could not report',
+    advice: 'The provider had no data for them (no such customer, no subscription, or billing periods that do not line up with this run). Check the customer map and the period before treating any of it as lost.',
+  },
+  rounding: {
+    label: 'invoices differ from the plan by rounding only',
+    one: 'invoice differs from the plan by rounding only',
+    advice: 'A difference of a minor unit per price line is how the provider rounds (per line, per tier or on the total). Set the plan\'s rounding to the provider\'s if it recurs.',
+  },
+  duplicate_invoice: {
+    label: 'customers were invoiced twice for the same usage',
+    one: 'customer was invoiced twice for the same usage',
+    advice: 'Two finalized invoices bill the same period and usage. Void or credit the duplicate, and check what issued it (a retried job, a second subscription).',
+  },
   provider_shortfall: {
     label: 'customers were billed for less usage than your records show',
     one: 'customer was billed for less usage than your records show',

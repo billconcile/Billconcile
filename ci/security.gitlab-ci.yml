@@ -49,6 +49,8 @@ sast:
   variables:
     SEMGREP_SEND_METRICS: "off"
   script:
+    # The image sets SEMGREP_IN_DOCKER, which makes semgrep insist on code mounted at /src; CI checks out under /builds.
+    - unset SEMGREP_IN_DOCKER
     - semgrep scan --metrics=off --config p/typescript --config p/nodejs --config p/owasp-top-ten --error
 
 # Known vulnerabilities in what ships (the CLI, the hub, the packages): any fails the pipeline.

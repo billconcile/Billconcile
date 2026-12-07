@@ -3,10 +3,11 @@
  * Postgres compiled to WebAssembly, so row-level security behaves the same).
  *
  * Two kinds of access, kept apart on purpose:
- *   - withTenant(db, orgId, fn): everything that touches an organization's data. Runs as role hub_app with
+ *   - db.tenant(orgId, fn): everything that touches an organization's data. Runs as role hub_app with
  *     app.org_id set, so Postgres row-level security confines every query to that organization, even a buggy one.
- *   - db.system(fn): the few lookups that must look across organizations (resolve a token, a session or a
- *     user's memberships; create an organization). Kept in src/auth.ts and src/orgs.ts only.
+ *   - db.system(fn): what must look across organizations, as the owner role: resolving a token, a session or a
+ *     user's memberships, creating an organization, sign-in state (flows, passkeys, rate limits) and the scheduled
+ *     jobs. Never used to read or write one organization's findings, runs or settings.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -101,10 +102,10 @@ export async function createPostgresDb(connectionString: string, log?: Logger): 
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 
-/** Applies migrations/NNN_*.sql in order, each once. */
 /** Any constant shared by every hub: the key of the advisory lock migrations take. */
 const MIGRATION_LOCK = 4_242_017;
 
+/** Applies migrations/NNN_*.sql in order, each once. */
 export async function migrate(db: Db, dir = MIGRATIONS): Promise<string[]> {
   await db.exec(`begin;\nselect pg_advisory_xact_lock(${MIGRATION_LOCK});\ncreate table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now());\ncommit;`);
   const done = new Set((await db.system((tx) => tx.query<{ name: string }>('select name from schema_migrations'))).map((r) => r.name));

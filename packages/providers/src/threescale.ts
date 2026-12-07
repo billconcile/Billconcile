@@ -60,14 +60,19 @@ export async function fetchThreescaleUsage(
   metric: string,
   customers: string[],
   period: Period,
-): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[] }> {
+): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; unread: Record<string, string> }> {
   monthOf(period);
   const totals: Record<string, string> = {};
   const warnings: string[] = [];
+  const unread: Record<string, string> = {};
   const until = new Date(Date.parse(period.end) - 1000).toISOString().replace('T', ' ').slice(0, 19);
   for (const customer of customers) {
     const apps = await applications(client, customer);
-    if (apps.length === 0) warnings.push(`3scale account ${customer} has no applications; nothing can be billed for its usage.`);
+    if (apps.length === 0) {
+      warnings.push(`3scale account ${customer} has no applications: its usage is not compared (check the account ID; if it is right, nothing bills its usage).`);
+      unread[customer] = 'no 3scale application';
+      continue;
+    }
     let sum = new Decimal(0);
     for (const app of apps) {
       const res = await client.get<{ total?: number | string }>(`/stats/applications/${app.id}/usage.json`, {
@@ -78,7 +83,7 @@ export async function fetchThreescaleUsage(
     }
     totals[customer] = sum.toString();
   }
-  return { totals, byValue: {}, warnings };
+  return { totals, byValue: {}, warnings, unread };
 }
 
 interface Metric { id: number; system_name: string }

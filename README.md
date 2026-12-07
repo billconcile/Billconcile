@@ -1,23 +1,43 @@
 # Billconcile (working name)
 
-**Billing assertions for usage-based pricing.** Describe usage events and the invoice they should produce, then run the checks locally or in CI. When a test fails, Billconcile explains why: a retry counted twice, an event that arrived after the cutoff, a tier boundary, or rounding.
+**Find the revenue your usage billing is losing, and test your integration so it stops.**
 
-No account. No network. Results are deterministic.
+Billconcile compares the usage your app recorded with what Stripe, Metronome, Lago, Orb, OpenMeter, Polar or
+Chargebee counted and invoiced, customer by customer, and prices every gap: usage that was never sent, dropped,
+counted twice, or invoiced at the wrong price. It only reads (GET only; live data needs a restricted key and
+`--allow-live-read`), never sends fixes, and runs where your data is. Money is exact decimal arithmetic.
 
 > Status: pre-1.0, not yet published to npm. What has been checked against real providers, and how to re-run it, is in
 > [docs/verification.md](docs/verification.md).
 
 ## Quick start
 
-```bash
-npx billconcile init --tests    # writes billing-tests.yml with 16 prebuilt scenarios
-npx billconcile run             # exits 1 if any scenario fails
-npx billconcile simulate --plan pro --usage 1500000
-```
-
 _Not published to npm yet. From this repo, use `npm run build && npm run billconcile -- <command>`._
 
-When a scenario fails, the output looks like this:
+**Find what is leaking now.**
+
+```bash
+npx billconcile scan              # no config: a year of Stripe meters vs. invoices (test key, or rk_live_ with --allow-live-read)
+npx billconcile init              # set up billconcile.yml for your provider, asking a few questions
+npx billconcile ledger check      # check your usage export before the first run
+npx billconcile assure            # reconcile your ledger with what was sent, counted and invoiced
+```
+
+Every discrepancy gets a stable ID, a confidence, a priced impact and its evidence; `--upload` sends the report to the
+hub for history and alerts. Run it daily from CI ([Run it every day](apps/website/guides/run-it-every-day/index.html))
+or before switching providers (`billconcile migrate compare`).
+
+**Stop it coming back: test your integration.** Billing bugs start in code: a retry sent twice, an event after the
+cutoff, a tier boundary, rounding. Record what your app sends while its own tests run, and check the invoice it
+produces, locally or in CI. No account, no network, deterministic results.
+
+```bash
+npx billconcile record -o recordings/usage.jsonl -- npm test   # stand in for Stripe or Metronome during your tests
+npx billconcile init --tests      # or start from 16 prebuilt scenarios in billing-tests.yml
+npx billconcile run               # exits 1 if any scenario fails
+```
+
+When a scenario fails, the output says why:
 
 ```
 ✗ webhook retry should be billed once (simple)
@@ -84,6 +104,10 @@ Baseline changes vs billing-baseline.json:
 ```
 
 The action fails the check on failing scenarios or baseline drift, writes a job summary and annotations, and keeps one PR comment updated ("2 invoices changed, largest +14.17%"). See [packages/github-action](packages/github-action/README.md).
+
+> `billconcile/action@v1` is not published yet: it goes out together with the CLI on npm, and then the example above
+> works as written. For the daily revenue check no action is needed: a scheduled workflow runs `npx billconcile assure` (see
+> [Run it every day](apps/website/guides/run-it-every-day/index.html)).
 
 GitLab: [examples/gitlab-ci](examples/gitlab-ci/README.md) runs the billing tests on every merge request (with `--faults flaky-network`, results as a JUnit report) and the daily `assure` job on a schedule.
 
@@ -224,22 +248,12 @@ Examples with three bugs each catches: [examples/recorder-demo-python](examples/
 (assertions in the app's own tests) and [examples/recorder-demo](examples/recorder-demo/README.md) (Node, scenario
 file).
 
-### Reconcile your ledger with what is billed
+### Your usage ledger
 
-Compare the usage your application recorded with what the provider bills, customer by customer. Shortfalls are
-revenue leakage; excesses are over-billing.
-
-```bash
-npx billconcile reconcile --ledger usage.csv --recording rec.jsonl -c billing-tests.yml   # offline, explains each difference
-npx billconcile stripe reconcile --ledger usage.csv --start 2026-01-01T00:00:00Z --end 2026-02-01T00:00:00Z   # Stripe test mode
-```
-
-The ledger is CSV with a header (`customer`, `quantity`, optional `timestamp`; common aliases accepted),
-tab-separated (as `mysql --batch` writes it) or JSON Lines; columns with other names are mapped with
-`ledgerColumns` (below). With a recording, each difference names the dropped event and why, or says the usage was never sent. The
-Stripe variant reads the meter's event summaries (GET only, test mode; the meter comes from `--meter` or the
-plan's `stripe` link), so a staging environment reporting to Stripe test mode can be reconciled end to end. Both
-exit 1 on any difference beyond `--tolerance` units.
+`billconcile assure` (above) compares the usage your application recorded with what the provider counted and
+invoiced, customer by customer. The ledger is CSV with a header (`customer`, `quantity`, optional `timestamp`; common
+aliases accepted), tab-separated (as `mysql --batch` writes it) or JSON Lines; columns with other names are mapped
+with `ledgerColumns` (below). `billconcile ledger check` reports problems in a ledger before the first run.
 
 ### Providers
 
@@ -389,7 +403,7 @@ count, invoices priced differently from the plan, unbilled overages and missing 
   it. `investigate` is a difference nothing explains: it is sized but never counted as exposure.
 - **Money.** Each customer's usage findings are priced one after another from the billed usage, so tiers apply where
   the units fall and the parts add up exactly to `price(ledger) − price(billed)`. The method is written on each finding.
-- **Live data, read-only.** `--allow-live-read` lets the commands that only read (`assure`, `stripe reconcile`,
+- **Live data, read-only.** `--allow-live-read` lets the commands that only read (`assure`, `scan`, `drafts`,
   `stripe drift`, `stripe import`) read live data. Stripe: only a restricted `rk_live_` key (Read on Billing Meters,
   Invoices and Prices); a live secret key is always refused, and anything but GET is refused before it is sent.
   Metronome (`METRONOME_API_TOKEN`): tokens look the same in sandbox and production, so every token needs the flag;
@@ -697,3 +711,11 @@ no findings; row order changes nothing; a send log copied too early never create
 data never changes another's findings; confirmed never includes potential).
 
 Requires Node 22 or newer.
+
+## Contributing and licence
+
+How to report a wrong finding, work on the code and send a change: [CONTRIBUTING.md](CONTRIBUTING.md). Security
+problems: [SECURITY.md](SECURITY.md). Changes between versions: [CHANGELOG.md](CHANGELOG.md).
+
+MIT ([LICENSE](LICENSE)), except the hub's single sign-on and directory sync in `apps/hub/src/ee/`, which are under the
+Business Source License 1.1 and loaded only when you configure them ([apps/hub/README.md](apps/hub/README.md)).

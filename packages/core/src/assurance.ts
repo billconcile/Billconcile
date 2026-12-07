@@ -24,7 +24,7 @@
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
 import type { PricingModel } from '@billconcile/pricing-engine';
-import { ConfigError, resolveMeter, type ScenarioDef, type TestFile } from './config.js';
+import { ConfigError, resolveMeter, type TestFile } from './config.js';
 import { parseTimestamp, processEvents, type EventStatus, type MeterConfig, type UsageEvent } from './meter.js';
 import type { RecordedEvent } from './recorded.js';
 import type { LedgerRow } from './reconcile.js';
@@ -133,7 +133,8 @@ export type DiscrepancyCategory =
   | 'unbilled_overage'
   | 'missing_invoice'
   | 'identifier_mismatch'
-  | 'unmapped_customer';
+  | 'unmapped_customer'
+  | 'duplicate_invoice';
 
 export type Confidence = 'confirmed' | 'potential' | 'investigate';
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
@@ -326,11 +327,22 @@ export interface AssuranceInput {
   /** Layer 1. */
   usage: AppUsageRecord[];
   usageSource?: string;
+  /**
+   * Rows a compact read found repeating another exactly (same ID, customer, quantity and time), per customer: summing
+   * loses the IDs, so the reader counts them. The units they add are never confirmed (see engine/ledger.ts).
+   */
+  ledgerDuplicates?: Record<string, { rows: number; units: string }>;
   /** Layer 2. */
   submitted?: SubmittedEvent[];
   submittedSource?: string;
-  /** Layer 3, reported by the provider: units per customer for the period. */
+  /**
+   * Layer 3, reported by the provider: units per customer for the period. A customer with ledger usage and no entry
+   * here is unknown, not zero: their difference is reported to investigate, never as confirmed loss.
+   */
   providerTotals?: Record<string, string>;
+  /** Customers whose provider usage could not be read (no such customer, no subscription, periods that do not line
+   *  up), with the reason. Their totals are not compared; each gets a finding to investigate. */
+  providerUnread?: Record<string, string>;
   providerSource?: string;
   /** Layer 4. */
   invoices?: NormalizedInvoice[];
@@ -406,7 +418,7 @@ export function buildGroups(discrepancies: Discrepancy[], scope?: { key: string;
  * provider would have done with it. Corrections are included with status `adjustment`.
  */
 export function submittedFromRecording(file: TestFile, recorded: RecordedEvent[], period: Period, source = 'recording', opts: { dimensionKey?: string; dimensionValues?: string[] } = {}): SubmittedEvent[] {
-  const meter = resolveMeter(file, {} as ScenarioDef);
+  const meter = resolveMeter(file);
   const key = opts.dimensionKey;
   // Several meters (key event_name): one meter per value, for any provider. Each value's event name is a valid
   // meter here, other names are still refused; deduplication is applied across all of them, the conservative
@@ -462,7 +474,7 @@ export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
   const { period, digits, currency, warnings, notChecked, fmt, planFor, price } = ctx;
 
   // ---- Layer 1: ledger, billable rows in the period ----
-  const { ledgerRows, unmappedRows, ledger } = readLedger(ctx);
+  const { ledgerRows, unmappedRows, ledger, undated, repeated } = readLedger(ctx);
 
   // ---- Layer 2: event-level matching ----
   const { explained, modelTotals, modelDropped, lateNotInvoiced, afterLog, eventLevel } = matchEvents(ctx, ledgerRows);
@@ -478,6 +490,13 @@ export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
     billed = modelTotals;
   }
 
+  // Customers the provider gave no usage for: unknown, never zero (a wrong ID map would otherwise read as total loss).
+  const unread = new Map<string, string>(Object.entries(input.providerUnread ?? {}));
+  if (billedSource === 'provider') {
+    for (const [c, u] of ledger) if (u.isPositive() && !Object.hasOwn(input.providerTotals!, c) && !unread.has(c)) unread.set(c, 'the provider reported no usage total for this customer');
+    for (const c of unread.keys()) billed.delete(c);
+  }
+
   // ---- Layer 4: invoices ----
   const invoiceLayer = collectInvoices(ctx, billedSource);
   const { invoicesFor, invoiceClosed, invoicedUsage } = invoiceLayer;
@@ -487,10 +506,10 @@ export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
   }
 
   // ---- Totals: ledger against what was billed ----
-  const customers = compareTotals(ctx, { ledger, unmappedRows, billedSource, billed, invoicesFor, modelDropped, explained, eventLevel, afterLog });
+  const customers = compareTotals(ctx, { ledger, unmappedRows, billedSource, billed, invoicesFor, modelDropped, explained, eventLevel, afterLog, undated, repeated, unread });
 
   // ---- Invoice checks ----
-  const invoiceTotals = input.invoices ? checkInvoices(ctx, customers, ledger, billedSource, billed, invoiceLayer, lateNotInvoiced) : new Map<string, number>();
+  const invoiceTotals = input.invoices ? checkInvoices(ctx, customers, ledger, billedSource, billed, invoiceLayer, lateNotInvoiced, unread) : new Map<string, number>();
   if (!input.invoices) notChecked.push('Invoices: none were given.');
 
   // ---- Usage that went quiet ----
@@ -572,7 +591,7 @@ export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
       ...(names.get(c) ? { customerName: names.get(c)! } : {}),
       ...(input.scope ? { dimension: { ...input.scope } } : {}),
       ledgerUsage: fmt(ledger.get(c) ?? new D(0)),
-      billedUsage: billedSource ? fmt(billed.get(c) ?? new D(0)) : null,
+      billedUsage: billedSource && !unread.has(c) ? fmt(billed.get(c) ?? new D(0)) : null,
       billedSource,
       invoicedUsage: invoicedUsage.has(c) ? fmt(invoicedUsage.get(c)!) : null,
       ...(invoiceClosed.has(c) ? { invoiceFinalized: true } : {}),

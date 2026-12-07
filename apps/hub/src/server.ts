@@ -1,21 +1,7 @@
-/**
- * Entry point. Configuration from the environment:
- *   DATABASE_URL      Postgres connection string. Without it, an embedded database in HUB_DATA_DIR (local use).
- *   HUB_BASE_URL      Public URL (default http://localhost:8787).
- *   PORT              Default 8787.
- *   HUB_DATA_DIR      Where the embedded database lives without DATABASE_URL (default ./.hub-data).
- *   RESEND_API_KEY, HUB_EMAIL_FROM   Email via Resend. Without them, emails are printed (local use only).
- *   HUB_ENCRYPTION_KEY  32 bytes, base64 (openssl rand -base64 32): encrypts stored credentials (Slack webhooks, Stripe keys).
- *   HUB_HOSTED_SCAN   1 to turn on hosted Stripe scans (off by default): admins connect Stripe, or paste a test key.
- *   HUB_STRIPE_APP_CLIENT_ID  The Billconcile Stripe App's client id: offers "Connect Stripe" (OAuth, read-only).
- *   HUB_STRIPE_APP_KEY        The app developer account's key for the token exchange: a restricted key with Write
- *                             on "Connect OAuth" is enough. Allow <HUB_BASE_URL>/stripe/connected as a redirect.
- *   HUB_STRIPE_APP_AUTHORIZE_URL  Optional: another authorize URL (a test install link).
- *   HUB_SCHEDULER     0 to run no scheduled jobs in this process (they are claimed in the database, so any
- *                     number of processes may run them; see scheduler.ts).
- */
+/** Entry point: reads the configuration (config.ts lists every variable), then starts the hub and its scheduled jobs. */
 import { serve } from '@hono/node-server';
 import { createHubApp } from './app.js';
+import { readConfig } from './config.js';
 import { runDueScans, scanAlerts } from './hosted-scan.js';
 import { createPgliteDb, createPostgresDb, migrate } from './db.js';
 import { jsonLogger } from './log.js';
@@ -25,50 +11,31 @@ import { purgeRateLimits } from './ratelimit.js';
 import { checkMissedRuns } from './alerts.js';
 import { sendWeeklyDigests } from './digest.js';
 import { Notifier } from './notify.js';
-import { parseKeyring, type Keyring } from './secrets.js';
 import { startScheduler, type Job } from './scheduler.js';
 
-const env = process.env;
 const log = jsonLogger();
-const baseUrl = (env.HUB_BASE_URL ?? 'http://localhost:8787').replace(/\/$/, '');
-const production = baseUrl.startsWith('https://');
-// HUB_DEV_EMAIL_TO_LOG=1: a public demo (e.g. behind a tunnel) with the embedded database, where emails,
-// sign-in links included, go to this process's output only. Nobody else can sign in: they never get a link.
-const devPublic = env.HUB_DEV_EMAIL_TO_LOG === '1';
-if (production && !devPublic && (!env.DATABASE_URL || !env.RESEND_API_KEY || !env.HUB_EMAIL_FROM)) {
-  log.error('refusing to start: an https HUB_BASE_URL needs DATABASE_URL, RESEND_API_KEY and HUB_EMAIL_FROM (or HUB_DEV_EMAIL_TO_LOG=1 for a demo)');
+const config = readConfig(process.env);
+if (config.errors.length) {
+  for (const e of config.errors) log.error(`refusing to start: ${e}`);
   process.exit(1);
 }
-let encryptionKey: Keyring | undefined;
-try {
-  encryptionKey = parseKeyring(env.HUB_ENCRYPTION_KEY, env.HUB_ENCRYPTION_KEYS_PREVIOUS);
-} catch (err) {
-  log.error((err as Error).message);
-  process.exit(1);
-}
-if (production && !devPublic && !encryptionKey) {
-  log.error('refusing to start: an https HUB_BASE_URL needs HUB_ENCRYPTION_KEY');
-  process.exit(1);
-}
-if (!encryptionKey) log.warn('no HUB_ENCRYPTION_KEY: Slack alerts are unavailable');
-if (devPublic) log.warn('demo mode: emails, including sign-in links, are printed to this output instead of sent');
-const db = env.DATABASE_URL ? await createPostgresDb(env.DATABASE_URL, log) : await createPgliteDb(env.HUB_DATA_DIR ?? './.hub-data');
+for (const w of config.warnings) log.warn(w);
+const { baseUrl, encryptionKey, hostedScan, stripeApp, google, microsoft, workos } = config;
+
+const db = config.databaseUrl ? await createPostgresDb(config.databaseUrl, log) : await createPgliteDb(config.dataDir);
 const applied = await migrate(db);
 if (applied.length) log.info('migrations applied', { names: applied.join(',') });
-const mailer = !devPublic && env.RESEND_API_KEY && env.HUB_EMAIL_FROM ? new ResendMailer(env.RESEND_API_KEY, env.HUB_EMAIL_FROM) : new ConsoleMailer();
-const trustProxy = process.env.HUB_TRUST_PROXY === '1';
-// HUB_HOSTED_SCAN=1: admins may connect Stripe (or paste a test key) per project and the hub scans Stripe itself (opt-in).
-const hostedScan = env.HUB_HOSTED_SCAN === '1';
-if (hostedScan && !encryptionKey) log.warn('HUB_HOSTED_SCAN=1 needs HUB_ENCRYPTION_KEY: hosted scans are unavailable');
-const stripeApp = env.HUB_STRIPE_APP_CLIENT_ID && env.HUB_STRIPE_APP_KEY
-  ? { clientId: env.HUB_STRIPE_APP_CLIENT_ID, appKey: env.HUB_STRIPE_APP_KEY, ...(env.HUB_STRIPE_APP_AUTHORIZE_URL ? { authorizeUrl: env.HUB_STRIPE_APP_AUTHORIZE_URL } : {}) }
-  : undefined;
-if (stripeApp && !/^(sk|rk)_(live|test)_[A-Za-z0-9]+$/.test(stripeApp.appKey)) {
-  log.error('HUB_STRIPE_APP_KEY must be a Stripe secret or restricted key');
-  process.exit(1);
-}
+const mailer = config.resend ? new ResendMailer(config.resend.apiKey, config.resend.from) : new ConsoleMailer();
 if (stripeApp && hostedScan) log.info('Connect Stripe is available', { mode: /_live_/.test(stripeApp.appKey) ? 'live' : 'test' });
-const app = createHubApp({ db, mailer, log, baseUrl, secure: production, trustProxy, hostedScan, ...(stripeApp ? { stripeApp } : {}), ...(encryptionKey ? { encryptionKey } : {}) });
+if (google || microsoft || workos) log.info('sign-in methods', { google: Boolean(google), microsoft: Boolean(microsoft), sso: Boolean(workos), directorySync: Boolean(workos?.webhookSecret) });
+// The Enterprise Edition (src/ee/, Business Source License 1.1) is loaded only when WorkOS is configured: a hub
+// without single sign-on runs MIT code only (enterprise.ts).
+const enterprise = workos ? (await import('./ee/index.js')).enterprise : undefined;
+const app = createHubApp({
+  db, mailer, log, baseUrl, secure: config.https, trustProxy: config.trustProxy, hostedScan, ssoEveryPlan: config.ssoEveryPlan,
+  ...(stripeApp ? { stripeApp } : {}), ...(encryptionKey ? { encryptionKey } : {}), ...(google ? { google } : {}), ...(microsoft ? { microsoft } : {}),
+  ...(workos && enterprise ? { workos, enterprise } : {}),
+});
 
 const notifier = new Notifier(db, mailer, log, encryptionKey);
 
@@ -122,9 +89,9 @@ if (hostedScan && encryptionKey) {
   });
 }
 // HUB_SCHEDULER=0 turns the jobs off in this process (for example, web-only processes next to one that runs them).
-const scheduler = env.HUB_SCHEDULER === '0' ? undefined : startScheduler(db, jobs, log);
+const scheduler = config.scheduler ? startScheduler(db, jobs, log) : undefined;
 
-const port = Number(env.PORT ?? 8787);
+const { port } = config;
 const server = serve({ fetch: app.fetch, port }, () => log.info('listening', { port, baseUrl }));
 
 // Containers and Render stop the hub with SIGTERM: stop taking requests, let those in flight finish, close the

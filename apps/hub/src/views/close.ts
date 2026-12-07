@@ -15,7 +15,7 @@ const period = (s: Date | string, e: Date | string) => `${day(s)} → ${day(e)}`
 
 export function closePage(base: string, s: CloseSummary | null, periods: PeriodRow[], ctx: { csrf: string; canSign: boolean; now: Date; error?: string; materialitySet: boolean; requireSecond?: boolean; meId?: string; pendingDecisions?: number }): Raw {
   if (!s) {
-    return html`<h1>Close</h1><p class="muted">No runs yet. Once a run is uploaded, each billing period gets its numbers here, ready to sign off.</p>`;
+    return html`<header class="page-head"><h1>Month-end close</h1><p class="sub">One billing period's numbers for finance, ready to sign off.</p></header><p class="empty-note">No reconciliations yet. Once one is uploaded, each billing period gets its numbers here.</p>`;
   }
   const d = s.digits;
   const c = s.currency;
@@ -30,7 +30,7 @@ export function closePage(base: string, s: CloseSummary | null, periods: PeriodR
   const anyConfirmed = s.found.underMinor + s.found.overMinor + s.outcomes.writtenOffMinor > 0;
 
   return html`<div class="close-head">
-  <h1>Close · ${period(s.period.start, s.period.end)}</h1>
+  <h1>Month-end close: ${period(s.period.start, s.period.end)}</h1>
   <form method="get" class="inline no-print" aria-label="Choose a period">
     <label for="period" class="sr">Billing period</label>
     <select id="period" name="period">${periods.map((p) => html`<option value="${periodParam({ start: p.period_start, end: p.period_end })}"${day(p.period_start) === day(s.period.start) && day(p.period_end) === day(s.period.end) ? raw(' selected') : ''}>${period(p.period_start, p.period_end)}</option>`)}</select>

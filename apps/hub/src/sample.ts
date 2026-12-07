@@ -17,7 +17,7 @@ const CONFIG = "# The same example, run with no flags: `billconcile assure -c bi
 export function sampleReport(now: Date): AssuranceReport {
   const file = parseTestFileText(CONFIG, 'sample');
   const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
-  const meter = resolveMeter(file, {} as never);
+  const meter = resolveMeter(file);
   const submitted = submittedFromRecording(file, parseRecording(RECORDING, 'sample'), period, 'sample recording.jsonl');
   const rules = { provider: 'stripe', verified: true, maxEventAgeDays: meter.maxEventAgeDays, cancelWindowHours: meter.cancelWindowHours, lateArrivalGraceSeconds: meter.lateArrivalGraceSeconds };
   const report = reconcileRevenue({

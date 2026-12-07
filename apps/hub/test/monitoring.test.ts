@@ -219,7 +219,7 @@ describe('dimensional findings', () => {
     const report = reconcileRevenueByDimension({
       period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, aggregation: 'sum', detectedAt: new Date().toISOString(),
       dimension: { key: 'model', plans: { 'model-l': { name: 'large', model: { currency: 'usd', usage: { type: 'per_unit', unitPrice: '0.10' } } } } },
-      usage: parseLedger('customer,quantity,model\ncus_a,50,model-l', 'l'), providerTotals: { 'model-l': { cus_a: '20' } },
+      usage: parseLedger('customer,quantity,model,timestamp\ncus_a,50,model-l,2026-01-10T00:00:00Z', 'l'), providerTotals: { 'model-l': { cus_a: '20' } },
     });
     const res = await app.request(`${BASE}/api/v1/reports`, { method: 'POST', headers: { Authorization: `Bearer ${org.token}` }, body: JSON.stringify(report) });
     expect(res.status).toBe(201);
@@ -243,7 +243,7 @@ describe('causes, bulk decisions and recovered revenue', () => {
     const overview = await owner.get(org.base);
     expect(overview.text).toContain('Top causes');
     expect(overview.text).toContain('1 event arrived too old for the provider to accept (cus_cove)');
-    const list = await owner.get(`${org.base}/discrepancies?active=1`);
+    const list = await owner.get(`${org.base}/discrepancies?active=1&view=causes`);
     expect(list.text).toContain('Open findings by cause');
     expect(list.text).toContain('Retries must reuse the original identifier');
   });
@@ -254,7 +254,7 @@ describe('causes, bulk decisions and recovered revenue', () => {
     expect(res.status).toBe(303);
     const [row] = await db.tenant(org.orgId, (tx) => tx.query<{ recovered_minor: string }>('select recovered_minor from discrepancies where id = $1', [d!.id]));
     expect(String(row!.recovered_minor)).toBe('9999');
-    expect((await owner.get(org.base)).text).toContain('99.99 USD');
+    expect((await owner.get(`${org.base}/reports`)).text).toContain('99.99 USD');
     expect((await owner.post(`${org.base}/discrepancies/${d!.id}/status`, { status: 'resolved', resolution: 'invoiced', recovered: '1.234' })).res.status).toBe(400);
     expect((await owner.post(`${org.base}/discrepancies/${d!.id}/status`, { status: 'resolved' })).res.status).toBe(400); // how?
   });
@@ -265,7 +265,7 @@ describe('causes, bulk decisions and recovered revenue', () => {
     expect(res.status).toBe(303);
     const rows = await db.tenant(org.orgId, (tx) => tx.query<{ status: string; resolution: string; recovered_minor: string; impact_minor: string }>('select status, resolution, recovered_minor, impact_minor from discrepancies where group_id = $1', [g!.group_id]));
     expect(rows.every((r) => r.status === 'resolved' && r.resolution === 'credited' && String(r.recovered_minor) === String(Math.abs(Number(r.impact_minor))))).toBe(true);
-    expect((await owner.get(org.base)).text).toContain('180.00 USD credited back');
+    expect((await owner.get(`${org.base}/reports`)).text).toContain('180.00 USD credited back');
     // An earlier decision stays: the never_sent finding keeps its own recovered amount.
     await owner.post(`${org.base}/discrepancies/bulk`, { group: (await db.tenant(org.orgId, (tx) => tx.query<{ group_id: string }>("select group_id from discrepancies where cause = 'never_sent'")))[0]!.group_id, status: 'ignored' });
     const [ns] = await db.tenant(org.orgId, (tx) => tx.query<{ status: string }>("select status from discrepancies where cause = 'never_sent'"));

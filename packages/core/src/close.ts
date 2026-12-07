@@ -11,6 +11,7 @@ import type { AssuranceReport, SubmittedEvent } from './assurance.js';
 import { duration } from './engine/events.js';
 import { parseTimestamp } from './meter.js';
 import type { RecoveryRules } from './recovery.js';
+import { isoSeconds } from './time.js';
 
 export interface CloseFix {
   id: string;
@@ -55,7 +56,7 @@ export interface CloseWindow {
   notes: string[];
 }
 
-const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const iso = isoSeconds;
 
 /** The value below which `share` of the sorted values fall (nearest rank). */
 function percentile(sorted: number[], share: number): number {

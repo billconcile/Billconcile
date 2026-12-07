@@ -10,10 +10,16 @@ npm run site:build    # static output in apps/website/dist/
 | Page | Path |
 |---|---|
 | Home | `/` |
-| Docs | `/docs/` |
+| Docs: start page, then one page per task | `/docs/`, `/docs/reconcile/`, `/docs/cli/`, … |
 | Guide: duplicate usage events | `/guides/duplicate-usage-events/` |
 
 `/try/` imports the engine from workspace sources, so it always matches the CLI.
+
+**Navigation inside pages** is filled in at build time by `src/page-nav.ts`, so it cannot drift from the headings:
+`<!-- on-this-page -->` becomes a list of the page's `<h2 id>` sections, `<!-- docs-nav -->` the documentation's page
+list (add a new docs page to `DOCS_PAGES` there and to `src/pages.ts`), and `<!-- docs-pager -->` the previous and
+next page. The documentation was one page until December 2026; `src/docs-moved.ts` sends links to its old
+`/docs/#section` anchors to the page each section moved to.
 
 **Waitlist sign-ups:** set `VITE_SIGNUP_ENDPOINT` when building, or a `data-endpoint` attribute on a form, to a service that accepts `{"email","source"}` JSON POSTs. If neither is set, the form says sign-ups aren't connected and saves nothing.
 

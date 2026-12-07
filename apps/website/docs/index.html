@@ -4,89 +4,47 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Docs: usage billing reconciliation CLI · Billconcile</title>
-  <meta name="description" content="Billconcile reference: reconcile a billing period, the invoice close window, corrections, provider event rules, billing tests, the CLI and the GitHub Action.">
+  <meta name="description" content="Billconcile documentation: install it, reconcile a first billing period with Stripe, then find the page for your task, from the invoice close to the CLI.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
   <script type="module" src="/src/site.ts"></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="/">
-        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Billconcile
       </a>
-      <nav class="site-nav" aria-label="Main">
-        <a href="/#offer">What you get</a>
-        <a href="/#pricing">Pricing</a>
-        <a href="/docs/">Docs</a>
-        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="nav-cta" href="/try/">Try it</a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#offer">Product</a>
+        <a href="/pricing/">Pricing</a>
+        <a href="/docs/" aria-current="page">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/providers/">Providers</a>
       </nav>
+      <div class="site-actions">
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        <a class="btn btn-small" href="/try/">Try it</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
   </header>
 
   <div class="wrap docs">
-    <nav class="docs-nav" aria-label="Documentation">
-      <span class="label">Overview</span>
-      <a href="#top">What Billconcile does</a>
-      <span class="label">Quickstart</span>
-      <a href="#install">Install</a>
-      <a href="#quick-start">Quick start</a>
-      <span class="label">How revenue assurance works</span>
-      <a href="/guides/how-discrepancies-work/">Matching, confidence, pricing</a>
-      <a href="#scenarios">Revenue leakage scenarios</a>
-      <span class="label">Invoice close protection</span>
-      <a href="#close">Before the invoice closes</a>
-      <span class="label">Reconciliation reports</span>
-      <a href="#assure">Reconcile a period</a>
-      <a href="#reconcile">Quick reconciliation</a>
-      <span class="label">Revenue recovery</span>
-      <a href="#corrections">Corrections pack</a>
-      <span class="label">Provider integrations</span>
-      <a href="/providers/">Provider matrix</a>
-      <a href="#events">Event rules</a>
-      <a href="#data">Getting the data in</a>
-      <a href="#meters">Several meters, price changes</a>
-      <a href="#import">Import plans</a>
-      <a href="#drift">Pricing drift</a>
-      <span class="label">Synthetic billing environment</span>
-      <a href="#recorded">Test what your app sends</a>
-      <a href="#scenario-file">Scenario file</a>
-      <a href="#pricing">Pricing rules</a>
-      <a href="#assertions">Assertions</a>
-      <a href="#baselines">Baselines</a>
-      <a href="#webhooks">Webhook failures</a>
-      <span class="label">CI/CD</span>
-      <a href="#github-action">GitHub Action</a>
-      <a href="/guides/test-your-integration/#ci">GitLab CI</a>
-      <a href="/guides/run-it-every-day/">Run it every day</a>
-      <span class="label">Security</span>
-      <a href="#security">Read-only, encrypted, isolated</a>
-      <span class="label">Hosted hub</span>
-      <a href="#hub">Revenue at risk, workflow, alerts</a>
-      <a href="#mcp">MCP server</a>
-      <span class="label">Reference</span>
-      <a href="#cli">CLI</a>
-      <a href="#limits">Not supported yet</a>
-    </nav>
-
-    <article class="prose">
-      <h1 id="top">Billconcile docs</h1>
-      <p class="lede">Billconcile is revenue assurance for usage-based billing. It reconciles the usage your app recorded with what it sent to the billing provider, what the provider counted and what it invoiced, prices every gap, and says how to recover the money and by when. It also tests the code that reports usage, so the next leak fails a pull request.</p>
-
-      <p class="callout"><strong>New here?</strong> Follow a quick start for <a href="/guides/quick-start-stripe/">Stripe</a> or <a href="/guides/quick-start-metronome/">Metronome</a>, or <a href="/guides/other-providers/">set up another provider</a>. What Billconcile knows about each provider, and how it knows it: the <a href="/providers/">provider verification matrix</a>. <a href="/guides/">All guides</a>. This page is the reference.</p>
+    <main id="main" class="prose">
+      <h1 id="top">Documentation</h1>
+      <p class="lede">Billconcile reconciles the usage your app recorded with what it sent to the billing provider, what the provider counted and what it invoiced. It prices every gap and says how to recover the money and by when.</p>
 
       <h2 id="install">Install</h2>
-      <p>Billconcile needs Node 20 or newer, even when your app is written in another language. The package is not on npm yet; until it is, build it from the repository, or try the engine in your browser on <a href="/try/">your own data</a>.</p>
+      <p>Billconcile needs Node 22 or newer, even when your app is written in another language. The package is not on npm yet; until it is, build it from the repository, or try the engine in your browser on <a href="/try/">your own data</a>.</p>
 <pre class="code">npx billconcile ledger check     <span class="c"># is your usage export ready to reconcile?</span>
 npx billconcile assure           <span class="c"># reconcile the period in the config</span></pre>
 
       <h2 id="quick-start">Quick start</h2>
-      <p>For a team billing usage through Stripe; the <a href="/guides/">guides</a> cover the other providers.</p>
+      <p>These five steps are for a team billing usage through Stripe. There is a full walk-through for <a href="/guides/quick-start-stripe/">Stripe</a> and for <a href="/guides/quick-start-metronome/">Metronome</a>, and a guide to <a href="/guides/other-providers/">setting up another provider</a>.</p>
       <ol>
         <li><strong>Export your usage.</strong> One row per event: your customer ID, quantity, time and the identifier you send to the provider. Your columns can keep their own names: map them with <code>ledgerColumns</code>, and <code>billconcile ledger sql</code> writes the export query. See <a href="/guides/export-your-usage/">Export your usage</a>.</li>
         <li><strong>Write the config.</strong> <code>billconcile stripe import --plan pro=price_...</code> writes your plans from your Stripe prices. Add an <code>assure:</code> section naming the export, the sources and the period. See the <a href="/guides/config-reference/">config reference</a>.</li>
@@ -94,377 +52,59 @@ npx billconcile assure           <span class="c"># reconcile the period in the c
         <li><strong>Reconcile.</strong> <code>billconcile assure</code> reads what Stripe counted and invoiced with a restricted read-only key and prints every finding, priced, with its evidence and how to recover it.</li>
         <li><strong>Run it every day.</strong> Schedule <code>billconcile assure --period closing</code>, more often around the end of the month, and add <code>--upload</code> to send reports to the hub. See <a href="/guides/run-it-every-day/">Run it every day</a>.</li>
       </ol>
-      <p>For findings that name the exact event, add the <a href="/guides/production-send-log/">send log</a> to your app. To test the code that sends usage, see <a href="#recorded">Test what your app sends</a>.</p>
+      <p>For findings that name the exact event, add the <a href="/guides/production-send-log/">send log</a> to your app. To test the code that sends usage, see <a href="/docs/testing/">Test your billing code</a>.</p>
 
-      <h2 id="assure">Reconcile a period</h2>
-      <p><code>billconcile assure</code> reconciles four layers of one billing period: your ledger (<code>--ledger</code>, with optional <code>id</code> and <code>billable</code> columns), what your app sent (<code>--recording</code>), what the provider counted and what it invoiced. Counts and invoices are read, read-only, from Stripe, Metronome, Lago, Orb, OpenMeter, Polar or Chargebee (<code>--usage-from &lt;provider&gt;</code>, <code>--invoices-from &lt;provider&gt;</code>; the older <code>--stripe-usage</code> and <code>--metronome-usage</code> still work), or from files exported from any provider (<code>--provider-usage</code>, <code>--invoices</code>). Each plan links to the provider's price or metric, for example <code>stripe: { price }</code> or <code>metronome: { billableMetric, product }</code>; see the <a href="/guides/config-reference/">config reference</a>.</p>
-      <p><b>Priced per model or tier.</b> Add <code>dimension: { key: model, plans: { model-a: plan_a, model-b: plan_b } }</code> to the config and each value is reconciled with its own plan, provider totals and invoice lines. The key is a ledger column, and in recordings a Metronome property, a Stripe payload key or <code>event_name</code>. Metronome totals are read grouped by the key; Stripe totals from each value's meter. Each value's plan is applied on its own, and findings name the value.</p>
-      <p id="meters"><b>Several meters.</b> Input tokens, output tokens and requests on one invoice: <code>dimension: { key: event_name, plans: { api_tokens: tokens, api_requests: requests } }</code>, one plan per meter, each with its own provider link (a Stripe price, a Metronome billable metric). Stripe totals come from each plan's meter; Metronome totals from each plan's billable metric, and each event type's quantity is read from its own metric. The ledger needs an <code>event_name</code> column. Checked against a Metronome sandbox with two metrics.</p>
-      <p id="price-changes"><b>A price change during a period.</b> <code>priceChanges: [{ from: "2026-12-15T00:00:00Z", plan: v2 }]</code> (midnight UTC): usage is split by event time and each part is priced with the plan in force, which is how Metronome and Stripe bill a price change (checked in a Metronome sandbox and in Stripe test mode: one invoice line per price, each event at the price at its timestamp). Supported with Stripe, Metronome and files. With Stripe, the usage before a change is billed when the change is made: usage for that part that arrives after the change is not billed, and with <code>proration_behavior: none</code> it is not billed at all. Billconcile finds both.</p>
-      <p id="discounts"><b>Agreed discounts.</b> <code>--customer-terms terms.csv</code> (<code>customer,discount_percent</code>) checks each customer's invoice discounts against the agreed percentage of their usage, base fee and minimum lines. A difference is potential, never confirmed: a coupon may apply to some lines only.</p>
-      <p id="credits"><b>Prepaid credit.</b> <code>--credits credits.csv</code> (<code>customer,balance</code>, and optionally <code>expires_at</code>) gives each customer’s prepaid balance at the start of the period. The invoices should use it on usage charges, after discounts, up to the balance. Using more gives revenue away (<em>credit over-applied</em>); using less makes the customer pay for usage their credit covered (<em>credit not applied</em>). Both are potential: credit granted during the period, or credit limited to some prices, can explain them. Credit that expires inside the period is not judged.</p>
-      <p id="evidence"><b>Evidence packs.</b> <code>--evidence packs/</code> writes, per customer, what they used and what they were billed: usage recorded (by day), what was sent and counted, every invoice line, and whether they agree, plus a CSV of every event with its SHA-256. One customer’s data per file, and other customers’ IDs are masked, so a pack can go to the customer who disputes a charge. <code>--evidence-for acme</code> writes only theirs.</p>
-      <p id="audit"><b>Audit trail.</b> Every report records what it was made from, so a controller or an auditor can re-perform it: each input with its SHA-256 and record count (files by name, API reads by what was read, never a local path), the parameters (period, plan, rules, Billconcile version), control totals, and ties that check the per-customer rows add up to the totals. It is in <code>audit</code> in the JSON, an Audit section in the Markdown report and one line in the text report. A failing tie is shown, never hidden.</p>
-      <p id="quiet-usage"><b>Usage that stops.</b> With <code>--previous report.json</code>, a customer who had usage then, has none now and is still invoiced gets a <em>usage stopped</em> finding to investigate: an export or meter that went quiet. No usage at all while customers are still invoiced is a warning on its own. <code>scan</code> finds the same from Stripe alone: a meter that counted usage in earlier periods and nothing in the latest, while its price is still on the invoice. In the hub, each customer's usage is also compared with their usual (the median of up to six earlier periods): a fall or a jump past the project's thresholds is flagged, and a member marks it a problem or expected.</p>
-      <p id="stripe-links"><b>Stripe links.</b> When invoices are read from Stripe, each invoice in a finding's evidence links to it in the Stripe Dashboard (in the account you are signed into; test-mode objects under <code>/test/</code>). The hub keeps only links to <code>dashboard.stripe.com</code>. Every page in the hub prints without navigation or buttons, so a finding, an evidence pack or a period close can be saved as a PDF with the browser's Print.</p>
-      <p id="accuracy"><b>How accurate it is.</b> Billconcile is measured on generated billing months with planted faults, and CI fails if the results get worse. On the last run every planted fault was found, every amount was exact and clean months raised nothing. Real customers’ data will be the next measure.</p>
-      <p><b>Hub.</b> <code>--upload</code> sends the finished report to the Billconcile hub, which keeps run history and a dashboard of findings with their status. It alerts by email and Slack on new confirmed findings, on findings that can still be fixed before the invoice closes, on unusual usage, and when a run fails before uploading or a project gets no report for longer than expected. Statuses set there are applied to the next run. Only the report is sent: your provider keys and usage data stay where the command runs. If you want evidence packs kept in the hub for disputes and audits, <code>--evidence &lt;dir&gt; --upload-evidence</code> also sends those customers' usage events; nothing else does. The hub is in early access.</p>
-      <p><b>Live data.</b> Commands that only read (<code>assure</code>, <code>stripe reconcile</code>, <code>stripe drift</code>, <code>stripe import</code>) can read live billing data with explicit consent: pass <code>--allow-live-read</code>. For Stripe, only a restricted <code>rk_live_</code> key is accepted (give it Read access to Billing Meters, Invoices and Prices); a live secret key is always refused, and only GET requests are sent: the client refuses anything else before it leaves your machine. Metronome tokens look the same in sandbox and production, so every Metronome token needs <code>--allow-live-read</code>, and only GET requests and Metronome's usage queries are sent. Ask Metronome support for a read-only token. The other providers follow the same rule: only reads, and only with the flag. Nothing ever writes to a live account. Everything runs in your own terminal or CI job, and nothing is sent to Billconcile unless you upload a report.</p>
-<pre class="code"><span class="c">$ npx billconcile assure -c billing.yml --ledger ledger.csv --recording recording.jsonl \
-    --provider-usage provider-usage.csv --invoices invoices.json --period 2026-01</span>
-4 discrepancies: 3 confirmed, 1 potential, 0 to investigate.
-  Confirmed, not billed     300.00 USD
-  Confirmed, over-billed    120.00 USD
-  Potential, over-billed    180.00 USD (not yet confirmed by the provider)
-
-<span class="f">[critical] confirmed missing_usage · cus_acme · under-billed 100.00 USD</span>
-  Event evt_3 was never sent to the provider
-<span class="f">[critical] confirmed pricing · cus_bolt · over-billed 120.00 USD</span>
-  The invoice charges 360.00 for 2200 units; plan growth prices them at 240.00</pre>
-      <div class="table-scroll"><table>
-        <thead><tr><th>Category</th><th>Found when</th></tr></thead>
-        <tbody>
-          <tr><td><code>missing_usage</code></td><td>A ledger event was never sent, or the provider dropped it, or the provider counted less overall</td></tr>
-          <tr><td><code>delayed_usage</code></td><td>An event arrived too late or too old for the period (with Stripe or OpenMeter, counted but on no invoice: confirmed once the invoice shows it); or, as potential, an event newer than the end of the send log that may still be on its way</td></tr>
-          <tr><td><code>duplicate_usage</code></td><td>The same usage was counted twice, such as a retry under a new identifier</td></tr>
-          <tr><td><code>quantity_mismatch</code></td><td>An event was sent with a different quantity from the ledger's</td></tr>
-          <tr><td><code>customer_attribution</code></td><td>An event was billed to another customer</td></tr>
-          <tr><td><code>not_in_ledger</code></td><td>Usage was billed that the ledger does not have</td></tr>
-          <tr><td><code>unmapped_customer</code></td><td>A customer has usage but no billing customer in the customer map: a missing mapping, or a customer never set up for billing</td></tr>
-          <tr><td><code>identifier_mismatch</code></td><td>An event was billed under a different identifier from the ledger's: no money lost, but the sign of retries that make new identifiers</td></tr>
-          <tr><td><code>invoice_quantity</code></td><td>The invoiced quantity differs from what the provider counted</td></tr>
-          <tr><td><code>pricing</code></td><td>The invoice's usage charge or base fee differs from the plan applied to the invoice's own quantity</td></tr>
-          <tr><td><code>unbilled_overage</code></td><td>Usage above the allowance has no usage charge</td></tr>
-          <tr><td><code>missing_invoice</code></td><td>A customer has billable usage but no invoice for the period</td></tr>
-          <tr><td><code>unexplained_difference</code></td><td>Totals differ and nothing explains it</td></tr>
-        </tbody>
-      </table></div>
-      <p><b>Run from the config.</b> An <code>assure:</code> section in the config holds the sources, the period (<code>closing</code>, <code>last-month</code>, <code>this-month</code>, <code>yesterday</code>, <code>today</code>, <code>2026-01</code>, <code>2026-01-15</code> or <code>2026-01-01..2026-02-01</code>, always UTC), the customer mapping and the options, so a scheduled run is <code>npx billconcile assure</code>. Flags override it. <code>npx billconcile ledger check</code> reads your usage export first and lists what would break a reconciliation: unrecognized columns, missing or shared IDs, timestamps without a timezone, rows outside the period, unmapped customers, and how many of your IDs were actually sent.</p>
-      <p id="data"><b>Getting the data in.</b> Three ways to the ledger, from least to most work: write it from your app with <code>createUsageLedger</code> (one line per billable event, written before it is sent, with the identifier you send, so a crash between the two shows up as never sent); run the export query with <code>billconcile ledger export --table usage_events</code> against Postgres, BigQuery or Snowflake (one SELECT, read-only, credentials from the environment); or export a CSV yourself. <code>billconcile customers suggest</code> finds which field on your Stripe or Metronome customers holds your IDs and writes the map. Large exports are read in chunks; without a send log, rows are summed while reading (5 million rows: 20 seconds, under 200 MB).</p>
-      <p><b>In production, event by event.</b> Wrap your billing SDK's fetch with <code>createSendLog</code> from <code>@billconcile/recorder</code>. It appends one line per usage request with its identifier, customer, value, timestamp and whether the provider accepted it: no keys, headers or other fields. Pass that log as the recording, and production findings name the exact event. Requests the provider refused or failed are left out, because they never counted.</p>
-      <p><b>Revenue at risk.</b> Every report ends its totals with what the open findings are worth and how each can be recovered. Each finding sits on exactly one path: <em>before the invoice closes</em> (confirmed, and its send or cancel deadline is still ahead), <em>confirm first</em> (potential or unexplained), <em>bill by hand</em> (confirmed under-billing past the normal way) or <em>credit back</em> (confirmed over-billing). Revenue at risk is always two numbers, confirmed and potential, and potential is never added to confirmed. The JSON report has the same numbers in <code>exposure</code>, and the hub's dashboard and <code>GET /api/v1/exposure</code> compute them with the same code, so they never disagree.</p>
-<pre class="code">Revenue at risk: 300.00 USD confirmed not billed.
-How to recover it:
-  Before the invoice closes, the normal way  100.00 USD not billed · 1 finding · first deadline 2026-02-01 01:00 UTC
-  Confirm first (potential)                  180.00 USD over-billed · 1 finding
-  By hand: invoice items, one-off charges    200.00 USD not billed · 1 finding</pre>
-      <p><b>Outcomes.</b> Settled findings are reported by outcome, the measures revenue-assurance teams report upward: <em>prevented</em> (usage corrected in the provider before the invoice), <em>billed after</em> the invoice, <em>credited back</em> and <em>written off</em>, plus how many were not an issue. Recovered amounts are what people recorded as actually recovered; written-off money counts confirmed findings only. <em>Billed after</em> and <em>credited back</em> count only with the provider's document, the invoice, invoice item or credit note ID; without one they are shown apart and not counted. Prevented needs none and stays an estimate, and the totals are never added. The hub's dashboard shows them under Outcomes, each linking to its findings; the JSON report has them in <code>exposure.outcomes</code>.</p>
-      <p><b>Chain coverage.</b> Every report says which links of the chain it checked: recorded → sent, sent → counted by the provider, counted → invoiced, and before the invoice closes. Each is checked, checked in part (for example, the provider's count predicted from what was sent rather than read from the provider) or not checked, with what is missing and what it would catch. A clean report with one link checked says much less than one with four. The JSON report has it in <code>coverage</code>, and the hub shows the latest run's.</p>
-      <p><b>Events Stripe refused.</b> Stripe reports invalid meter events after the fact, in error reports (<code>v1.billing.meter.error_report_triggered</code>, through a Workbench event destination). Set <code>--stripe-meter-errors stripe</code> to read them from Stripe (GET only, by meter), or pass saved events, or a CSV export of Stripe's invalid-events table (<code>identifier</code>, <code>error_code</code>) from Sigma or Data Pipeline. Each event in your send log that Stripe reported becomes a confirmed finding with Stripe's reason, where Billconcile's model would have predicted it counted. Error reports carry samples only, and the report says how many events it could not match. A real error report was read in a Stripe sandbox in December 2026 and matched the documented layout.</p>
-      <p><b>Grouped by cause.</b> Every finding records what produced it (never sent, a reused identifier, a retry under a new identifier, too old, a stale price, ...). The report leads with the causes, largest money first, each with its total and advice on the fix; the JSON report lists them in <code>groups</code>. In the hub, one decision applies to a whole cause, and resolving a finding records how it was settled and the amount recovered.</p>
-      <p><b>Your customer IDs.</b> Usage recorded under your own account or user IDs is compared through a map: a CSV (<code>--customer-map</code>) or a metadata key on each Stripe customer that holds your ID (<code>--stripe-customer-metadata</code>). Findings use your IDs, and a customer with usage but no billing customer is reported as <code>unmapped_customer</code> to investigate, not as lost revenue.</p>
-      <p>The guide <a href="/guides/how-discrepancies-work/">How Billconcile finds and prices billing discrepancies</a> walks through matching, every category, confidence and a worked pricing example.</p>
-      <p><b>Confidence.</b> <code>confirmed</code> is provable from the inputs. <code>potential</code> relies on Billconcile's model of the provider's rules or a heuristic match, until the provider's own totals confirm it. <code>investigate</code> is sized but never counted as exposure. <b>Money</b> is priced at the margin: each customer's findings are priced one after another from the billed usage, so tiers apply where the units fall and the parts add up to <code>price(ledger) − price(billed)</code>. Each finding has a stable ID; <code>--previous report.json</code> keeps its status between runs and marks new ones. <code>--fail-on</code> sets the exit code: 1 when an open finding is at least <code>confirmed</code>, <code>potential</code> (the default) or <code>investigate</code>; <code>never</code> for scheduled jobs. Each customer is priced with the plan its Stripe invoices bill, or the one in <code>--customer-plans</code>. <code>--markdown</code> writes a summary for CI, an issue or an email; the scheduled workflow in <code>examples/revenue-assurance/scheduled-reconciliation.yml</code> runs it daily and opens an issue on new confirmed discrepancies.</p>
-
-      <h2 id="scenarios">Revenue leakage scenarios</h2>
-      <p>Every way Billconcile knows revenue leaks between your app and the invoice, and what the report tells you to do about each. This list is generated from the engine's own table, so it is exactly what a report can say.</p>
-      <!-- leakage-scenarios -->
-
-      <h2 id="close">Before the invoice closes</h2>
-      <p>A provider bills a period's usage only if it arrives before that period's invoice is finalized: Stripe one hour after the period ends by default (configurable up to 72 hours), the others after the account's grace period, set with <code>meter.lateArrivalGraceSeconds</code>. Usage sent before then is billed the normal way; after it, only by hand. Every report says:</p>
-      <ul>
-        <li>when the invoice closes, and how long is left;</li>
-        <li>what can still be fixed the normal way, soonest deadline first: events to send again and duplicates to cancel. Customers whose invoice is already finalized are left out;</li>
-        <li>which ledger events are newer than the end of the send log, as potential findings: they may still be on their way;</li>
-        <li>how long events take to reach the provider (median, 95th percentile, slowest), with a warning when the slow ones miss the grace period.</li>
+      <h2 id="pages">Find your task</h2>
+      <ul class="link-list">
+        <li><a href="/docs/reconcile/">Reconcile a billing period</a><span>Run <code>assure</code>: the sources it reads, the config, live data, and pricing by model or meter.</span></li>
+        <li><a href="/docs/report/">Read the report</a><span>Finding categories, confidence, revenue at risk, chain coverage, evidence and the audit trail.</span></li>
+        <li><a href="/docs/leakage-scenarios/">Revenue leakage scenarios</a><span>Every way revenue leaks between your app and the invoice, and what the report says to do.</span></li>
+        <li><a href="/docs/invoice-close/">Before the invoice closes</a><span>The close window, draft invoices and the corrections pack.</span></li>
+        <li><a href="/docs/testing/">Test your billing code</a><span>The recorder, the scenario file, assertions, baselines, webhook failures and the GitHub Action.</span></li>
+        <li><a href="/docs/rules/">Pricing and event rules</a><span>How a period is priced, how each provider treats events, plan import and price drift.</span></li>
+        <li><a href="/docs/hub/">Hosted hub</a><span>Run history, alerts, the finance close, evidence packs and the MCP server.</span></li>
+        <li><a href="/docs/cli/">CLI reference</a><span>Every command, the exit codes and what is not supported yet.</span></li>
       </ul>
-      <p id="drafts"><b>Draft invoices.</b> <code>billconcile drafts</code> lists Stripe’s draft invoices, soonest to finalize first, each with the time Stripe has scheduled to finalize it (<code>automatically_finalizes_at</code>) and how long is left. A draft with automatic advancement off has no deadline: someone finalizes it by hand. GET only; <code>--test-clock</code> for test-clock customers. The finalization times come straight from Stripe; the command has not yet been run against a draft waiting to finalize.</p>
-<pre class="code"><span class="f">Stripe closes this period's invoice at 2026-02-01 01:00 UTC, in 40m (grace 1h; the period has ended).</span>
-  Fix before then, the normal way (1): 100.00 USD not billed, confirmed:
-    2026-02-01 01:00 UTC · cus_acme · send the usage (100.00 USD)
-Delivery to Stripe: 7 events · median 4s · 95% within 41 days · slowest 41 days (evt_7, cus_cove)</pre>
-      <p><code>--period closing</code> picks the month whose invoice closes next: last month until its invoice closes, then this month. Run it on a schedule, every 15 minutes or so around midnight UTC at the end of the month (see <a href="/guides/run-it-every-day/#close">Run it every day</a>). The hub emails each fixable finding once, with its deadline.</p>
-      <p>Stripe finalizes some invoices without the grace period: a subscription's first invoice when it charges automatically, and invoices cut mid-period (a cancellation, a plan change, a billing threshold). When invoices are read, a customer whose invoice is already finalized is treated as closed.</p>
-
-      <h2 id="corrections">Corrections pack</h2>
-      <p><code>--corrections &lt;dir&gt;</code> writes what the confirmed findings need, as files to review. <strong>Nothing is sent</strong>: sending usage, cancelling events and billing customers stay your decision.</p>
-      <div class="table-scroll"><table>
-        <thead><tr><th>File</th><th>What it holds</th></tr></thead>
-        <tbody>
-          <tr><td><code>resend.jsonl</code></td><td>One ingest request per line, in the provider's format, for usage to send again. Each event keeps its ledger ID as its identifier, so sending the file twice bills once.</td></tr>
-          <tr><td><code>cancel.jsonl</code></td><td>Duplicates to cancel by identifier (Stripe, within its 24 hours). Providers without cancellation by identifier are listed to do by hand.</td></tr>
-          <tr><td><code>charges.csv</code></td><td>Invoice items and credits to make by hand, with exact amounts.</td></tr>
-          <tr><td><code>CORRECTIONS.md</code></td><td>What to do and by when, and the potential findings to confirm before acting: acting on a wrong prediction can bill twice.</td></tr>
-        </tbody>
-      </table></div>
-      <p>Customers are written under the provider's customer IDs through your customer map; a customer with no mapping is listed to do by hand. Mark each finding resolved once it is done, on the hub or in the report passed as <code>--previous</code>, so the next run stops reporting it. See <a href="/guides/how-discrepancies-work/#recover">How to recover</a>.</p>
-
-      <h2 id="events">Event rules</h2>
-      <p>Events are processed in the order they arrive (<code>receivedAt</code>). Defaults follow Stripe Billing Meters' documented behavior where it is documented. Override any of them on the meter, or for one scenario with <code>scenario.meter</code>.</p>
-      <div class="table-scroll"><table>
-        <thead><tr><th>Setting</th><th>Default</th><th>Effect</th></tr></thead>
-        <tbody>
-          <tr><td><code>profile</code></td><td>stripe</td><td>Provider defaults. <code>metronome</code> sets 34-day dedupe, 34-day backdating, 24 hours of future skew, all-or-nothing batches and 128-character IDs, from Metronome's docs. <code>lago</code>: a <code>transaction_id</code> (with its subscription) is never billed twice and batches are all-or-nothing; with Lago's ClickHouse event store the latest copy wins instead, which is not modelled. <code>orb</code>: an <code>idempotency_key</code> is never billed twice and events at most 5 minutes ahead; set <code>maxEventAgeDays</code> to your account's grace period. <code>openmeter</code>: a 24-hour dedupe window and all-or-nothing batches (self-hosted OpenMeter does not deduplicate by default: set <code>dedupeWindowHours: 0</code>). <code>polar</code>: an identifier is never billed twice and batches are all-or-nothing.</td></tr>
-          <tr><td><code>dedupeWindowHours</code></td><td>24</td><td>A repeated identifier inside the window (inclusive) is dropped. After it, the event counts again. <code>null</code> means forever. Identifiers are account-wide: a second customer reusing one loses that usage.</td></tr>
-          <tr><td><code>maxEventAgeDays</code></td><td>35</td><td>Events older than this at arrival are rejected.</td></tr>
-          <tr><td><code>maxFutureSkewMinutes</code></td><td>5</td><td>Events timestamped further ahead than this are rejected.</td></tr>
-          <tr><td><code>lateArrivalGraceSeconds</code></td><td>3600 (stripe)</td><td>When the period's invoice closes, in seconds after the period ends. Events for the period arriving later are marked late and not billed. Stripe's default finalization grace period is one hour (up to 72 hours in its Billing settings); the other profiles use 0, the safe side: set it to your account's.</td></tr>
-          <tr><td><code>allowNegative</code></td><td>true (stripe)</td><td>Negative quantities, such as reversals, are subtracted. Verified against Stripe test mode. When false, they are rejected.</td></tr>
-          <tr><td><code>integerOnly</code></td><td>false</td><td>Reject quantities with a fractional part.</td></tr>
-          <tr><td><code>batchAtomic</code></td><td>false</td><td>One invalid event (bad timestamp, too old, too far ahead, ID too long) refuses every event with the same <code>batch</code> label. Events in a batch share one <code>receivedAt</code>.</td></tr>
-          <tr><td><code>maxIdLength</code></td><td>none</td><td>Identifiers longer than this are rejected.</td></tr>
-          <tr><td><code>cancelWindowHours</code></td><td>24 (stripe)</td><td>How long after an event arrives a correction can cancel it. Later corrections are rejected and the usage stays billed; one arriving after the invoice cutoff is <code>late</code>. <code>null</code> (Metronome) means no per-event cancellation. From Stripe's docs; not yet confirmed in test mode.</td></tr>
-          <tr><td><code>metricActiveFrom</code></td><td>unset</td><td>Events arriving before this time are stored but never counted, and a resend with the same ID is a duplicate. Metronome streaming metrics do not backfill.</td></tr>
-          <tr><td><code>aggregation</code></td><td>sum</td><td><code>count</code> ignores quantity; <code>last</code> takes the latest timestamp, then the latest arrival.</td></tr>
-        </tbody>
-      </table></div>
-      <p>Billing periods are <code>[start, end)</code>: an event at exactly <code>end</code> belongs to the next period. Duplicates are detected across periods, since identifiers are global. A rejected event does not reserve its identifier.</p>
-      <p>Timestamps must be real calendar instants: <code>2026-02-29</code> or <code>T24:00</code> is rejected rather than rolled forward. Offsets are compared as instants, so DST and timezones never shift an event between periods.</p>
-      <p>The 24-hour window, 35-day age, 5-minute skew, account-wide identifiers and subtracted negatives are confirmed against Stripe test mode with <code>billconcile stripe probe</code>. The length of the dedupe window and late-arrival handling are not yet confirmed.</p>
-
-      <h2 id="recorded">Test what your app sends</h2>
-      <p>The typical setup: import your plans (<a href="#import">Import plans from Stripe</a>), run your tests under the recorder, assert in those tests what each customer should owe, and add <code>billconcile stripe drift</code> to CI to catch prices edited in Stripe. Hand-written events test your billing rules. Recorded events test your code. The recommended setup puts the billing assertions in your app's own tests, in any language. Run them under <code>billconcile record</code>, a local server that stands in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar, with your meter and plans:</p>
-<pre class="code">npx billconcile record -o recordings/usage.jsonl --config billing-tests.yml -- pytest</pre>
-      <p>Point your billing SDK's base URL at <code>BILLCONCILE_RECORDER_URL</code>, for example <code>stripe.api_base</code> in Python and Ruby, <code>Stripe.overrideApiBase</code> in Java, a custom backend URL in Go, or <code>Metronome(base_url=...)</code>. Then each test injects the failure it is about, drives your code, and asks what the provider would bill:</p>
-<pre class="code"><span class="k">def</span> test_retry_after_a_lost_response_is_billed_once(self):
-    post("/__billconcile/reset", {"loseResponses": [2]})   <span class="c"># accepted, response lost</span>
-    reporter.record_request("cus_a", "r1", units=1)
-    reporter.record_request("cus_a", "r2", units=2)
-    result = post("/__billconcile/expect", {"expect": {"customers": {"cus_a": {"usage": 3}}}})
-    <span class="k">assert</span> result["passed"], result["report"]</pre>
-      <div class="table-scroll"><table>
-        <thead><tr><th>Endpoint</th><th>Purpose</th></tr></thead>
-        <tbody>
-          <tr><td><code>POST /__billconcile/reset</code></td><td>Start a fresh session, as if against a new account. Optional <code>{"loseResponses": [n], "failRequests": [n], "timeoutRequests": [n], "rateLimitRequests": [n], "delayRequests": {"n": seconds}, "outages": [{"from": iso, "to": iso}], "preset": name}</code>, numbered from the session's first usage request. A delayed request arrives that much later, so later requests overtake it: out-of-order delivery and backfills. A timed-out request hangs until the client gives up; a rate-limited one gets 429; an outage refuses every request in its window (by the recorder's clock). Presets: <code>lost-response</code>, <code>server-error</code>, <code>timeout</code>, <code>rate-limited</code>, <code>late-delivery</code>, <code>flaky-network</code>.</td></tr>
-          <tr><td><code>POST /__billconcile/expect</code></td><td><code>{"expect": {...}}</code>, the same shape as a scenario's <code>expect</code>, with optional <code>plan</code>, <code>period</code> and <code>name</code>. Returns <code>passed</code>, <code>mismatches</code>, <code>hints</code> and a printable <code>report</code>.</td></tr>
-          <tr><td><code>GET /__billconcile/bill</code></td><td>What each customer would be billed so far, and why any event was not counted.</td></tr>
-          <tr><td><code>PUT /__billconcile/clock</code></td><td><code>{"now": "&lt;ISO&gt;"}</code>, for tests that fake time.</td></tr>
-        </tbody>
-      </table></div>
-      <p>A lost response is recorded and then the connection drops, which is the case that double-bills. Anything that is not a usage request gets a 404, so nothing is silently faked. With no period, the whole session is one billing period. The server listens on 127.0.0.1 only, and the command's exit code is your test run's.</p>
-      <p>You can instead assert in the scenario file: the recording is also written to the <code>-o</code> file, and a scenario reads it with <code>eventsFile: recordings/usage.jsonl</code>. That keeps the expectation away from the test that produced the traffic, so the two must be kept in sync by hand. Recorded files load only in the CLI and the GitHub Action, not in the playground. Node apps can also record in-process with <code>createRecorder</code> from <code>@billconcile/recorder</code>.</p>
-
-      <h2 id="scenario-file">Scenario file</h2>
-      <p>A file has a meter, named plans, and scenarios. Unknown keys are rejected, so a typo such as <code>expected:</code> fails loudly instead of being ignored.</p>
-<pre class="code"><span class="k">version:</span> 1
-<span class="k">meter:</span>
-  <span class="k">eventName:</span> api_call
-  <span class="k">aggregation:</span> sum              <span class="c"># sum | count | last</span>
-<span class="k">plans:</span>
-  <span class="k">pro:</span>
-    <span class="k">currency:</span> usd
-    <span class="k">baseFee:</span> "29"
-    <span class="k">includedUnits:</span> 10000
-    <span class="k">usage:</span>
-      <span class="k">type:</span> graduated           <span class="c"># per_unit | package | graduated | volume</span>
-      <span class="k">tiers:</span>
-        - { upTo: 90000, unitPrice: "0.001" }
-        - { upTo: inf, unitPrice: "0.0008" }
-<span class="k">scenarios:</span>
-  - <span class="k">name:</span> retried request is billed once
-    <span class="k">plan:</span> pro
-    <span class="k">period:</span> { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
-    <span class="k">defaults:</span> { customer: cus_a }
-    <span class="k">credits:</span> { cus_a: "5" }      <span class="c"># optional</span>
-    <span class="k">events:</span>
-      - { id: evt_1, idempotencyKey: req_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
-      - { id: evt_2, idempotencyKey: req_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:30Z" }
-    <span class="k">expect:</span>
-      <span class="k">usage:</span> 100
-      <span class="k">total:</span> "24.00"
-      <span class="k">events:</span> { counted: 1, duplicate: 1 }</pre>
-      <div class="callout">Write money as quoted decimals (<code>"0.001"</code>) so they stay exact. Timestamps need a timezone (<code>Z</code> or <code>+02:00</code>), so results never depend on the machine's local time.</div>
-
-      <h3>Event fields</h3>
-      <div class="table-scroll"><table>
-        <thead><tr><th>Field</th><th>Required</th><th>Meaning</th></tr></thead>
-        <tbody>
-          <tr><td><code>id</code></td><td>yes</td><td>Your event ID. Used to detect duplicates unless <code>idempotencyKey</code> is set.</td></tr>
-          <tr><td><code>timestamp</code></td><td>yes</td><td>When the usage happened. Decides the billing period.</td></tr>
-          <tr><td><code>quantity</code></td><td>no</td><td>Defaults to 1. Decimal strings or numbers.</td></tr>
-          <tr><td><code>customer</code></td><td>no*</td><td>Required unless the scenario sets <code>defaults.customer</code>.</td></tr>
-          <tr><td><code>receivedAt</code></td><td>no</td><td>When the platform received it. Defaults to <code>timestamp</code>. Drives arrival order, dedupe and lateness.</td></tr>
-          <tr><td><code>idempotencyKey</code></td><td>no</td><td>The dedupe identifier (Stripe calls it <code>identifier</code>). Retries must reuse it.</td></tr>
-          <tr><td><code>eventName</code></td><td>no</td><td>Defaults to the meter's. A different name is rejected.</td></tr>
-          <tr><td><code>cancels</code></td><td>no</td><td>Makes the event a correction: it cancels the earlier event with this identifier (Stripe's meter event adjustment). No customer or quantity needed.</td></tr>
-        </tbody>
-      </table></div>
-
-      <h2 id="pricing">Pricing rules</h2>
-      <p>Each period is priced in this order:</p>
-      <ol>
-        <li><code>maxBillableUnits</code> caps usage. Units above the cap are reported as <code>unitsOverLimit</code> and not billed.</li>
-        <li><code>includedUnits</code> is subtracted. <strong>Tiers measure the billable units left after the allowance.</strong> To have tiers count from total usage, use a $0 first tier instead.</li>
-        <li>The usage price applies to billable units.</li>
-        <li><code>baseFee</code> is added.</li>
-        <li>Each line is rounded to the currency's minor unit on its own (<code>half_up</code> by default, <code>half_even</code> optional).</li>
-        <li><code>minimumCharge</code> adds a top-up line if the subtotal falls short.</li>
-        <li>Credits are applied last. The total never goes below zero.</li>
-      </ol>
-      <div class="table-scroll"><table>
-        <thead><tr><th>Type</th><th>Fields</th><th>How it prices</th></tr></thead>
-        <tbody>
-          <tr><td><code>per_unit</code></td><td><code>unitPrice</code></td><td>Every unit costs the same.</td></tr>
-          <tr><td><code>package</code></td><td><code>packageSize</code>, <code>packagePrice</code>, <code>round</code></td><td>Units are bundled. <code>up</code> bills every started package, <code>down</code> only complete ones.</td></tr>
-          <tr><td><code>graduated</code></td><td><code>tiers</code></td><td>Each tier prices only the units inside it.</td></tr>
-          <tr><td><code>volume</code></td><td><code>tiers</code></td><td>The tier containing the total prices all units. Bounds are inclusive, so 1,000 units on an <code>upTo: 1000</code> tier stay in it.</td></tr>
-        </tbody>
-      </table></div>
-      <p>Tiers take <code>upTo</code> (increasing, last one <code>inf</code>), <code>unitPrice</code> and an optional <code>flatFee</code>, charged only when billable units are above zero. Set <code>minorUnitDigits: 0</code> for currencies such as JPY, and <code>3</code> for those counted in thousandths, such as KWD. It must be the scale your billing provider uses for the currency, or every amount is out by 10 or 100 times: <code>stripe import</code> writes it for you, and <code>stripe drift</code> and <code>assure</code> warn when a plan’s scale is not Stripe’s.</p>
-      <div class="callout warn">Volume pricing can make a larger usage cost less: 1,001 units at $0.05 is $50.05, while 1,000 units at $0.10 is $100.00. The starter suite includes this case.</div>
-
-      <h2 id="assertions">Assertions</h2>
-      <p>For a single customer, put <code>usage</code>, <code>billableUnits</code> and <code>total</code> directly under <code>expect</code>. For several customers, use <code>expect.customers</code>; a listed customer with no events is still billed, so base fees are checked too.</p>
-<pre class="code"><span class="k">expect:</span>
-  <span class="k">customers:</span>
-    <span class="k">cus_a:</span> { usage: 100, total: "1.00" }
-    <span class="k">cus_idle:</span> { total: "0.00" }
-  <span class="k">events:</span> { counted: 1, duplicate: 0, rejected: 0, late: 0, outside_period: 0 }
-  <span class="k">eventStatus:</span> { evt_1: [counted, duplicate], evt_late: late }</pre>
-      <p>With <code>expect.customers</code>, usage attributed to any customer you did not list fails the scenario, so misattribution cannot pass silently. <code>eventStatus</code> pins the exact outcome of each event; counts alone can hide two mistakes that cancel out. Outcomes are <code>counted</code>, <code>duplicate</code>, <code>rejected</code>, <code>outside_period</code>, <code>late</code>, <code>cancelled</code> (removed by a correction) and <code>adjustment</code> (the correction itself).</p>
-      <p>When usage is short and no dropped event accounts for it, the failure says the usage was never sent: revenue leakage, usually an error swallowed after retries ran out.</p>
-      <p>Amounts compare as numbers, so <code>1</code> equals <code>"1.00"</code>. A failure shows each wrong value with its difference and the likely causes: retries with different identifiers, identifiers reused after the dedupe window, late or out-of-period events, rejected events, or a pure pricing difference.</p>
-
-      <h2 id="baselines">Baselines</h2>
-      <p>Expectations check what you decided a scenario should cost. A baseline catches everything else: any change to totals or usage for every scenario and customer.</p>
-<pre class="code">billconcile run -b billing-baseline.json -u   <span class="c"># create or accept; commit the file</span>
-billconcile run -b billing-baseline.json      <span class="c"># fails if anything moved</span>
-billconcile run -b billing-baseline.json -t 5 <span class="c"># allow up to 5% change</span></pre>
-      <ul>
-        <li>A change away from zero always fails, whatever the tolerance.</li>
-        <li>With <code>--only</code>, <code>-u</code> updates just those scenarios and keeps the rest. Scenarios deleted from the config are dropped from the baseline.</li>
-        <li>New or removed scenarios and customers are reported but do not fail the run.</li>
-        <li>The file is sorted JSON without timings, so its diff in a pull request shows exactly which invoices changed.</li>
-      </ul>
-
-      <h2 id="import">Import plans</h2>
-      <p>Rather than copying prices by hand, run <code>billconcile stripe import --plan api=price_123</code> (or <code>api=&lt;lookup key&gt;</code>, plus <code>--base-price api=price_...</code> for a flat fee). It reads the price and its meter, read-only and in test mode, and writes the plan into <code>billing-tests.yml</code>, creating the file if needed. Comments, other plans and scenarios are kept, and so are settings a Stripe price cannot express: <code>rounding</code>, <code>minimumCharge</code>, <code>maxBillableUnits</code>. A graduated price with a free first tier becomes <code>includedUnits</code>. <code>--dry-run</code> prints the result instead. The file is left holding what Stripe cannot know: what each customer should owe.</p>
-      <p>From Metronome or Lago: <code>billconcile import --from metronome --plan api=&lt;rate card id&gt;:&lt;product id&gt;</code> reads the rate in force (a FLAT rate per unit, a TIERED rate as graduated tiers) and the product's billable metric; <code>billconcile import --from lago --plan api=&lt;plan code&gt;[:&lt;billable metric&gt;]</code> reads the plan's subscription fee and its charge (standard, graduated, volume, or package with free units). Both only read, and keep comments and other plans in the file.</p>
-
-      <h2 id="drift">Pricing drift</h2>
-      <p>Plans in the scenario file are written by hand, so a price edited in the Stripe dashboard leaves every scenario passing against old numbers. Add <code>stripe: { price: price_... }</code> or <code>stripe: { lookupKey: ... }</code> to a plan (and <code>basePrice</code> for the base fee), then run <code>billconcile stripe drift billing-tests.yml</code>. It reads the price and its meter (GET only, test mode), checks currency, metering, the meter's event name, aggregation and payload keys, and compares the usage charge at every tier boundary. Equivalent shapes agree, such as <code>includedUnits: 1000</code> and a $0 first tier. It exits 1 on drift.</p>
-      <p><code>billconcile drift</code> does the same for every provider with a price reader: Stripe, Metronome (link a plan with <code>metronome: { rateCard, product }</code>; reads the rate in force now, or <code>--at</code>) and Lago (<code>lago: { plan, billableMetric }</code>). Rates overridden in a Metronome customer's contract are not read.</p>
-
-      <h2 id="webhooks">Webhook failures</h2>
-      <p>Stripe delivers each webhook event at least once, in any order, and retries until it gets a 2xx. <code>billconcile stripe webhooks</code> plays Stripe against your endpoint in a test environment, with events signed by the endpoint's test secret (<code>STRIPE_WEBHOOK_SECRET</code>), and checks:</p>
-      <ul>
-        <li>a signed event is accepted, quickly;</li>
-        <li>a forged signature, a tampered body and a replayed old signature are refused;</li>
-        <li>an event type the handler doesn't know is still acknowledged.</li>
-      </ul>
-      <p>With two test-only endpoints of your app, <code>--state-url</code> (what the handler did, as JSON) and <code>--reset-url</code>, it also checks:</p>
-      <ul>
-        <li>the same event twice changes nothing;</li>
-        <li>a redelivery after a timed-out delivery changes nothing;</li>
-        <li>an older subscription update arriving late doesn't overwrite a newer one.</li>
-      </ul>
-<pre class="code"><span class="c">$ STRIPE_WEBHOOK_SECRET=whsec_... npx billconcile stripe webhooks --url http://localhost:4242/webhooks \
-    --state-url http://localhost:4242/test/state --reset-url http://localhost:4242/test/reset</span>
-<span class="f">✗</span> the same event twice changes nothing: state after one delivery: {"paidInvoices":1}; after two: {"paidInvoices":2}
-    → Record each event ID you have processed and skip repeats, answering 2xx.</pre>
-      <p>Signed events can trigger real side effects, so only local and private addresses are accepted unless you pass <code>--test-environment</code>. A reference handler that passes every check is in <a href="https://github.com/billconcile/Billconcile/tree/main/examples/webhook-handler"><code>examples/webhook-handler</code></a>.</p>
-
-      <h2 id="reconcile">Quick reconciliation</h2>
-      <p>A simpler check than <a href="#assure"><code>assure</code></a>: compare the usage your application recorded (its own ledger) with what the provider bills, customer by customer. Shortfalls are revenue leakage; excesses are over-billing. Export the ledger as CSV with a header (<code>customer</code>, <code>quantity</code>, optional <code>timestamp</code>) or JSON Lines.</p>
-<pre class="code"><span class="c">$ npx billconcile reconcile --ledger usage.csv --recording rec.jsonl -c billing-tests.yml</span>
-customer   ledger   billed   difference
-cus_a           3        5           +2  <span class="f">✗ over-billed</span>
-cus_b           5        0           -5  <span class="f">✗ missing</span>
-           → cus_a_r1 duplicate: identifier already used by customer cus_a
-cus_c           4        0           -4  <span class="f">✗ missing</span>
-           → no dropped event explains it: this usage was never sent
-
-Revenue leakage: 9 units in the ledger were not billed.</pre>
-      <p>With a recording, each difference comes with the reason. <code>billconcile stripe reconcile --ledger usage.csv --start … --end …</code> compares against what a Stripe meter actually counted instead (event summaries, read-only, test mode), so a staging environment that reports to Stripe test mode can be reconciled end to end. Both exit 1 on any difference beyond <code>--tolerance</code> units. Add <code>--allow-live-read</code> with a restricted live key to read a live meter (see below).</p>
-
-      <h2 id="security">Security</h2>
-      <p>The <a href="/trust/">trust model</a> lists what Billconcile reads, what it never does and what the hub stores, each with how to check it.</p>
-      <ul>
-        <li><strong>Read-only against live accounts.</strong> Billconcile never writes to a live billing account. Live keys need <code>--allow-live-read</code>; Stripe accepts only restricted <code>rk_live_</code> keys (<code>sk_live_</code> is always refused) and gets GET requests only. Writes (<code>stripe probe</code>) are test mode only.</li>
-        <li><strong>Corrections are files.</strong> The corrections pack, the hub's "Correction prepared" status and every alert prepare work for a person to approve. Nothing is sent, refunded or invoiced automatically.</li>
-        <li><strong>Your data stays where it runs.</strong> The CLI runs in your CI or on your server. With <code>--upload</code>, only the report goes to the hub: never provider keys, and usage events only for evidence packs you choose to store there (<code>--upload-evidence</code>).</li>
-        <li><strong>In the hub:</strong> row-level tenant isolation in Postgres on every table, Slack webhooks encrypted (AES-256-GCM), sign-in links, sessions and API tokens stored as hashes, one project per token, secrets never logged, an audit log, and retention you set.</li>
-      </ul>
-
-      <h2 id="hub">Hosted hub</h2>
-      <p>Run <code>billconcile assure --upload</code> on a schedule and the hub keeps the history: revenue at risk as two numbers (confirmed and potential), each open finding on one recovery path (before the invoice closes, confirm first, bill by hand, credit back) with every number linking to its findings, a timeline to each invoice close, and <code>GET /api/v1/exposure</code> with the same numbers. Findings move through New, Acknowledged, Investigating, Correction prepared, then Recovered (with how much), Accepted risk or False positive. Alerts go by email and Slack, each channel and member with their own minimum amount and confidence; failed and missed runs, unusual usage and usage that stops reaching the provider are always sent. New-finding alerts carry one-click links to acknowledge a finding or take it on; the hub asks to confirm, after sign-in. Each finding has a comment thread; the assignee and earlier commenters get a link by email. <code>billconcile scan --upload</code> sends a scan's findings too. A hub operator can also turn on the <b>hosted scan</b> (<code>HUB_HOSTED_SCAN=1</code>), where the hub runs the scan itself on a schedule and sends GET requests only. An admin clicks <b>Connect Stripe</b> and approves the Billconcile Stripe App’s read-only permissions in Stripe. The hub keeps only an encrypted refresh token, and the customer can revoke access from Stripe. For test data, a restricted <code>rk_test_</code> key can be pasted instead; live keys are not accepted. It is off by default, and without it the hub holds no provider credential. Setup for operators: <code>apps/stripe-app/README.md</code>. Self-hosting is free (MIT); the hosted service is the paid product.</p>
-      <p id="finance-controls"><b>For finance.</b> A Close page per billing period: what was found, recovered, written off and still open, as shares of invoiced revenue, with an ageing table, a CSV and a sign-off that records the numbers. A materiality threshold per project folds small findings, and an optional rule accepts small confirmed findings as risk (never potential ones, never ones a person is working on, never a cause that adds up). An organization can require a second person to approve each sign-off and each recovery, write-off or false positive. The audit log is hash-chained and checked on its own page; auditors get read-only access with an end date. Chain coverage across projects shows which links of the billing chain each project’s latest run checked.</p>
-      <p id="hub-evidence"><b>Evidence packs in the hub.</b> <code>--upload --evidence packs/ --upload-evidence</code> stores the packs with the run, checked against their SHA-256 and never changed; opening and downloading one is in the audit log. Off unless asked for: packs hold usage events, and reports never do.</p>
-      <p id="mcp"><b>Read-only MCP server.</b> <code>npx @billconcile/mcp --report report.json</code> (or <code>--hub</code> with the hub’s URL and token) lets an assistant list findings, read revenue at risk and explain a finding. The explanations are written by Billconcile, so the assistant retells them: it never computes an amount, never calls a potential finding a loss, and cannot change anything.</p>
-
-      <h2 id="cli">CLI</h2>
-      <div class="table-scroll"><table class="cli">
-        <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
-        <tbody>
-          <tr><td><code>billconcile init [file] [--force]</code></td><td>Write the starter scenario file.</td></tr>
-          <tr><td><code>billconcile run [file]</code></td><td>Run scenarios. Options: <code>-f text|json|junit|markdown</code>, <code>-o path</code>, <code>--only name…</code>, <code>-v</code>, <code>-b baseline</code>, <code>-u</code>, <code>-t percent</code>.</td></tr>
-          <tr><td><code>billconcile simulate [file] -p plan -u usage [-c credits] [--json]</code></td><td>Print one plan's invoice for a usage amount.</td></tr>
-          <tr><td><code>billconcile record -o file [-c config] [--port 12111] [--lose-responses n,…] [--fail-requests n,…] [--timeout-requests n,…] [--rate-limit-requests n,…] [--delay-requests n=s,…] [--outage from/to] [--faults preset] [-- command]</code></td><td>Stand in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar and record the usage requests your app sends. With <code>-c</code>, your tests can assert billing through <code>/__billconcile/expect</code>. With a command, runs it with <code>BILLCONCILE_RECORDER_URL</code> set and returns its exit code; otherwise records until Ctrl-C.</td></tr>
-          <tr><td><code>billconcile stripe import [file] --plan name=price… [--base-price name=price…] [--dry-run]</code></td><td>Write plans into the scenario file from Stripe prices. Read-only, test mode.</td></tr>
-          <tr><td><code>billconcile scan [--days n] [--allow-live-read] [--json] [--upload]</code></td><td>No config, no export: reads Stripe (GET only) and compares every metered line on invoices finalized in the last year (<code>--days</code>, default 365; use 35 for a monthly run) with what its meter counted, including the line Stripe bills before a mid-period price change. Also lists meters that went silent (to investigate, never money). Every invoice in the window is read, however many there are (<code>--max-invoices n</code> sets a limit); each is compared as it is read, so memory stays flat, and Stripe's rate limits are waited out. Finds usage counted but not billed (for example, events that arrived after the invoice was finalized), priced with the line’s own Stripe price. Checks one link only: usage never sent needs <code>assure</code> with your records.</td></tr>
-          <tr><td><code>billconcile assure [-c config] [--period …] [--corrections dir] [--upload] [--fail-on confidence]</code></td><td>Revenue assurance: every discrepancy with confidence, priced impact, evidence, how to recover it and a stable ID, plus when the invoice closes. Sources, period and options come from the config's <code>assure:</code> section; every setting has a flag that overrides it (<code>--ledger</code>, <code>--recording</code>, <code>--stripe-usage</code>, <code>--usage-from lago</code>, <code>--invoices-from orb</code>, <code>--customer-map</code>, <code>--allow-live-read</code>, <code>-o</code>, <code>--markdown</code>, …). See the <a href="/guides/config-reference/#assure">config reference</a> and <code>billconcile assure --help</code>.</td></tr>
-          <tr><td><code>billconcile ledger export --table name [--dialect postgres|bigquery|snowflake] [-c config] [--period …] [--where condition] [--location region] [-o file]</code></td><td>Run the <code>ledger sql</code> query and save the usage as CSV. Postgres: in a read-only transaction, connection string from <code>BILLCONCILE_DATABASE_URL</code>. BigQuery: a dry run first refuses anything but a single SELECT (credentials from Application Default Credentials). Snowflake: one statement, credentials from <code>SNOWFLAKE_*</code>. Never from the command line. See <a href="/guides/export-your-usage/#export">Export your usage</a>.</td></tr>
-          <tr><td><code>billconcile migrate map --from stripe|metronome --to stripe|metronome [--by &lt;field&gt;=&lt;field&gt;] [-o map.csv] [--include-unpaired]</code></td><td>Pair customers between the old and new provider for <code>migrate compare</code>: tries every field on one side against every field on the other and pairs through the one with the most exact one-to-one matches. Ambiguous values are never paired; names only on request. Prints field names and counts, never emails or names.</td></tr>
-          <tr><td><code>billconcile migrate compare --from &lt;provider|file&gt; --to &lt;provider|file&gt; --map map.csv [--period 2026-11] [--tolerance 1] [-f markdown] [-o parity.md]</code></td><td>Switching billing providers: compare one period’s invoices on the old and new provider, customer by customer, with where each difference comes from. Read-only on both. Exact unless you set a tolerance; tax shown but not compared unless <code>--include-tax</code>. <code>--save-invoices</code> keeps the inputs. Exit 1 until every customer matches. See <a href="/guides/switch-billing-providers/">Switch billing providers safely</a>.</td></tr>
-          <tr><td><code>billconcile customers suggest [ledger] [--from stripe|metronome] [-o map.csv]</code></td><td>Find which field on the provider's customers holds your customer IDs (metadata, email, ingest alias, …) and print the config line or write the map. Prints field names and counts, never emails or names.</td></tr>
-          <tr><td><code>billconcile drift [file] [--from stripe|metronome|lago] [--plan name…] [--at iso] [--json]</code></td><td>Check that the provider's prices still charge what the plans say, at every tier boundary. Read-only.</td></tr>
-          <tr><td><code>billconcile import [file] --from metronome|lago --plan name=ref… [--at iso] [--dry-run]</code></td><td>Write plans from a Metronome rate card or a Lago plan into the config. Read-only against the provider.</td></tr>
-          <tr><td><code>billconcile ledger sql --dialect postgres|bigquery|snowflake|mysql --table name [-c config] [--period …] [--where condition]</code></td><td>Write the query that exports your usage for one period, from the config's <code>ledgerColumns</code>: the columns it reads, the period in UTC, times as ISO-8601. Prints the query; runs nothing. See <a href="/guides/export-your-usage/#sql">Write the export query</a>.</td></tr>
-          <tr><td><code>billconcile providers [name]</code></td><td>What Billconcile knows about each provider (duplicates, time limits, batches, invoice close, what it reads) and whether each fact is verified, read in source, from docs, set per account or unknown. The same table as the <a href="/providers/">provider matrix</a>.</td></tr>
-          <tr><td><code>billconcile ledger check [file] [-c config] [--period …] [--recording file] [--customer-map file] [--json]</code></td><td>Check a usage export before reconciling: which columns are read, IDs, timestamps, the period, and with a recording or customer map, how well it matches the provider.</td></tr>
-          <tr><td><code>billconcile reconcile --ledger file --recording file -c config [--start iso --end iso] [--tolerance n]</code></td><td>Compare your app's usage ledger with what would be billed for a recording; explains every difference.</td></tr>
-          <tr><td><code>billconcile stripe reconcile --ledger file --start iso --end iso [--meter mtr_…]</code></td><td>Compare your app's usage ledger with a Stripe meter's totals.</td></tr>
-          <tr><td><code>billconcile stripe drift [file] [--plan name…] [--json]</code></td><td>Compare the Stripe prices and meters linked from plans with the scenario file. Read-only, test mode.</td></tr>
-          <tr><td><code>billconcile stripe webhooks --url url [--state-url url --reset-url url] [--test-environment] [--json]</code></td><td>Play Stripe against your webhook endpoint in a test environment: signatures, duplicates, redelivery after a timeout, out-of-order updates. Reads <code>STRIPE_WEBHOOK_SECRET</code>.</td></tr>
-          <tr><td><code>billconcile stripe probe [--timeout s] [--min-wait s] [--keep] [--json]</code></td><td>Send edge-case events to your Stripe test-mode account and compare what Stripe records with Billconcile's rules, then clean up.</td></tr>
-        </tbody>
-      </table></div>
-      <p>Exit codes: <code>0</code> passed, <code>1</code> a scenario failed or errored, a baseline change exceeded the tolerance, or <code>assure</code> found an open finding at its <code>--fail-on</code> level, <code>2</code> invalid config or arguments, <code>3</code> internal error.</p>
-
-      <h2 id="github-action">GitHub Action</h2>
-<pre class="code"><span class="k">permissions:</span>
-  <span class="k">contents:</span> read
-  <span class="k">pull-requests:</span> write   <span class="c"># only for the PR comment</span>
-<span class="k">jobs:</span>
-  <span class="k">billing:</span>
-    <span class="k">runs-on:</span> ubuntu-latest
-    <span class="k">steps:</span>
-      - <span class="k">uses:</span> actions/checkout@v5
-      - <span class="k">uses:</span> billconcile/action@v1
-        <span class="k">with:</span>
-          <span class="k">config:</span> billing-tests.yml
-          <span class="k">baseline:</span> billing-baseline.json</pre>
-      <div class="table-scroll"><table>
-        <thead><tr><th>Input</th><th>Default</th><th>Description</th></tr></thead>
-        <tbody>
-          <tr><td><code>config</code></td><td><code>billing-tests.yml</code></td><td>Scenario file.</td></tr>
-          <tr><td><code>baseline</code></td><td>none</td><td>Baseline JSON. Changes beyond the tolerance fail the check.</td></tr>
-          <tr><td><code>tolerance</code></td><td><code>0</code></td><td>Allowed percent change.</td></tr>
-          <tr><td><code>comment</code></td><td><code>true</code></td><td>One PR comment, created only when something failed or changed, then kept up to date.</td></tr>
-          <tr><td><code>junit-path</code></td><td><code>billconcile-results.xml</code></td><td>JUnit report location; empty to skip.</td></tr>
-          <tr><td><code>working-directory</code></td><td><code>.</code></td><td>Base directory for the paths.</td></tr>
-        </tbody>
-      </table></div>
-      <p>Outputs: <code>passed</code>, <code>failed</code>, <code>errored</code>, <code>regressions</code>, <code>invoices-changed</code>, <code>largest-change</code>, <code>junit-path</code>. On pull requests from forks the token is read-only; the action warns and the check still reflects only your billing tests.</p>
-
-      <h2 id="limits">Not supported yet</h2>
-      <ul>
-        <li>Comparing tax and prepaid credits or commitments with the plan; they are listed with their amounts. Discounts are checked when you give the agreed terms.</li>
-        <li>Mid-cycle price changes and proration on Stripe. These differ by platform and will be modeled after checking real Stripe behavior; Metronome rate changes are supported.</li>
-        <li>Checking Stripe's own invoice arithmetic. The drift check compares configuration; rounding and flat fees at zero usage are not yet confirmed against real invoices.</li>
-        <li>Writing to live accounts. The probe, which sends events, works in Stripe test mode only; everything else only reads, and the corrections pack is written to files, never sent.</li>
-        <li>Metronome fixed charges (scheduled charges, subscriptions) are not compared with a plan's base fee, and Metronome amounts are read as cents only for credit types named like "USD (cents)", which Metronome's examples show but do not state as a rule.</li>
-        <li>Confirming cancellations against a real account, and Metronome's duplicate window and future limit, which follow its documentation. Metronome's age limit, batches, duplicates, late events, tiers and rate changes were checked in a sandbox.</li>
-        <li>Recording Stripe's v2 high-throughput meter event stream. Stripe's v1 meter events and adjustments, and the ingest endpoints of Metronome, Lago, Orb, OpenMeter and Polar, are recorded.</li>
-      </ul>
-    </article>
+      <p>Step-by-step walk-throughs are in the <a href="/guides/">guides</a>. What Billconcile knows about each provider, and how it knows it, is in the <a href="/providers/">provider matrix</a>. What it can read and what it never does is in the <a href="/trust/">trust model</a>.</p>
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
   </div>
 
 
   <footer class="site-footer">
     <div class="wrap">
-      <span>Billconcile, built by a solo developer</span>
-      <nav aria-label="Footer">
-        <a href="/docs/" aria-current="page">Docs</a>
-        <a href="/guides/">Guides</a>
-        <a href="/try/">Try it</a>
-        <a href="/#pricing">Pricing</a>
-        <a href="/providers/">Providers</a>
-        <a href="/trust/">Trust</a>
-        <a href="/privacy/">Privacy</a>
-        <a href="/support/">Support</a>
-        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Billconcile
+        </a>
+        <p>Usage-based billing reconciliation. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#offer">What you get</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/try/">Try it</a>
+          <a href="/providers/">Providers</a>
+        </div>
+        <div>
+          <span class="foot-title">Learn</span>
+          <a href="/docs/" aria-current="page">Docs</a>
+          <a href="/guides/">Guides</a>
+          <a href="/guides/quick-start-stripe/">Quick start: Stripe</a>
+          <a href="/guides/usage-based-billing-reconciliation/">Reconciliation checklist</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/trust/">Trust</a>
+          <a href="/privacy/">Privacy</a>
+          <a href="/support/">Support</a>
+          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        </div>
       </nav>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
     </div>
   </footer>
 </body>

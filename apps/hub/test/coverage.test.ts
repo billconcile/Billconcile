@@ -26,7 +26,7 @@ describe('chain coverage across projects', () => {
     const c = p!.latest!.coverage!;
     expect(page).toContain(`Latest runs, all projects: ${c.checked} of ${c.of} links checked`);
     expect(page).toContain(`${p!.recent.checked.invoiced} of ${p!.recent.runs} runs`);
-    expect(text((await owner.get(org.base)).text)).toContain('Coverage across all projects');
+    expect(text((await owner.get(`${org.base}/reports`)).text)).toContain('Coverage across all projects');
   });
 
   it('a project without runs says so; a viewer can read the page; another organization cannot', async () => {

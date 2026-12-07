@@ -175,6 +175,61 @@ describe('Connect Stripe', () => {
   }, 60_000);
 });
 
+describe('refreshing the Stripe connection (docs/audits/adversarial-review, STR-01)', () => {
+  // Its own fake Stripe and hub: these tests break and race the connection on purpose.
+  const own = fakeStripe();
+  let failNext = false;
+  const flaky: FetchLike = async (url, init) => {
+    if (failNext && url.endsWith('/v1/oauth/token')) { failNext = false; throw new Error('connection reset'); }
+    return own.fetch(url, init);
+  };
+  let h: Awaited<ReturnType<typeof startHub>>;
+  const connected = async (email: string) => {
+    const owner = await new h.Browser().signIn(email);
+    const org = await owner.setUp(email);
+    const [p] = await h.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
+    const { res } = await owner.post(`/o/${org.orgId}/settings/projects/${p!.id}/stripe-connect`, {});
+    const state = new URL(res.headers.get('location')!).searchParams.get('state')!;
+    expect((await owner.get(`/stripe/connected?code=ac_good&state=${state}`)).res.status).toBe(303);
+    return { owner, org, projectId: p!.id };
+  };
+  beforeAll(async () => {
+    h = await startHub({ encryptionKey: KEY, hostedScan: true, stripeFetch: flaky, stripeApp: { clientId: 'ca_BillconcileApp', appKey: APP_KEY }, now: () => new Date('2026-02-10T00:00:00Z') });
+  }, 60_000);
+
+  it('holds no database transaction during the exchange, and one exchange at a time per project', async () => {
+    const { owner, org, projectId } = await connected('race@refresh.test');
+    await h.db.system((tx) => tx.query("update projects set stripe_refresh_lease_until = '2026-02-10T00:00:30Z' where id = $1", [projectId]));
+    const busy = await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/scan`, {});
+    expect(busy.res.status).toBe(409);
+    expect(busy.text).toContain('Try again in a minute');
+  }, 60_000);
+
+  it('an exchange that never got an answer leaves the stored token usable', async () => {
+    const { owner, org, projectId } = await connected('flaky@refresh.test');
+    failNext = true;
+    expect((await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/scan`, {})).res.status).toBe(409);
+    const [row] = await h.db.system((tx) => tx.query<{ stripe_refresh_lease_until: Date | null }>('select stripe_refresh_lease_until from projects where id = $1', [projectId]));
+    expect(row!.stripe_refresh_lease_until).toBeNull();
+    expect((await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/scan`, {})).res.status).toBe(303);
+  }, 60_000);
+
+  it('a refresh interrupted before its new token was stored is reported as that, not as a revocation', async () => {
+    const { owner, org, projectId } = await connected('crash@refresh.test');
+    // The hub exchanged the stored token, Stripe answered, and the process stopped before storing the new one.
+    // (Each successful exchange in the fake issues rt_<n>; the latest is the one stored.)
+    const stored = own.calls.filter((c) => c.path === '/v1/oauth/token').length;
+    await own.fetch('https://api.stripe.com/v1/oauth/token', { method: 'POST', headers: { Authorization: `Bearer ${APP_KEY}` }, body: `grant_type=refresh_token&refresh_token=rt_${stored}` });
+    await h.db.system((tx) => tx.query("update projects set stripe_refresh_lease_until = '2026-02-09T23:00:00Z' where id = $1", [projectId]));
+    const scan = await owner.post(`/o/${org.orgId}/settings/projects/${projectId}/scan`, {});
+    expect(scan.res.status).toBe(409);
+    expect(scan.text).toContain('interrupted');
+    expect(scan.text).toContain('This was not a revocation');
+    const audit = await h.db.tenant(org.orgId, (tx) => tx.query<{ detail: { reason: string } }>("select detail from audit_log where action = 'project.stripe_disconnected'"));
+    expect(audit[0]!.detail.reason).toContain('interrupted');
+  }, 60_000);
+});
+
 describe('credentials bound to their project', () => {
   it('a ciphertext moved to another project does not decrypt', () => {
     const c = encrypt(KEY, 'rt_secret', 'project:a:stripe-refresh');

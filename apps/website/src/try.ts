@@ -56,7 +56,7 @@ function run() {
     const submitted = field('recording').value.trim() ? submittedFromRecording(file, parseRecording(field('recording').value, 'recording'), period, 'recording') : undefined;
     const providerTotals = field('provider').value.trim() ? aggregateLedger(parseLedger(field('provider').value, 'provider totals'), 'sum') : undefined;
     const invoices = field('invoices').value.trim() ? parseInvoices(field('invoices').value, 'invoices') : undefined;
-    const meter = resolveMeter(file, {} as never);
+    const meter = resolveMeter(file);
     const provider = file.meter.profile ?? 'stripe';
     const r = reconcileRevenue({
       period, plan: { name: plans[0]!, model: resolvePlan(file, plans[0]!) }, aggregation: file.meter.aggregation ?? 'sum',

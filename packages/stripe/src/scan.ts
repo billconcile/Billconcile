@@ -21,6 +21,7 @@ import { calculateInvoice } from '@billconcile/pricing-engine';
 import { stripeDashboardUrl } from '@billconcile/core';
 import type { StripeClient } from './client.js';
 import { stripeMinorDigits, stripeUsagePrice, type StripeMeter, type StripePrice } from './drift.js';
+import { isoFromUnix } from '@billconcile/core';
 
 const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
 
@@ -77,7 +78,7 @@ export interface ScanResult {
 }
 
 const ref = (v: string | { id: string } | null | undefined) => (v == null ? undefined : typeof v === 'string' ? v : v.id);
-const iso = (unix: number) => new Date(unix * 1000).toISOString().replace('.000Z', 'Z');
+const iso = isoFromUnix;
 
 /** The charge for a quantity under a Stripe price, in integer minor units. */
 export function chargeMinor(price: StripePrice, quantity: string): number | null {
@@ -321,7 +322,6 @@ export function silentMeters(observed: { g: { customer: string; meter: string; i
     const before = sorted.slice(0, -1).filter((p) => p.counted.isPositive());
     if (!last.counted.isZero() || !last.invoiced.isZero() || before.length < 2) continue;
     const average = before.reduce((s, p) => s.plus(p.counted), new Decimal(0)).div(before.length);
-    const iso = (u: number) => new Date(u * 1000).toISOString().replace('.000Z', 'Z');
     const customer = list[0]!.g.customer;
     const meter = list[0]!.g.meter;
     out.push({

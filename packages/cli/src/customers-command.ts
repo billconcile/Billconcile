@@ -10,7 +10,7 @@ import { ConfigError, formatCustomerSuggestion, loadTestFile, parseLedger, resol
 import { listMetronomeCustomersForMapping, MetronomeClient } from '@billconcile/metronome';
 import { listStripeCustomersForMapping } from '@billconcile/stripe';
 import { makeStripeClient } from './assure.js';
-import { EXIT, readText, type Io } from './io.js';
+import { EXIT, readText, type Io, nowOf } from './io.js';
 
 export function registerCustomersCommand(program: Command, io: Io, defaultConfig: string, setCode: (c: number) => void): void {
   const customers = program.command('customers').description('Your customer IDs and the provider\'s: suggest the mapping (customers suggest)');
@@ -31,7 +31,7 @@ export function registerCustomersCommand(program: Command, io: Io, defaultConfig
       }
       const a = file.assure ?? {};
       const spec = opts.period ?? a.period ?? 'last-month';
-      const month = resolvePeriod(spec, io.now?.() ?? new Date()).start.slice(0, 7);
+      const month = resolvePeriod(spec, nowOf(io)).start.slice(0, 7);
       const rel = (p: string) => (isAbsolute(p) ? p : join(dirname(opts.config), p));
       const path = ledgerArg ?? (a.ledger ? rel(a.ledger).replace('{month}', month) : undefined);
       if (!path) throw new ConfigError('Which ledger? Pass the file, or set assure.ledger in the config');

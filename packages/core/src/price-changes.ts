@@ -5,6 +5,7 @@
  */
 import type { AssuranceReport } from './assurance.js';
 import { parseTimestamp } from './meter.js';
+import { isoTime } from './time.js';
 
 export const PRICE_SEGMENT_KEY = 'price from';
 
@@ -18,7 +19,7 @@ export function priceSegments(period: { start: string; end: string }, basePlan: 
   // The plan in force at the period's start: the last change at or before it, else the base plan.
   let plan = basePlan;
   for (const c of sorted) if (c.t <= start) plan = c.plan;
-  const iso = (t: number) => new Date(t).toISOString().replace(/\.000Z$/, 'Z');
+  const iso = isoTime;
   const out: PriceSegment[] = [];
   let from = start;
   for (const c of sorted.filter((x) => x.t > start && x.t < end)) {

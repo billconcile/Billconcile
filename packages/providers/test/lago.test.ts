@@ -37,7 +37,9 @@ const client = () => lagoClient(KEY, { fetch: api.fetch, allowLiveRead: true, ba
 describe('Lago reader', () => {
   it('sums the billable metric over billing periods inside the period, and says when a period only partly overlaps', async () => {
     const r = await fetchLagoUsage(client(), 'api_calls', ['acme', 'bolt', 'nobody'], JAN, { now: new Date('2026-03-10T00:00:00Z') });
-    expect(r.totals).toEqual({ acme: '1200', bolt: '0', nobody: '0' });
+    // A period that does not line up, and a customer with no subscription, are unknown: never read as zero.
+    expect(r.totals).toEqual({ acme: '1200' });
+    expect(r.unread).toEqual({ bolt: 'Lago\'s billing period does not line up with this run\'s period', nobody: 'no Lago subscription' });
     expect(r.warnings.join('\n')).toContain('Lago bills bolt (subscription sub_bolt) for 2026-01-15T00:00:00Z – 2026-02-14T23:59:59Z, which only partly overlaps');
     expect(r.warnings.join('\n')).toContain('nobody has no Lago subscription');
     expect(api.calls.every((c) => c.method === 'GET')).toBe(true);

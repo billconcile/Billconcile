@@ -1,4 +1,4 @@
-/** One copy of shared wording and amount formatting (review R7). */
+/** One copy of shared wording and amount formatting. */
 import { describe, expect, it } from 'vitest';
 import { evidenceLabel, formatMinor, formatMinorUnits, providerName, PROVIDER_NAMES } from '../src/index.js';
 

@@ -66,7 +66,7 @@ Containers use Podman when it is installed (`CONTAINER_ENGINE=docker` to overrid
 
 | When | What |
 |---|---|
-| Every push | `offline` (CI does this on GitHub; on GitLab, run it by hand until CI is ported) |
+| Every push | `offline` (CI does this: `.github/workflows/ci.yml` on GitHub, `.gitlab-ci.yml` on GitLab) |
 | Weekly | `drift`, `stripe`, `metronome` (the CI schedule runs the contract tests on Mondays) |
 | Before a release | `all`, then `mutation` if the engine changed |
 | When a provider fact changes | the provider's check, then update `providers-matrix.ts`, the profile, this page and the evidence doc together |
@@ -90,8 +90,6 @@ Containers use Podman when it is installed (`CONTAINER_ENGINE=docker` to overrid
 
 ## Known gaps
 
-- **CI runs only on GitHub** (`.github/workflows`); the repo is on GitLab. Until it is mirrored or ported to
-  `.gitlab-ci.yml`, `scripts/verify.sh offline` by hand is the only per-change gate.
 - **No customer data yet.** Accuracy is measured on generated data with planted faults; a design partner's real data
   is the next proof (roadmap G1).
 - **The vBilling planted-bug run** (each retry under a new identifier) needs a hand edit to vBilling and is not in `reference`.

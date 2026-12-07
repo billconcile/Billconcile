@@ -1,5 +1,7 @@
-/** Settings, the audit log, connecting a project, and chain coverage. Split out of pages.ts (review R6). */
+/** Settings, the audit log, connecting a project, and chain coverage. */
 import { email, html, raw, type Raw } from './html.js';
+import type { ProjectHealth } from '../workspace.js';
+import { healthSection } from './home.js';
 import { formatMinor, money } from '../money.js';
 import { limitsFor, type ChainReport, type ChannelRow, type MemberRow, type ProjectMonitorRow, type TokenRow } from '../orgs.js';
 import type { UsageRevenue } from '../usage-revenue.js';
@@ -7,7 +9,7 @@ import type { AuditRow } from '../queries.js';
 import type { Role } from '../auth.js';
 import { COVERAGE_KEYS, type ProjectCoverage } from '../coverage.js';
 import { COVERAGE_LABEL, csvCell, type CoverageKey } from '@billconcile/core';
-import { day, when, csrfField, ruleText, ruleFields, COVERAGE_MARK, PROVIDER } from './parts.js';
+import { day, when, ago, csrfField, ruleText, ruleFields, COVERAGE_MARK, PROVIDER } from './parts.js';
 
 
 export function settingsPage(ctx: {
@@ -23,6 +25,8 @@ export function settingsPage(ctx: {
   notice?: string;
   requireSecond?: boolean;
   usage?: UsageRevenue;
+  /** Settings → Security (views/account.ts): sign-in rules, session lifetime, single sign-on. */
+  security?: Raw;
 }): Raw {
   const admin = ctx.role === 'owner' || ctx.role === 'admin';
   const base = `/o/${ctx.orgId}/settings`;
@@ -59,6 +63,8 @@ ${admin ? f('members', html`<label for="memail">Add by email</label><input id="m
 <p class="muted"><b>Roles.</b> Members work on findings and sign off periods. Viewers read. Auditors read, see the full audit log with its hash check, get no emails unless they turn them on, and can be given an end date, after which they can no longer open the organization. Admins also manage settings.</p>
 <p class="muted">Members with alerts on get an email when an upload brings new confirmed discrepancies, fixes that did not take, or findings to fix before an invoice closes. Failed and missed runs and unusual usage are always sent.</p>
 ${(() => { const me = ctx.members.find((m) => m.user_id === ctx.meId); return me ? f('alert-rule', ruleFields('me', me.alert_min_amount, me.alert_min_confidence, html`<button>Save my rule</button>`), 'inline') : ''; })()}
+
+${ctx.security ?? ''}
 
 <h2>Second approval</h2>
 <p class="muted">${ctx.requireSecond ? 'A second person must approve each period sign-off, and each decision that settles a finding with an amount (recovered, accepted risk, false positive): one member prepares or proposes it, a different member approves it on the same numbers.' : 'One member signs off a period or settles a finding. Turn on a second approval to have a different member approve each sign-off and each recovery, write-off or false positive (maker-checker).'}</p>
@@ -154,17 +160,28 @@ export function auditCsvRows(rows: AuditRow[]): string {
   return rows.map((a) => [a.id, new Date(a.at).toISOString(), a.actor_type, a.actor_email ?? '', a.action, a.target ?? '', JSON.stringify(a.detail ?? {}), a.prev_hash ?? '', a.hash ?? ''].map(esc).join(',') + '\n').join('');
 }
 
-export function auditCsv(rows: AuditRow[], _chain?: ChainReport): string {
-  return AUDIT_CSV_HEADER + auditCsvRows(rows);
-}
 
 /** Everything to go from nothing to a scheduled, uploading reconciliation, with this hub's values filled in. */
-export function connectPage(ctx: { base: string; baseUrl: string; projectName: string; canCreateToken: boolean; csrf: string; token?: string; settingsUrl: string }): Raw {
+export function connectPage(ctx: { base: string; baseUrl: string; projectName: string; canCreateToken: boolean; csrf: string; token?: string; settingsUrl: string;
+  health?: ProjectHealth; failures?: { reported_at: Date; message: string; cli_version: string | null }[]; now?: Date }): Raw {
   const token = ctx.token ?? 'bck_...';
-  return html`<h1>Connect ${ctx.projectName}</h1>
-<p class="muted">Four steps. Your provider keys and your usage data stay in your CI; only the finished report comes here.</p>
+  const now = ctx.now ?? new Date();
+  const h = ctx.health;
+  const status = !h ? '' : h.state === 'failing' ? html`<p class="status-line fail" role="status"><b>A source is failing.</b> ${h.failures.latest ? html`The last run stopped ${ago(h.failures.latest.at, now)}: <span class="mono">${h.failures.latest.message}</span>` : h.scan?.lastError ? html`The last Stripe scan failed: ${h.scan.lastError}` : ''} Fix the cause where the run happens (a key, a permission, an export), then run it again; the next successful upload clears this.</p>`
+    : h.state === 'overdue' ? html`<p class="status-line warn" role="status"><b>The scheduled run is overdue.</b> Nothing has arrived since ${when(h.lastUploadAt)}, against every ${h.expectedEveryHours} hours. Check that the job still runs (a disabled schedule, an expired secret).</p>`
+    : h.state === 'healthy' ? html`<p class="status-line ok" role="status"><b>Data is arriving.</b> The latest reconciliation was uploaded ${ago(h.lastUploadAt, now)}.</p>`
+    : h.state === 'awaiting_first_run' ? html`<p class="status-line info" role="status"><b>Connected, waiting for the first reconciliation.</b> Run the job (step 4) or the command in step 3.</p>`
+    : html`<p class="status-line info" role="status"><b>Nothing is connected yet.</b> Follow the four steps below.</p>`;
+  return html`<header class="page-head"><h1>Integrations</h1><p class="sub">Where ${ctx.projectName}'s data comes from, whether it is arriving, and how to connect it. Your provider keys and usage data stay where the run happens; only the finished report comes here.</p></header>
+${status}
+${h && (h.lastRun || h.failures.count || h.scan) ? html`<section aria-labelledby="ih-h"><div class="section-head"><h2 id="ih-h">Health</h2>${h.scan ? html`<a href="${ctx.settingsUrl}">Stripe scan settings</a>` : ''}</div>${healthSection(ctx.base, h, now, false)}</section>` : ''}
+${ctx.failures?.length ? html`<section aria-labelledby="fail-h"><h2 id="fail-h">Failed runs</h2>
+<p class="muted">Runs that stopped before they could upload, as the CLI reported them. The message is the provider's or the command's own.</p>
+<div class="scroll"><table><thead><tr><th>When</th><th>Error</th><th>CLI</th></tr></thead><tbody>${ctx.failures.map((f) => html`<tr><td class="nowrap">${when(f.reported_at)}</td><td class="mono">${f.message}</td><td class="nowrap">${f.cli_version ?? '—'}</td></tr>`)}</tbody></table></div></section>` : ''}
+<section aria-labelledby="setup-h"><h2 id="setup-h">${h?.lastRun ? 'Connection set-up' : 'Connect your billing'}</h2>
+<p class="muted">Four steps: describe your billing, check your usage export, create a token, run it every day.</p>
 
-<h2>1. Describe your billing</h2>
+<h3>1. Describe your billing</h3>
 <p>Save as <code>billconcile.yml</code> in a <b>private</b> repository. Plans can be imported from Stripe with <code>npx billconcile stripe import --plan name=price_...</code>.</p>
 <pre class="code">version: 1
 meter: { eventName: api_requests, profile: stripe }   # profile: metronome for Metronome
@@ -181,18 +198,18 @@ assure:
   upload: true
   hubUrl: ${ctx.baseUrl}</pre>
 
-<h2>2. Check your usage export</h2>
+<h3>2. Check your usage export</h3>
 <pre class="code">npx billconcile ledger check</pre>
 <p class="muted">It says which columns it reads, whether rows have the identifiers you send, and what to fix before the first run.</p>
 
-<h2>3. Create a token for this project</h2>
+<h3>3. Create a token for this project</h3>
 ${ctx.token ? html`<div class="flash"><p><b>Copy this token now. It will not be shown again.</b> Store it as the CI secret <code>BILLCONCILE_HUB_TOKEN</code>.</p><pre class="code">${ctx.token}</pre></div>`
     : ctx.canCreateToken ? html`<form method="post" action="${ctx.base}/connect/token" class="inline"><input type="hidden" name="csrf" value="${ctx.csrf}"><input name="name" value="GitHub Actions" maxlength="80" aria-label="Token name"><button>Create token</button></form>`
     : html`<p class="muted">Ask an admin of this organization to create one.</p>`}
 <p>Test it from your machine:</p>
 <pre class="code">BILLCONCILE_HUB_TOKEN=${token} STRIPE_SECRET_KEY=rk_live_... npx billconcile assure</pre>
 
-<h2>4. Run it every day</h2>
+<h3>4. Run it every day</h3>
 <p>Save as <code>.github/workflows/revenue-assurance.yml</code>. Add the secrets <code>BILLCONCILE_HUB_TOKEN</code> and <code>STRIPE_READ_ONLY_KEY</code> (a restricted key with Read on Billing Meters, Invoices, Prices and Customers).</p>
 <pre class="code">name: Revenue assurance
 on:
@@ -211,7 +228,7 @@ jobs:
         env:
           BILLCONCILE_HUB_TOKEN: ${raw('${{ secrets.BILLCONCILE_HUB_TOKEN }}')}
           STRIPE_SECRET_KEY: ${raw('${{ secrets.STRIPE_READ_ONLY_KEY }}')}</pre>
-<p>Then set <a href="${ctx.settingsUrl}">run monitoring</a> to 24 hours, so you hear about it if the job stops running. New confirmed findings and failed runs are emailed to members with alerts on, and sent to Slack if you connect it.</p>`;
+<p>Then set <a href="${ctx.settingsUrl}">run monitoring</a> to 24 hours, so you hear about it if the job stops running. New confirmed findings and failed runs are emailed to members with alerts on, and sent to Slack if you connect it.</p></section>`;
 }
 
 

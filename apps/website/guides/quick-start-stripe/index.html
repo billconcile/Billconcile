@@ -6,31 +6,35 @@
   <title>Reconcile Stripe usage billing: quick start · Billconcile</title>
   <meta name="description" content="From nothing to your first Stripe meter reconciliation report in about 30 minutes: export usage, map customers, run one command with a read-only key.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
   <script type="module" src="/src/site.ts"></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="/">
-        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Billconcile
       </a>
-      <nav class="site-nav" aria-label="Main">
-        <a href="/#offer">What you get</a>
-        <a href="/#pricing">Pricing</a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#offer">Product</a>
+        <a href="/pricing/">Pricing</a>
         <a href="/docs/">Docs</a>
-        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="nav-cta" href="/try/">Try it</a>
+        <a href="/guides/" aria-current="true">Guides</a>
+        <a href="/providers/">Providers</a>
       </nav>
+      <div class="site-actions">
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        <a class="btn btn-small" href="/try/">Try it</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
   </header>
-  <main class="wrap article">
+  <main id="main" class="wrap article">
     <article class="prose">
-      <span class="label">Quick start · Stripe</span>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/guides/">Guides</a><span>Quick start</span></nav>
       <h1>Quick start: Stripe</h1>
       <div class="article-meta"><span>Updated December 2026</span><span>7 minute read</span></div>
 
@@ -38,13 +42,14 @@
 
       <h2 id="need">What you need</h2>
       <ul>
-        <li><strong>Node.js 20 or later.</strong></li>
+        <li><strong>Node.js 22 or later.</strong></li>
         <li><strong>Your usage records</strong> for last month: one row per usage event with the customer, the quantity and when it happened. Ideally also the identifier your app sends to Stripe with each meter event. <a href="/guides/export-your-usage/">How to export it</a>.</li>
         <li><strong>A restricted Stripe key</strong> (Developers → API keys → Create restricted key) with <b>Read</b> on <em>Billing Meters</em>, <em>Invoices</em>, <em>Prices</em> and <em>Customers</em>, and nothing else. It starts with <code>rk_live_</code>. Billconcile refuses full secret keys for live data, and only ever reads.</li>
       </ul>
 
       <h2 id="scan">Before you start: a five-minute scan</h2>
-      <p>With only the restricted key, and no config or export, <code>billconcile scan</code> checks one link of the chain: whether each metered line on the past year's invoices billed what its meter counted (<code>--days 35</code> for just the last month). It also lists meters that counted usage before and nothing in the latest period while still invoiced, to investigate. Each finding links to the invoice in your Stripe Dashboard. Usage that reached Stripe after an invoice was finalized is counted but never billed, and the scan prices it with your own Stripe prices.</p>
+      <p>With only the restricted key, and no config or export, <code>billconcile scan</code> checks one link of the chain: whether each metered line on the past year's invoices billed what its meter counted (<code>--days 35</code> for just the last month).</p>
+      <p>It also lists meters that counted usage before and nothing in the latest period while still invoiced, to investigate. Each finding links to the invoice in your Stripe Dashboard. Usage that reached Stripe after an invoice was finalized is counted but never billed, and the scan prices it with your own Stripe prices.</p>
 <pre class="code"><span class="c">$ export STRIPE_SECRET_KEY=rk_live_...
 $ npx billconcile scan --allow-live-read</span>
 4 invoices, 3 metered lines compared with what
@@ -117,18 +122,37 @@ Causes, largest first:
   </main>
   <footer class="site-footer">
     <div class="wrap">
-      <span>Billconcile, built by a solo developer</span>
-      <nav aria-label="Footer">
-        <a href="/docs/">Docs</a>
-        <a href="/guides/">Guides</a>
-        <a href="/try/">Try it</a>
-        <a href="/#pricing">Pricing</a>
-        <a href="/providers/">Providers</a>
-        <a href="/trust/">Trust</a>
-        <a href="/privacy/">Privacy</a>
-        <a href="/support/">Support</a>
-        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Billconcile
+        </a>
+        <p>Usage-based billing reconciliation. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#offer">What you get</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/try/">Try it</a>
+          <a href="/providers/">Providers</a>
+        </div>
+        <div>
+          <span class="foot-title">Learn</span>
+          <a href="/docs/">Docs</a>
+          <a href="/guides/">Guides</a>
+          <a href="/guides/quick-start-stripe/" aria-current="page">Quick start: Stripe</a>
+          <a href="/guides/usage-based-billing-reconciliation/">Reconciliation checklist</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/trust/">Trust</a>
+          <a href="/privacy/">Privacy</a>
+          <a href="/support/">Support</a>
+          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        </div>
       </nav>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
     </div>
   </footer>
 </body>

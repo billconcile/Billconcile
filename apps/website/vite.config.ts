@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { pageNavPlugin } from './src/page-nav';
 import { providerMatrixPlugin } from './src/provider-matrix';
 import { pages } from './src/pages';
 import { seoPlugin } from './src/seo';
@@ -7,7 +8,7 @@ import { seoPlugin } from './src/seo';
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
-  plugins: [providerMatrixPlugin(), seoPlugin(pages)],
+  plugins: [providerMatrixPlugin(), pageNavPlugin(), seoPlugin(pages)],
   // Use workspace sources directly so the site always runs the same engine as the CLI.
   resolve: {
     alias: {

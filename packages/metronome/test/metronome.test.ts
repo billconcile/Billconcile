@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  currencyOf, fetchMetronomeInvoices, fetchMetronomeUsage, MetronomeClient, MetronomeSafetyError, normalizeMetronomeInvoice, resolveMetronomeCustomers,
+  currencyOf, fetchMetronomeInvoices, fetchMetronomeUsage, fetchMetronomeUsageGrouped, MetronomeClient, MetronomeSafetyError, normalizeMetronomeInvoice, resolveMetronomeCustomers,
   type FetchLike, type MetronomeInvoice,
 } from '../src/index.js';
 
@@ -71,6 +71,33 @@ describe('customers and usage', () => {
     const totals = await fetchMetronomeUsage(client, METRIC, { cus_a: UUID_A, cus_b: UUID_B }, JAN);
     expect(totals).toEqual({ cus_a: '0.3', cus_b: '0' });
     expect(calls[0]!.body).toEqual({ starting_on: '2026-01-01T00:00:00Z', ending_before: '2026-02-01T00:00:00Z', window_size: 'none', customer_ids: [UUID_A, UUID_B], billable_metrics: [{ id: METRIC }] });
+  });
+
+  it('grouped by a key: sums each value per customer over every page, zero for a value never counted, skipping nulls', async () => {
+    const { calls, client } = fake((c) => {
+      if (!c.query.get('next_page')) return { data: [
+        { customer_id: UUID_A, billable_metric_id: METRIC, value: null, groups: { gpt: 0.1, claude: null } },
+        { customer_id: UUID_B, billable_metric_id: METRIC, value: null, groups: { gpt: 5 } },
+        { customer_id: UUID_A, billable_metric_id: 'another-metric', value: null, groups: { gpt: 1000 } }, // not ours
+        { customer_id: 'stranger', billable_metric_id: METRIC, value: null, groups: { gpt: 1000 } }, // not asked for
+      ], next_page: 'p2' };
+      return { data: [{ customer_id: UUID_A, billable_metric_id: METRIC, value: null, groups: { gpt: 0.2, claude: 7 } }], next_page: null };
+    });
+    const totals = await fetchMetronomeUsageGrouped(client, METRIC, { cus_a: UUID_A, cus_b: UUID_B }, JAN, 'model', ['gpt', 'claude', 'llama']);
+    expect(totals).toEqual({ gpt: { cus_a: '0.3', cus_b: '5' }, claude: { cus_a: '7', cus_b: '0' }, llama: { cus_a: '0', cus_b: '0' } });
+    expect(calls[0]!.body).toEqual({ starting_on: JAN.start, ending_before: JAN.end, window_size: 'none', customer_ids: [UUID_A, UUID_B], billable_metrics: [{ id: METRIC, group_by: { key: 'model', values: ['gpt', 'claude', 'llama'] } }] });
+    expect(calls[1]!.query.get('next_page')).toBe('p2');
+  });
+
+  it('grouped: asks for customers 100 at a time, and refuses more than 200 values before asking', async () => {
+    const customers = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`c${i}`, `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`]));
+    const { calls, client } = fake(() => ({ data: [], next_page: null }));
+    const totals = await fetchMetronomeUsageGrouped(client, METRIC, customers, JAN, 'model', ['gpt']);
+    expect(calls.map((c) => (c.body as { customer_ids: string[] }).customer_ids.length)).toEqual([100, 100, 50]);
+    expect(Object.keys(totals.gpt!)).toHaveLength(250);
+    const many = Array.from({ length: 201 }, (_, i) => `v${i}`);
+    await expect(fetchMetronomeUsageGrouped(client, METRIC, customers, JAN, 'model', many)).rejects.toThrow(/at most 200 values/);
+    expect(calls).toHaveLength(3);
   });
 
   it('requires a midnight-aligned period, as Metronome does', async () => {

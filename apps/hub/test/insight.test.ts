@@ -16,11 +16,11 @@ describe('sample data', () => {
     const overview = await b.get(org.base);
     expect(overview.text).toContain('You are looking at sample data');
     expect(overview.text).toContain('300.00 USD');
-    expect(overview.text).toContain('Found and recovered, per billing period');
+    expect((await b.get(`${org.base}/reports`)).text).toContain('Found and recovered, per billing period');
     const list = await b.get(`${org.base}/discrepancies?active=1`);
     expect(list.text).toContain('Acme Robotics'); // customer names from the sample
     expect((await b.post(`${org.base}/sample/remove`, {})).res.status).toBe(303);
-    expect((await b.get(org.base)).text).toContain('No reports yet');
+    expect((await b.get(org.base)).text).toContain('Set up revenue assurance');
     expect(await hub.db.tenant(org.orgId, (tx) => tx.query('select id from discrepancies'))).toEqual([]);
   });
 });
@@ -38,7 +38,7 @@ describe('customer page and recovery advice', () => {
     expect((await b.get(`${org.base}/customers/nobody`)).res.status).toBe(404);
     const [d] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>("select id from discrepancies where cause = 'never_sent'"));
     const detail = await b.get(`${org.base}/discrepancies/${d!.id}`);
-    expect(detail.text).toContain('How to recover');
+    expect(detail.text).toContain('Recommended action');
   });
 });
 

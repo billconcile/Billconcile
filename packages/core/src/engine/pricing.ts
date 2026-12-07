@@ -31,7 +31,7 @@ export function priceFindings(ctx: EngineContext, customers: string[], ledger: M
     const t = e.receivedAt ? parseTimestamp(e.receivedAt) : null;
     if (t !== null) receivedById.set(e.id, t);
   }
-  const idOf = (key: string) => key.replace(/:(shared|same-id|quantity)$/, '').replace(/:[^:]*:(from|to)$/, '');
+  const idOf = (key: string) => key.replace(/:(shared|same-id|quantity|repeated)$/, '').replace(/:[^:]*:(from|to)$/, '');
   const names = new Map<string, string>(Object.entries(input.customerNames ?? {}));
   for (const r of input.usage) {
     const n = LEDGER_NAME_COLUMNS.map((k) => r.fields?.[k]).find(Boolean);
@@ -97,7 +97,7 @@ export function priceFindings(ctx: EngineContext, customers: string[], ledger: M
         const r = recoveryFor(d.cause, {
           now: nowMs, periodEnd: end, ...(input.rules ? { rules: input.rules } : {}),
           ...(eventTime !== undefined ? { eventTime } : {}), ...(receivedAt !== undefined ? { receivedAt } : {}),
-          ...(['key', 'total', 'invoice', 'unmapped', 'currency', 'invoice-quantity', 'usage-amount', 'base-fee'].includes(id) ? {} : { identifier: id }),
+          ...(['key', 'total', 'repeated', 'invoice', 'unmapped', 'currency', 'invoice-quantity', 'usage-amount', 'base-fee'].includes(id) ? {} : { identifier: id }),
           customer: name ? `${name} (${d.customer})` : d.customer,
           ...(invoiceClosed.has(d.customer) ? { invoiceClosed: true } : {}),
           amount: amountMinor === null ? null : `${amountMinor < 0 ? '−' : ''}${toMajor(Math.abs(amountMinor))} ${currency.toUpperCase()}`,

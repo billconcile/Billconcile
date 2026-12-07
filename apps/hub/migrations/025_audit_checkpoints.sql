@@ -1,4 +1,4 @@
--- Audit chain checkpoints (review R4): after a check from the start finds the chain intact, its end is recorded, so a
+-- Audit chain checkpoints: after a check from the start finds the chain intact, its end is recorded, so a
 -- page view checks only the entries written since. A full check still runs daily and on request. Insert-only.
 create table audit_checkpoints (
   id bigint generated always as identity primary key,

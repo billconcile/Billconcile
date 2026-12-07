@@ -23,6 +23,7 @@ import { decrypt, encrypt, type EncryptionKey } from './secrets.js';
 import { ingestReport, type IngestResult } from './reports.js';
 import { alertAfterIngest } from './alerts.js';
 import type { Notifier } from './notify.js';
+import { globalFetch } from '@billconcile/core';
 
 const KEY = /^rk_test_[A-Za-z0-9]{20,}$/;
 export const keyAad = (projectId: string) => `project:${projectId}:stripe-key`;
@@ -101,7 +102,7 @@ export async function finishStripeConnect(deps: ScanDeps, at: { orgId: string; p
   if (!deps.encryptionKey) throw new HubError('This hub has no HUB_ENCRYPTION_KEY, so it cannot keep a Stripe connection', 400);
   let token;
   try {
-    token = await exchangeStripeOAuth(deps.stripeFetch ?? (globalThis.fetch as unknown as FetchLike), deps.stripeApp.appKey, { code });
+    token = await exchangeStripeOAuth(deps.stripeFetch ?? globalFetch, deps.stripeApp.appKey, { code });
   } catch (err) {
     throw new HubError(err instanceof StripeOAuthError ? `${err.message}. Start again from Settings.` : 'Stripe could not be reached. Start again from Settings.', 409);
   }
@@ -167,33 +168,47 @@ function pastedKeyClient(deps: ScanDeps, projectId: string, stored: string): Str
 }
 
 /**
- * A fresh access token from the stored refresh token. Stripe replaces the refresh token on every exchange, so the
- * row is locked while exchanging and the new one is stored in the same transaction: two scans can never use the
- * same refresh token. If Stripe says the grant is gone (uninstalled, revoked, expired), the connection is cleared.
+ * A fresh access token from the stored refresh token. Stripe replaces the refresh token on every exchange, so one
+ * exchange at a time per project: a short lease (not a row lock: the exchange is an HTTP call and must not hold a
+ * database transaction open). The new refresh token is stored the moment Stripe returns it. If Stripe says the grant
+ * is gone, the connection is cleared; when a lease was left behind by an interrupted exchange, that is the reason given.
  */
+const LEASE_MS = 60_000;
 async function connectedClient(deps: ScanDeps, orgId: string, projectId: string): Promise<StripeClient> {
   if (!deps.stripeApp) throw new HubError('This project is connected to Stripe, but this hub has no Stripe app configured (HUB_STRIPE_APP_*)', 409);
-  const fetch = deps.stripeFetch ?? (globalThis.fetch as unknown as FetchLike);
-  const token = await deps.db.tenant(orgId, async (tx) => {
-    const [row] = await tx.query<{ stripe_refresh_encrypted: string | null }>('select stripe_refresh_encrypted from projects where id = $1 for update', [projectId]);
+  const fetch = deps.stripeFetch ?? globalFetch;
+  const now = deps.now();
+  const { refresh, interrupted } = await deps.db.tenant(orgId, async (tx) => {
+    const [row] = await tx.query<{ stripe_refresh_encrypted: string | null; stripe_refresh_lease_until: Date | null }>(
+      'select stripe_refresh_encrypted, stripe_refresh_lease_until from projects where id = $1 for update', [projectId]);
     if (!row?.stripe_refresh_encrypted) throw new HubError('This project is no longer connected to Stripe', 409);
-    const refresh = decrypt(deps.encryptionKey!, row.stripe_refresh_encrypted, refreshAad(projectId));
-    try {
-      const t = await exchangeStripeOAuth(fetch, deps.stripeApp!.appKey, { refreshToken: refresh });
-      await tx.query('update projects set stripe_refresh_encrypted = $2, stripe_livemode = $3 where id = $1', [projectId, encrypt(deps.encryptionKey!, t.refreshToken, refreshAad(projectId)), t.livemode]);
-      return t;
-    } catch (err) {
-      if (err instanceof StripeOAuthError && err.revoked) return null;
-      throw err;
-    }
+    const lease = row.stripe_refresh_lease_until ? new Date(row.stripe_refresh_lease_until) : null;
+    if (lease && lease > now) throw new HubError('Another scan of this project is refreshing its Stripe connection. Try again in a minute.', 409);
+    await tx.query('update projects set stripe_refresh_lease_until = $2 where id = $1', [projectId, new Date(now.getTime() + LEASE_MS)]);
+    return { refresh: decrypt(deps.encryptionKey!, row.stripe_refresh_encrypted, refreshAad(projectId)), interrupted: lease !== null };
   });
-  if (!token) {
-    await deps.db.tenant(orgId, async (tx) => {
-      await tx.query('update projects set stripe_refresh_encrypted = null, stripe_connected_at = null where id = $1', [projectId]);
-      await audit(tx, orgId, { type: 'system', id: 'hosted-scan' }, 'project.stripe_disconnected', projectId, { reason: 'Stripe no longer accepts the connection' });
-    });
-    throw new HubError('Stripe no longer accepts this connection (the app was uninstalled, or access was revoked or expired). Connect Stripe again.', 409);
+  let token;
+  try {
+    token = await exchangeStripeOAuth(fetch, deps.stripeApp.appKey, { refreshToken: refresh });
+  } catch (err) {
+    if (err instanceof StripeOAuthError && err.revoked) {
+      const reason = interrupted
+        ? 'an earlier token refresh was interrupted before the new token was stored, so Stripe no longer accepts the old one'
+        : 'Stripe no longer accepts the connection';
+      await deps.db.tenant(orgId, async (tx) => {
+        await tx.query('update projects set stripe_refresh_encrypted = null, stripe_connected_at = null, stripe_refresh_lease_until = null where id = $1', [projectId]);
+        await audit(tx, orgId, { type: 'system', id: 'hosted-scan' }, 'project.stripe_disconnected', projectId, { reason });
+      });
+      throw new HubError(interrupted
+        ? 'The Stripe connection was lost: a token refresh was interrupted (the hub stopped mid-exchange), so Stripe no longer accepts it. This was not a revocation. Connect Stripe again.'
+        : 'Stripe no longer accepts this connection (the app was uninstalled, or access was revoked or expired). Connect Stripe again.', 409);
+    }
+    // Nothing was exchanged (or Stripe answered with an error): the stored token is still the current one.
+    await deps.db.tenant(orgId, (tx) => tx.query('update projects set stripe_refresh_lease_until = null where id = $1', [projectId]));
+    throw err;
   }
+  await deps.db.tenant(orgId, (tx) => tx.query('update projects set stripe_refresh_encrypted = $2, stripe_livemode = $3, stripe_refresh_lease_until = null where id = $1',
+    [projectId, encrypt(deps.encryptionKey!, token.refreshToken, refreshAad(projectId)), token.livemode]));
   return new StripeClient(token.accessToken, { oauth: { livemode: token.livemode }, allowLiveRead: true, ...(deps.stripeFetch ? { fetch: deps.stripeFetch } : {}) });
 }
 

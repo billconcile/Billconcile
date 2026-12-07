@@ -1,9 +1,9 @@
 import { runAction } from './main.js';
-import type { FetchLike } from './comment.js';
+import { globalFetch } from '@billconcile/core';
 
 runAction({
   env: process.env,
-  fetch: fetch as unknown as FetchLike,
+  fetch: globalFetch,
   log: (line) => process.stdout.write(line.endsWith('\n') ? line : `${line}\n`),
   cwd: process.cwd(),
 }).then(

@@ -9,7 +9,7 @@
  */
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
-import { isStripeDashboardUrl } from '@billconcile/core';
+import { isStripeDashboardUrl, parseTimestamp, type AssuranceReport } from '@billconcile/core';
 import type { Db, Tx } from './db.js';
 import { sha256, uuid } from './crypto.js';
 import { audit, HubError, limitsFor, type Actor } from './orgs.js';
@@ -18,7 +18,9 @@ import { applyMaterialityRule, decisionProblem, NEEDS_DOCUMENT, recoversMoney, r
 
 export const MAX_REPORT_BYTES = 10 * 1024 * 1024;
 
-const iso = z.string().max(64).refine((v) => !Number.isNaN(Date.parse(v)), 'must be an ISO-8601 time');
+// ISO-8601 with a zone, read as the engine reads it: Date.parse also takes "January 1, 2026" or a zoneless time, which
+// Postgres would then read in its own time zone, so a period could be stored hours off and never match its earlier runs.
+const iso = z.string().max(64).refine((v) => parseTimestamp(v) !== null, 'must be an ISO-8601 time with a time zone');
 const text = (max: number) => z.string().max(max);
 // A link is kept only when it points at the Stripe Dashboard: a report cannot send a reader anywhere else.
 const evidence = z.object({ kind: text(40), ref: text(500), detail: text(2000), url: z.string().max(300).refine(isStripeDashboardUrl, 'must be a Stripe Dashboard link').optional() });
@@ -77,7 +79,6 @@ const customerTotals = z.looseObject({
   invoicedTotalMinor: z.number().int().nullable(),
   discrepancies: z.number().int().min(0).optional(),
 });
-export type UploadedCustomer = z.infer<typeof customerTotals>;
 const closeWindow = z.object({
   provider: text(40).optional(),
   closesAt: iso,
@@ -148,6 +149,15 @@ export const reportSchema = z.object({
 });
 export type UploadedReport = z.infer<typeof reportSchema>;
 
+/**
+ * The report's shape is written twice: as types in core (assurance.ts), which the engine builds, and as the schema
+ * above, which checks uploads. This line fails to compile when the engine's report stops fitting the schema (a field
+ * the schema types differently, or a value it does not list), so the two cannot drift apart unnoticed.
+ */
+export const engineReportFitsSchema = (report: EngineReport): z.input<typeof reportSchema> => report;
+/** The engine's report, with customer rows open to further fields as the schema's are (an interface has no index signature). */
+type EngineReport = Omit<AssuranceReport, 'customers'> & { customers: (AssuranceReport['customers'][number] & Record<string, unknown>)[] };
+
 export function parseReport(body: string): UploadedReport {
   if (Buffer.byteLength(body) > MAX_REPORT_BYTES) throw new HubError('Report is larger than 10 MB', 413);
   let json: unknown;
@@ -163,9 +173,28 @@ export function parseReport(body: string): UploadedReport {
   for (const d of parsed.data.discrepancies) {
     if (ids.has(d.id)) throw new HubError(`Discrepancy ${d.id} appears twice in the report`);
     ids.add(d.id);
+    if (d.impact.currency.toLowerCase() !== parsed.data.currency) throw new HubError(`Discrepancy ${d.id} is in ${d.impact.currency.toUpperCase()}, the report in ${parsed.data.currency.toUpperCase()}: one currency per report`);
   }
-  return parsed.data;
+  // The summary is a function of the findings: computed here, so a report cannot show totals its findings do not have.
+  return { ...parsed.data, summary: { ...parsed.data.summary, ...summaryOf(parsed.data.discrepancies) } };
 }
+
+/** Counts and money by confidence, exactly as the CLI computes them (core reconcileRevenue). */
+function summaryOf(ds: UploadedReport['discrepancies']) {
+  const byConfidence: Record<string, number> = { confirmed: 0, potential: 0, investigate: 0 };
+  const byCategory: Record<string, number> = {};
+  const m = { cu: 0, co: 0, pu: 0, po: 0, inv: 0 };
+  for (const d of ds) {
+    byConfidence[d.confidence] = (byConfidence[d.confidence] ?? 0) + 1;
+    byCategory[d.category] = (byCategory[d.category] ?? 0) + 1;
+    const a = d.impact.amountMinor ?? 0;
+    if (d.confidence === 'confirmed') { if (a > 0) m.cu += a; else m.co -= a; } else if (d.confidence === 'potential') { if (a > 0) m.pu += a; else m.po -= a; } else m.inv += Math.abs(a);
+  }
+  return { discrepancies: ds.length, byConfidence, byCategory, confirmedUnderBilledMinor: m.cu, confirmedOverBilledMinor: m.co, potentialUnderBilledMinor: m.pu, potentialOverBilledMinor: m.po, investigateMinor: m.inv };
+}
+
+/** How far ahead of the hub's clock a report may be dated (clock skew between a CI runner and the hub). */
+const FUTURE_SKEW_MS = 10 * 60_000;
 
 export interface IngestResult {
   runId: string;
@@ -198,6 +227,9 @@ export async function ingestReport(
   const report = parseReport(body);
   const hash = sha256(body);
   const now = opts.now ?? new Date();
+  // "Newest" decides which run updates and retires findings: a report dated in the future would win over every honest
+  // upload after it, so its date may not be ahead of the hub's clock.
+  if (Date.parse(report.generatedAt) > now.getTime() + FUTURE_SKEW_MS) throw new HubError(`The report is dated ${report.generatedAt}, after this hub's time (${now.toISOString()}): check the clock where the CLI runs`);
   const actor: Actor = auth.actor ?? { type: 'token', id: auth.tokenId ?? '' };
   return db.tenant(auth.orgId, async (tx) => {
     // One upload at a time per organization. Two at once would both pass the checks below: the same report twice
@@ -225,7 +257,8 @@ export async function ingestReport(
       if (fresh.length) closing = { closesAt: report.close.closesAt, ...(report.close.provider ? { provider: report.close.provider } : {}), fixable: fresh };
     }
     // Only the newest run for a period decides what is no longer detected (uploads can arrive out of order).
-    const [newest] = await tx.query<{ latest: Date | null }>('select max(generated_at) as latest from runs where project_id = $1 and period_start = $2 and period_end = $3', [auth.projectId, period.start, period.end]);
+    // Runs dated after the upload (from before future dates were refused) do not count as newer.
+    const [newest] = await tx.query<{ latest: Date | null }>('select max(generated_at) as latest from runs where project_id = $1 and period_start = $2 and period_end = $3 and generated_at <= uploaded_at + make_interval(secs => $4)', [auth.projectId, period.start, period.end, FUTURE_SKEW_MS / 1000]);
     const isNewest = !newest?.latest || new Date(report.generatedAt) >= new Date(newest.latest);
 
     const existing = new Set((await tx.query<{ id: string }>('select id from discrepancies where project_id = $1', [auth.projectId])).map((r) => r.id));
@@ -242,7 +275,7 @@ export async function ingestReport(
         report.close ? JSON.stringify(report.close) : null, report.coverage ? JSON.stringify(report.coverage) : null],
     );
 
-    // Set-based writes (review R3): the findings go in as JSON arrays, unpacked by Postgres, a thousand at a time,
+    // Set-based writes: the findings go in as JSON arrays, unpacked by Postgres, a thousand at a time,
     // instead of one statement per finding while the organization's audit lock is held.
     const reopened: IngestResult['reopened'] = [];
     const row = (d: typeof report.discrepancies[number]) => ({
@@ -270,6 +303,13 @@ export async function ingestReport(
         recovered_ref: d.status === 'resolved' ? d.resolution?.reference ?? null : null, pending: null as PendingDecision | null,
       };
       if (d.status !== 'resolved' && d.status !== 'ignored') return asUploaded;
+      // Recovered money is at most what the finding was worth: a larger figure would inflate "recovered" for everyone.
+      const recovered = d.resolution?.recoveredMinor;
+      if (d.status === 'resolved' && recovered !== undefined && recovered > Math.abs(d.impact.amountMinor ?? 0)) {
+        carried.refused.push(d.id);
+        return { status: 'open', resolution: null, recovered_minor: null, recovered_ref: null, pending: null,
+          status_note: `The uploaded report marked this recovered with ${recovered} minor units, more than the finding's ${Math.abs(d.impact.amountMinor ?? 0)}. Decide it here.` };
+      }
       if (!secondApproval || !d.impact.amountMinor) { carried.applied.push(d.id); return asUploaded; }
       const held = { status: 'open', resolution: null, recovered_minor: null, recovered_ref: null };
       const reference = kind && NEEDS_DOCUMENT.includes(kind) ? d.resolution?.reference ?? null : null;
@@ -349,6 +389,18 @@ export async function ingestReport(
         [auth.projectId, period.start, period.end, ids],
       );
       gone = rows.length;
+      // A Stripe scan covers a moving window and each finding keeps its invoice line's period: retire scan findings
+      // whose line ended inside the window this scan read and that it no longer finds. (Older ones are out of view,
+      // not fixed, and stay.)
+      if (report.plan === 'stripe scan') {
+        const scanned = await tx.query(
+          `update discrepancies set still_detected = false
+           where project_id = $1 and still_detected and period_end > $2 and period_end <= $3 and not (id = any($4::text[]))
+             and first_run_id in (select id from runs where project_id = $1 and plan = 'stripe scan') returning id`,
+          [auth.projectId, period.start, period.end, ids],
+        );
+        gone += scanned.length;
+      }
     }
     await tx.query('update projects set last_upload_at = $2 where id = $1', [auth.projectId, now]);
     // The project's materiality rule, when on: small confirmed findings accepted as risk (or proposed), and earlier

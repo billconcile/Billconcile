@@ -7367,6 +7367,9 @@ var require_dist = __commonJS({
 var import_node_fs3 = require("node:fs");
 var import_node_path2 = require("node:path");
 
+// ../core/dist/http.js
+var globalFetch = (url2, init) => globalThis.fetch(url2, init);
+
 // ../../node_modules/decimal.js/decimal.mjs
 var EXP_LIMIT = 9e15;
 var MAX_DIGITS = 1e9;
@@ -29984,7 +29987,7 @@ function parseTestFileText(text, sourceName = "config", format = "yaml", opts = 
   }
   return parseTestFile(raw, sourceName, opts);
 }
-function resolveMeter(file2, s) {
+function resolveMeter(file2, s = {}) {
   const strip = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([k, v]) => v !== void 0 && k !== "profile"));
   const profile = s.meter?.profile ?? file2.meter.profile ?? "stripe";
   return { ...METER_PROFILES[profile], ...strip(file2.meter), ...strip(s.meter) };
@@ -30195,6 +30198,14 @@ function calculateInvoice(model, input2) {
 }
 
 // ../core/dist/scenario.js
+function quantityOf(q) {
+  try {
+    const d = new Decimal(q);
+    return d.isFinite() ? d : null;
+  } catch {
+    return null;
+  }
+}
 var STATUSES = ["counted", "duplicate", "rejected", "outside_period", "late", "cancelled", "adjustment"];
 function decimalEquals(a, b) {
   try {
@@ -30261,17 +30272,17 @@ function buildHints(s, events, outcomes, mismatches) {
       if (!match || !m.difference?.startsWith("+"))
         continue;
       const customer = match[1] ?? events.find((_, i) => outcomes[i]?.status === "counted")?.customerId;
-      const excess = Number(m.difference.slice(1));
+      const excess = new Decimal(m.difference.slice(1));
       const counted = events.map((e, i) => ({ e, i, ts: Date.parse(e.timestamp) })).filter(({ e, i }) => outcomes[i]?.status === "counted" && e.customerId === customer).sort((a, b) => a.ts - b.ts);
       const repeats = [];
       counted.forEach((c, i) => {
         const prev = counted.slice(0, i).reverse().find((p) => String(p.e.quantity) === String(c.e.quantity) && c.ts - p.ts <= RETRY_MS && p.ts !== c.ts);
         if (prev && (prev.e.idempotencyKey ?? prev.e.id) !== (c.e.idempotencyKey ?? c.e.id)) {
-          repeats.push({ first: prev.e.id, again: c.e.id, q: Number(c.e.quantity), gap: Math.round((c.ts - prev.ts) / 1e3) });
+          repeats.push({ first: prev.e.id, again: c.e.id, q: quantityOf(c.e.quantity) ?? new Decimal(0), gap: Math.round((c.ts - prev.ts) / 1e3) });
         }
       });
-      const sum2 = repeats.reduce((acc, r) => acc + r.q, 0);
-      if (repeats.length && Math.abs(sum2 - excess) < 1e-9) {
+      const sum2 = repeats.reduce((acc, r) => acc.plus(r.q), new Decimal(0));
+      if (repeats.length && sum2.eq(excess)) {
         hints.push(`${customer}'s excess of ${m.difference.slice(1)} equals ${repeats.length === 1 ? "one event that repeats" : `${repeats.length} events that repeat`} an earlier quantity seconds later under a new identifier: ${repeats.map((r) => `${r.again} (repeats ${r.first}, ${r.gap}s later)`).join(", ")}. If these are retries, the identifier must stay the same across attempts.`);
       }
     }
@@ -30312,15 +30323,15 @@ function buildHints(s, events, outcomes, mismatches) {
     if (!match || !m.difference?.startsWith("-"))
       continue;
     const customer = match[1] ?? events.find((e) => e.cancels === void 0)?.customerId;
-    const shortfall = Number(m.difference.slice(1));
+    const shortfall = new Decimal(m.difference.slice(1));
     const dropped = events.reduce((acc, e, i) => {
       const st = outcomes[i]?.status;
-      const q = Number(e.quantity);
-      return e.customerId === customer && st !== "counted" && st !== "adjustment" && Number.isFinite(q) ? acc + q : acc;
-    }, 0);
-    if (shortfall - dropped > 1e-9) {
-      const unexplained = String(Math.round((shortfall - dropped) * 1e9) / 1e9);
-      hints.push(dropped > 0 ? `Dropped events explain only ${dropped} of ${customer}'s shortfall of ${m.difference.slice(1)}; the other ${unexplained} was never sent to the provider (revenue leakage). Look for errors swallowed after retries ran out, or usage sent under another customer ID.` : `${customer}'s usage is ${m.difference.slice(1)} short and none of its events was dropped: that usage was never sent to the provider (revenue leakage). Look for errors swallowed after retries ran out, or usage sent under another customer ID.`);
+      const q = quantityOf(e.quantity);
+      return e.customerId === customer && st !== "counted" && st !== "adjustment" && q ? acc.plus(q) : acc;
+    }, new Decimal(0));
+    if (shortfall.gt(dropped)) {
+      const unexplained = shortfall.minus(dropped).toFixed();
+      hints.push(dropped.gt(0) ? `Dropped events explain only ${dropped.toFixed()} of ${customer}'s shortfall of ${m.difference.slice(1)}; the other ${unexplained} was never sent to the provider (revenue leakage). Look for errors swallowed after retries ran out, or usage sent under another customer ID.` : `${customer}'s usage is ${m.difference.slice(1)} short and none of its events was dropped: that usage was never sent to the provider (revenue leakage). Look for errors swallowed after retries ran out, or usage sent under another customer ID.`);
     }
   }
   if (totalMismatch && !usageMismatch) {
@@ -30568,7 +30579,7 @@ function formatMarkdown(run, cmp, opts = {}) {
     parts.push(invoicesChanged ? `${invoicesChanged} invoice${invoicesChanged === 1 ? "" : "s"} changed${largest ? ` (largest ${largest})` : ""}` : "no invoice changes");
   }
   const out = [`### ${ok ? "\u2705" : "\u274C"} Billconcile${opts.title ? ` \u2014 ${mdCell(opts.title)}` : ""}`, "", parts.join(" \xB7 "), ""];
-  if (cmp && cmp.changes.length) {
+  if (cmp?.changes.length) {
     const max2 = opts.maxChangeRows ?? 25;
     const sorted = [...cmp.changes].sort((a, b) => Number(b.regression) - Number(a.regression) || Math.abs(Number(b.percent ?? Infinity)) - Math.abs(Number(a.percent ?? Infinity)));
     out.push("#### Changes vs baseline", "", "| | Scenario | Customer | Field | Before | After | Change |", "|---|---|---|---|---|---|---|");
@@ -30719,7 +30730,7 @@ function unixToIso(v) {
   return new Date(Number(s) * 1e3).toISOString().replace(".000Z", "Z");
 }
 function parseRecording(text, source, opts = {}) {
-  const quantityOf = (props, eventName) => {
+  const quantityOf2 = (props, eventName) => {
     const p = opts.quantityProperties?.[eventName] ?? opts.quantityProperty;
     return p ? str(props[p]) : "1";
   };
@@ -30805,7 +30816,7 @@ function parseRecording(text, source, opts = {}) {
           id: str(e?.transaction_id) || `missing-transaction-id:${where}#${i}`,
           customer: str(e?.customer_id) || "(missing customer)",
           eventName: str(e?.event_type) || "(missing event type)",
-          quantity: quantityOf(props, str(e?.event_type)),
+          quantity: quantityOf2(props, str(e?.event_type)),
           timestamp: str(e?.timestamp),
           ...arrival,
           batch,
@@ -30824,7 +30835,7 @@ function parseRecording(text, source, opts = {}) {
           id: str(e?.idempotency_key) || `missing-idempotency-key:${where}#${i}`,
           customer: str(e?.external_customer_id ?? e?.customer_id) || "(missing customer)",
           eventName: str(e?.event_name) || "(missing event name)",
-          quantity: quantityOf(props, str(e?.event_name)),
+          quantity: quantityOf2(props, str(e?.event_name)),
           timestamp: str(e?.timestamp),
           ...arrival,
           batch,
@@ -30848,7 +30859,7 @@ function parseRecording(text, source, opts = {}) {
           ...sub2 ? { idempotencyKey: `${tx}|${sub2}` } : {},
           customer: str(e?.external_customer_id ?? e?.external_subscription_id) || "(missing customer)",
           eventName: str(e?.code) || "(missing code)",
-          quantity: quantityOf(props, str(e?.code)),
+          quantity: quantityOf2(props, str(e?.code)),
           timestamp: ts,
           ...arrival,
           ...b.events ? { batch } : {},
@@ -30868,7 +30879,7 @@ function parseRecording(text, source, opts = {}) {
           id: externalId || `no-external-id:${where}#${i}`,
           customer: str(e?.external_customer_id ?? e?.customer_id) || "(missing customer)",
           eventName: str(e?.name) || "(missing name)",
-          quantity: quantityOf(props, str(e?.name)),
+          quantity: quantityOf2(props, str(e?.name)),
           timestamp: e?.timestamp === void 0 || e?.timestamp === null ? sentAt ?? "" : unixToIso(e.timestamp),
           ...arrival,
           batch,
@@ -31203,7 +31214,7 @@ function appendSummary(env, markdown) {
 }
 
 // src/main.ts
-async function runAction({ env, fetch: fetch2, log: log3, cwd }) {
+async function runAction({ env, fetch, log: log3, cwd }) {
   try {
     const root = (0, import_node_path2.resolve)(env.GITHUB_WORKSPACE ?? cwd, getInput(env, "working-directory") || ".");
     const configInput = getInput(env, "config") || "billing-tests.yml";
@@ -31268,7 +31279,7 @@ async function runAction({ env, fetch: fetch2, log: log3, cwd }) {
               marker: `<!-- billconcile-report:${configRel} -->`
             },
             markdown,
-            fetch2,
+            fetch,
             { createIfMissing: noteworthy }
           );
           if (result !== "skipped") log3(`Billconcile: PR comment ${result}.`);
@@ -31296,7 +31307,7 @@ function pullRequestNumber(env) {
 // src/index.ts
 runAction({
   env: process.env,
-  fetch,
+  fetch: globalFetch,
   log: (line) => process.stdout.write(line.endsWith("\n") ? line : `${line}
 `),
   cwd: process.cwd()

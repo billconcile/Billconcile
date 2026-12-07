@@ -1,26 +1,25 @@
-/** The overview, runs and run pages, with their sections. Split out of pages.ts (review R6). */
+/** The overview, runs and run pages, with their sections. */
 import { html, raw, type Raw } from './html.js';
 import { trendChart } from './chart.js';
 import type { TrendRow } from '../queries.js';
 import { money } from '../money.js';
 import type { Overview, RunRow } from '../queries.js';
-import { type CauseRow } from '../queries.js';
 import { categoryLabel, type Exposure } from '@billconcile/core';
-import { day, when, period, impact, csrfField, isSmallCause, smallLine, causeTitle, causeMoney, PATHS, until, COVERAGE_MARK, PROVIDER, secs } from './parts.js';
+import { day, when, period, impact, csrfField, PATHS, until, COVERAGE_MARK, PROVIDER, secs } from './parts.js';
 
 
 /**
  * Revenue at risk: what the open findings are worth, and how each can be recovered (core exposure.ts, the same
  * numbers as the CLI report). Every number links to the findings behind it.
  */
-function riskSection(base: string, e: Exposure, digits: number, now: Date): Raw {
+export function riskSection(base: string, e: Exposure, digits: number, now: Date): Raw {
   const c = e.currency;
   const m = (minor: number) => money(minor, digits, c);
   const link = (q: string, label: string | Raw) => html`<a href="${base}/discrepancies?active=1${raw(q ? `&amp;${q}` : '')}">${label}</a>`;
   const both = (x: { underMinor: number; overMinor: number }) => html`${x.underMinor ? html`<span class="under">${m(x.underMinor)}</span> not billed` : ''}${x.underMinor && x.overMinor ? ', ' : ''}${x.overMinor ? html`<span class="over">${m(x.overMinor)}</span> over-billed` : ''}${!x.underMinor && !x.overMinor ? html`<span class="muted">no money</span>` : ''}`;
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
   return html`<section class="risk" aria-labelledby="risk-title">
-<h1 id="risk-title">Revenue at risk</h1>
+<h2 id="risk-title">Revenue at risk</h2>
 <div class="tiles">
   <div class="tile big"><span class="label">Confirmed, not billed</span><strong class="under">${m(e.revenueAtRisk.confirmedMinor)}</strong><small>${link('confidence=confirmed', n(e.confirmed.count, 'confirmed finding', 'confirmed findings'))}, proven by the data</small></div>
   <div class="tile big"><span class="label">Potential, not billed</span><strong>${m(e.revenueAtRisk.potentialMinor)}</strong><small>${link('confidence=potential', 'Not yet confirmed')}: never added to the confirmed amount</small></div>
@@ -113,65 +112,37 @@ ${!closed && (c.fixable.length || c.notYetSent.events) ? html`<p>${c.fixable.len
 </section>`;
 }
 
-export function overviewPage(base: string, o: Overview, runs: RunRow[], canUpload: boolean, top: CauseRow[] = [], anomalies: AnomalyRow[] = [],
-  extra: { trend?: TrendRow[]; sample?: boolean; csrf?: string; now?: Date; exposure?: Exposure | null; materialityMinor?: number; pending?: number; canReview?: boolean } = {}): Raw {
+/**
+ * Reports: where the money is across periods, how it can be recovered, what was recovered, trends, coverage, exports.
+ * The overview links here for depth; finance reads it for the numbers it reports upward.
+ */
+export function reportsPage(base: string, o: Overview, extra: { exposure: Exposure | null; trend: TrendRow[]; now: Date; runs: RunRow[]; orgCoverageHref: string; auditHref: string | null }): Raw {
   const d = o.minorUnitDigits;
   const c = o.currency;
-  const mat = extra.materialityMinor ?? 0;
-  const smallCauses = top.filter((g) => isSmallCause(g, mat));
-  top = top.filter((g) => !isSmallCause(g, mat)).slice(0, 5);
-  const smallNote = smallCauses.length ? html`<p class="muted folded">${smallLine(smallCauses.length, smallCauses.reduce((t, g) => t + Math.abs(Number(g.confirmed)) + Math.abs(Number(g.potential)), 0), mat, d, c, `${base}/discrepancies?active=1&small=1`, 'smaller cause')}</p>` : '';
-  const sampleBanner = extra.sample ? html`<div class="flash banner"><span>You are looking at sample data: three customers and four planted faults. When you are ready, <a href="${base}/connect">connect your own billing</a>.</span>
-    ${canUpload ? html`<form method="post" action="${base}/sample/remove"><input type="hidden" name="csrf" value="${extra.csrf ?? ''}"><button class="btn ghost">Remove the sample</button></form>` : ''}</div>` : '';
-  if (!o.lastRun) {
-    return html`<h1>No reports yet</h1>
-${canUpload ? html`<form method="post" action="${base}/sample" class="inline"><input type="hidden" name="csrf" value="${extra.csrf ?? ''}"><button>Load sample data</button><span class="muted">See causes, recovery advice and alerts first. One click removes it.</span></form>` : ''}
-<p><a class="btn" href="${base}/connect">Connect this project</a> walks you through the config, a token and a daily job. In short:</p>
-<pre class="code">BILLCONCILE_HUB_URL=${raw('&lt;this site&gt;')} BILLCONCILE_HUB_TOKEN=bck_... \\
-npx billconcile assure --period last-month --upload</pre>
-<p class="muted">With the sources in your config's <code>assure:</code> section. Run <code>npx billconcile ledger check</code> first to check your usage export.</p>
-<p class="muted">Only the report is uploaded: findings, customer IDs and amounts. Your keys and your usage data stay where the command runs, unless you choose to store evidence packs here with <code>--upload-evidence</code>.</p>
-`;
-  }
-  const now = extra.now ?? new Date();
-  const pendingBanner = extra.pending ? html`<p class="flash banner"><span>${extra.pending} decision${extra.pending === 1 ? ' is' : 's are'} waiting for a second approval. <a href="${base}/discrepancies?pending=1">Review ${extra.pending === 1 ? 'it' : 'them'}</a></span></p>` : '';
-  if (extra.exposure) {
-    return html`${sampleBanner}${pendingBanner}${closeBanner(base, o.lastRun, now)}${riskSection(base, extra.exposure, d, now)}
-${closeTimeline(o.lastRun, now)}
-${coverageSection(o.lastRun, `${base.replace(/\/p\/[^/]+$/, "")}/coverage`)}
-${trendChart(extra.trend ?? [], d, c)}
-${top.length ? html`<h2>Top causes</h2>
-<ol class="causes">${top.map((g) => html`<li><a href="${base}/discrepancies?active=1&amp;group=${g.group_id}">${causeTitle(g)}</a><br>${causeMoney(g, d, c)}</li>`)}</ol>` : ''}${smallNote}
-${anomalies.length ? html`<h2>Unusual usage, ${period(anomalies[0]!.period_start, anomalies[0]!.period_end)}</h2>${anomaliesTable(anomalies, extra.canReview && extra.csrf ? { base, csrf: extra.csrf } : undefined)}` : ''}
-<h2>Recent runs</h2>
-${runsTable(base, runs.slice(0, 10))}`;
-  }
-  return html`${sampleBanner}${closeBanner(base, o.lastRun, now)}<h1>Overview</h1>
-<div class="tiles">
-  <div class="tile big"><span class="label">Confirmed revenue not billed</span><strong class="under">${money(o.confirmedUnderMinor, d, c)}</strong><small>open findings, proven by the data</small></div>
-  <div class="tile big"><span class="label">Confirmed over-billed</span><strong class="over">${money(o.confirmedOverMinor, d, c)}</strong><small>refund and dispute exposure</small></div>
-  <div class="tile"><span class="label">Potential, not yet confirmed</span><strong>${money(o.potentialUnderMinor, d, c)} / ${money(o.potentialOverMinor, d, c)}</strong><small>under / over</small></div>
-  <div class="tile"><span class="label">Open findings</span><strong>${o.open}</strong><small>${o.investigate} to investigate</small></div>
-  <div class="tile"><span class="label">Revenue recovered</span><strong class="ok-text">${money(o.recoveredMinor, d, c)}</strong><small>billed after all, from ${o.resolvedCount} resolved findings${o.unevidencedMinor ? html`; ${money(o.unevidencedMinor, d, c)} recorded without a provider document, not counted` : ''}</small></div>
-  <div class="tile"><span class="label">Over-billing refunded</span><strong>${money(o.refundedMinor, d, c)}</strong><small>credited back to customers</small></div>
-  <div class="tile"><span class="label">Usage in latest run</span><strong>${o.totalLedgerUnits ?? '—'}</strong><small>${(o.lastRun as RunRow & { unit?: string | null }).unit ?? 'units'}, ${o.lastRun.summary.customers} customers</small></div>
+  if (!o.lastRun) return html`<header class="page-head"><h1>Reports</h1><p class="sub">Revenue exposure, recovery and trends, across billing periods.</p></header><p class="empty-note">Reports fill in once the first reconciliation is uploaded. <a href="${base}">See how to start</a>.</p>`;
+  return html`<header class="page-head"><h1>Reports</h1><p class="sub">Revenue exposure, recovery and trends across billing periods, as of the latest reconciliation (${period(o.lastRun.period_start, o.lastRun.period_end)}). Amounts in ${(c ?? '').toUpperCase()}.</p></header>
+<div class="toolbar no-print"><span class="muted">Download:</span>
+  <a class="btn ghost" href="${base}/discrepancies.csv">All findings (CSV)</a>
+  <a class="btn ghost" href="${base}/charges.csv" title="Open, confirmed findings to bill or credit by hand">Charges to bill (CSV)</a>
+  <a class="btn ghost" href="${base}/close">Month-end close</a>
+  ${extra.auditHref ? html`<a class="btn ghost" href="${extra.auditHref}">Audit log</a>` : ''}
 </div>
-${trendChart(extra.trend ?? [], d, c)}
-${top.length ? html`<h2>Top causes</h2>
-<ol class="causes">${top.map((g) => html`<li><a href="${base}/discrepancies?active=1&amp;group=${g.group_id}">${causeTitle(g)}</a><br>${causeMoney(g, d, c)}</li>`)}</ol>` : ''}${smallNote}
-<p><a class="btn" href="${base}/discrepancies?active=1">Review open discrepancies</a></p>
-${anomalies.length ? html`<h2>Unusual usage, ${period(anomalies[0]!.period_start, anomalies[0]!.period_end)}</h2>${anomaliesTable(anomalies, extra.canReview && extra.csrf ? { base, csrf: extra.csrf } : undefined)}` : ''}
-<h2>Recent runs</h2>
-${runsTable(base, runs.slice(0, 10))}`;
+${extra.exposure ? riskSection(base, extra.exposure, d, extra.now) : ''}
+${trendChart(extra.trend, d, c)}
+${closeTimeline(o.lastRun, extra.now)}
+${coverageSection(o.lastRun, extra.orgCoverageHref)}
+<h2>Recent reconciliations</h2>
+${runsTable(base, extra.runs.slice(0, 10))}`;
 }
 
 function runsTable(base: string, runs: RunRow[]): Raw {
-  if (runs.length === 0) return html`<p class="muted">No runs yet.</p>`;
+  if (runs.length === 0) return html`<p class="empty-note">No reconciliations yet. Each one appears here when <code>billconcile assure --upload</code> runs, or the Stripe scan does.</p>`;
   return html`<div class="scroll"><table>
-<thead><tr><th>Uploaded</th><th>Period</th><th class="num">Customers</th><th class="num">Findings</th><th class="num">New</th><th class="num">Confirmed under</th><th class="num">Confirmed over</th></tr></thead>
+<thead><tr><th>Uploaded</th><th>Billing period</th><th>Result</th><th class="num">Customers</th><th class="num">Confirmed, not billed</th><th class="num">Confirmed, over-billed</th></tr></thead>
 <tbody>${runs.map((r) => html`<tr>
-  <td><a href="${base}/runs/${r.id}">${when(r.uploaded_at)}</a></td><td>${period(r.period_start, r.period_end)}</td>
-  <td class="num">${r.summary.customers}</td><td class="num">${r.summary.discrepancies}</td><td class="num">${r.new_count || ''}</td>
+  <td class="nowrap"><a href="${base}/runs/${r.id}">${when(r.uploaded_at)}</a></td><td class="nowrap">${period(r.period_start, r.period_end)}</td>
+  <td>${r.summary.discrepancies === 0 ? html`<span class="tag ok">No discrepancies</span>` : html`${r.summary.discrepancies} finding${r.summary.discrepancies === 1 ? '' : 's'}${r.new_count ? html`, <b>${r.new_count} new</b>` : ''}`}</td>
+  <td class="num">${r.summary.customers}</td>
   <td class="num">${impact(r.summary.confirmedUnderBilledMinor, r.minor_unit_digits, r.currency)}</td>
   <td class="num">${impact(-r.summary.confirmedOverBilledMinor, r.minor_unit_digits, r.currency)}</td>
 </tr>`)}</tbody></table></div>`;
@@ -180,7 +151,11 @@ function runsTable(base: string, runs: RunRow[]): Raw {
 export interface FailureRow { id: string; reported_at: Date; period_start: Date | null; period_end: Date | null; message: string; cli_version: string | null }
 
 export function runsPage(base: string, runs: RunRow[], failures: FailureRow[] = []): Raw {
-  return html`<h1>Runs</h1>${runsTable(base, runs)}
+  const latest = runs[0];
+  const failedSince = latest ? failures.filter((f) => new Date(f.reported_at) > new Date(latest.uploaded_at)) : failures;
+  return html`<header class="page-head"><h1>Reconciliations</h1><p class="sub">Each time Billconcile compared your usage records with what your billing provider counted and invoiced: when, for which period, and what it found. A reconciliation with no discrepancies means everything it checked was billed.</p></header>
+${failedSince.length ? html`<p class="status-line fail" role="status"><b>${failedSince.length} run${failedSince.length === 1 ? '' : 's'} failed since the last successful upload.</b> <span class="mono">${failedSince[0]!.message}</span> <a href="${base}/connect">Integrations</a></p>` : ''}
+${runsTable(base, runs)}
 ${failures.length ? html`<h2>Failed runs</h2>
 <p class="muted">Runs that stopped before they could upload a report, as reported by the CLI.</p>
 <div class="scroll"><table><thead><tr><th>When</th><th>Period</th><th>Error</th></tr></thead>
@@ -195,7 +170,7 @@ export interface AnomalyRow {
 /** The columns every anomaly list selects. */
 export const ANOMALY_COLUMNS = 'customer, kind, previous, current, change_pct, period_start, period_end, baseline_periods, review, review_note, reviewed_at';
 
-function anomaliesTable(rows: AnomalyRow[], review?: { base: string; csrf: string; back?: string }): Raw {
+export function anomaliesTable(rows: AnomalyRow[], review?: { base: string; csrf: string; back?: string }): Raw {
   const what: Record<string, string> = { stopped: 'stopped', dropped: 'fell', spiked: 'jumped', submitted_stopped: 'stopped reaching the provider', submitted_dropped: 'fell at the provider' };
   const reviewed = (a: AnomalyRow) => html`<span class="chip">${a.review === 'problem' ? 'A problem' : 'Expected'}</span>${a.reviewed_at ? html` <span class="muted">${when(a.reviewed_at)}</span>` : ''}${a.review_note ? html`<br><span class="muted">${a.review_note}</span>` : ''}`;
   const form = (a: AnomalyRow) => html`<form method="post" action="${review!.base}/anomalies/review" class="inline">${csrfField(review!.csrf)}
@@ -227,7 +202,7 @@ ${c.notes.length ? html`<ul>${c.notes.map((n) => html`<li>${n}</li>`)}</ul>` : '
 }
 
 /** On the overview, while the latest run's invoice is still open. */
-function closeBanner(base: string, r: RunRow, now: Date): Raw {
+export function closeBanner(base: string, r: RunRow, now: Date): Raw {
   const c = r.close;
   if (!c || c.state === 'closed' || Date.parse(c.closesAt) <= now.getTime() || c.fixable.length === 0) return html``;
   const P = PROVIDER[c.provider ?? ''] ?? 'The provider';
@@ -238,7 +213,7 @@ ${c.fixable.length} finding${c.fixable.length === 1 ? '' : 's'}${c.fixableUnderM
 
 export function runPage(base: string, r: RunRow & { warnings: string[]; not_checked: string[] }, anomalies: AnomalyRow[] = [], review?: { csrf: string }): Raw {
   const s = r.summary;
-  return html`<h1>Run ${when(r.uploaded_at)}</h1>
+  return html`<header class="page-head"><h1>Reconciliation for ${period(r.period_start, r.period_end)}</h1><p class="sub">Uploaded ${when(r.uploaded_at)}. ${s.discrepancies === 0 ? 'No discrepancies: everything this run compared was billed as recorded.' : `${s.discrepancies} finding${s.discrepancies === 1 ? '' : 's'}, ${r.new_count} new.`}</p></header>
 <dl class="facts">
   <dt>Period</dt><dd>${period(r.period_start, r.period_end)}</dd>
   <dt>Generated</dt><dd>${when(r.generated_at)}${r.cli_version ? ` · CLI ${r.cli_version}` : ''}</dd>

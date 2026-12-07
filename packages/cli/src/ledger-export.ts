@@ -45,7 +45,12 @@ async function defaultPg(connectionString: string): Promise<PgClient> {
   return new Client({ connectionString, application_name: 'billconcile-ledger-export' });
 }
 
-function csvCell(v: unknown): string {
+/**
+ * A cell of the usage export, written exactly as the database gave it: this file is read back by Billconcile, not
+ * opened in a spreadsheet, so values are not changed the way core's csvCell changes them (a leading apostrophe on
+ * formula-like text would alter customer and event IDs).
+ */
+function exportCell(v: unknown): string {
   if (v === null || v === undefined) return '';
   const s = v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v);
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -81,10 +86,10 @@ export async function exportLedger(opts: {
       const r = await client.query({ text: `FETCH ${batch} FROM billconcile_ledger`, rowMode: 'array' });
       if (columns === null) {
         columns = (r.fields ?? []).map((f) => f.name);
-        opts.write(`${columns.map(csvCell).join(',')}\n`);
+        opts.write(`${columns.map(exportCell).join(',')}\n`);
       }
       if (r.rows.length === 0) break;
-      opts.write(r.rows.map((row) => `${(row as unknown[]).map(csvCell).join(',')}\n`).join(''));
+      opts.write(r.rows.map((row) => `${(row as unknown[]).map(exportCell).join(',')}\n`).join(''));
       rows += r.rows.length;
       if (r.rows.length < batch) break;
     }
@@ -201,9 +206,9 @@ export async function exportWarehouse(opts: {
         const [data, next, response] = await job.getQueryResults({ maxResults: batch, autoPaginate: false, ...(pageToken ? { pageToken } : {}) });
         if (columns === null) {
           columns = response?.schema?.fields?.map((f) => f.name) ?? Object.keys(data[0] ?? {});
-          opts.write(`${columns.map(csvCell).join(',')}\n`);
+          opts.write(`${columns.map(exportCell).join(',')}\n`);
         }
-        opts.write(data.map((r) => `${columns!.map((c) => csvCell(bqValue(r[c]))).join(',')}\n`).join(''));
+        opts.write(data.map((r) => `${columns!.map((c) => exportCell(bqValue(r[c]))).join(',')}\n`).join(''));
         rows += data.length;
         if (!next?.pageToken || data.length === 0) break;
         pageToken = next.pageToken;
@@ -226,11 +231,11 @@ export async function exportWarehouse(opts: {
     // One statement per call (the driver's default): an extra condition cannot add a second, writing statement.
     const stmt = await run(conn, select, true);
     const columns = (stmt.getColumns() ?? []).map((c) => c.getName());
-    opts.write(`${columns.map(csvCell).join(',')}\n`);
+    opts.write(`${columns.map(exportCell).join(',')}\n`);
     let rows = 0;
     let buf: string[] = [];
     for await (const r of stmt.streamRows()) {
-      buf.push(`${columns.map((c) => csvCell(r[c])).join(',')}\n`);
+      buf.push(`${columns.map((c) => exportCell(r[c])).join(',')}\n`);
       rows++;
       if (buf.length >= batch) { opts.write(buf.join('')); buf = []; }
     }

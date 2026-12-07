@@ -11,7 +11,7 @@ import { checkLagoDrift, importLagoPlan } from '@billconcile/providers';
 import { checkStripeDrift } from '@billconcile/stripe';
 import { makeStripeClient } from './assure.js';
 import { PROVIDERS } from './providers.js';
-import { EXIT, type Io } from './io.js';
+import { EXIT, type Io, nowOf } from './io.js';
 
 export const PRICE_PROVIDERS = ['stripe', 'metronome', 'lago'] as const;
 type PriceProvider = (typeof PRICE_PROVIDERS)[number];
@@ -46,7 +46,7 @@ export function registerPricingCommands(program: Command, io: Io, defaultConfig:
       let result: DriftResult;
       try {
         if (provider === 'stripe') result = await checkStripeDrift(makeStripeClient(io, Boolean(opts.allowLiveRead)), file, plans);
-        else if (provider === 'metronome') result = await checkMetronomeDrift(metronome(io, Boolean(opts.allowLiveRead)), file, { at: opts.at ?? (io.now?.() ?? new Date()).toISOString(), ...plans });
+        else if (provider === 'metronome') result = await checkMetronomeDrift(metronome(io, Boolean(opts.allowLiveRead)), file, { at: opts.at ?? nowOf(io).toISOString(), ...plans });
         else result = await checkLagoDrift(lago(io, Boolean(opts.allowLiveRead)), file, plans);
       } catch (err) {
         if (err instanceof Error && /^No plan is linked/.test(err.message)) throw new ConfigError(err.message);
@@ -78,7 +78,7 @@ export function registerPricingCommands(program: Command, io: Io, defaultConfig:
         if (opts.from === 'metronome' && (!a || !b)) throw new ConfigError(`--plan ${arg}: Metronome needs <rate card id>:<product id>`);
         try {
           imported[name] = opts.from === 'metronome'
-            ? await importMetronomePlan(metronome(io, Boolean(opts.allowLiveRead)), a!, b!, opts.at ?? (io.now?.() ?? new Date()).toISOString())
+            ? await importMetronomePlan(metronome(io, Boolean(opts.allowLiveRead)), a!, b!, opts.at ?? nowOf(io).toISOString())
             : await importLagoPlan(lago(io, Boolean(opts.allowLiveRead)), a!, b);
         } catch (err) {
           // A price Billconcile cannot express, or one that is missing: say so plainly. API and safety errors pass.

@@ -14,6 +14,7 @@
  * draft's total can be lower than what it will bill.
  */
 import type { StripeClient } from './client.js';
+import { isoFromUnix } from '@billconcile/core';
 
 interface DraftLine {
   id: string;
@@ -64,7 +65,7 @@ export interface DraftsResult {
 export const DRAFTS_VERIFICATION_NOTE = "Finalization times are Stripe's own (automatically_finalizes_at). A draft's usage lines are recomputed when it finalizes, so usage sent now does not show on the draft yet, but is billed on it (checked in test mode, 2026-12-05).";
 
 const ref = (v: string | { id: string } | null | undefined) => (v == null ? '' : typeof v === 'string' ? v : v.id);
-const iso = (unix: number) => new Date(unix * 1000).toISOString().replace('.000Z', 'Z');
+const iso = isoFromUnix;
 
 /**
  * `testClock`: drafts of the customers on one test clock, at the clock's time. Stripe leaves test-clock invoices out

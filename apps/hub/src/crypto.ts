@@ -2,11 +2,20 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
-/** 256 bits of randomness as base62, with a prefix that says what the secret is (helps secret scanners). */
+const SECRET_CHARS = 43;
+
+/**
+ * 43 base62 characters, each uniformly random (256 bits in all), with a prefix that says what the secret is (helps
+ * secret scanners). Bytes of 248 and above are thrown away: 248 is the largest multiple of 62 a byte can hold, so
+ * `b % 62` over the rest favours no character.
+ */
 export function newSecret(prefix: string): string {
-  const bytes = randomBytes(43);
   let out = '';
-  for (const b of bytes) out += ALPHABET[b % 62];
+  while (out.length < SECRET_CHARS) {
+    for (const b of randomBytes(SECRET_CHARS)) {
+      if (b < 248 && out.length < SECRET_CHARS) out += ALPHABET[b % 62];
+    }
+  }
   return `${prefix}${out}`;
 }
 

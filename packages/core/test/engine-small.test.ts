@@ -55,7 +55,7 @@ describe('layer 1: the ledger', () => {
   it('counts rows without a time as in the period, and says how many (rows summed while reading count as many)', () => {
     const { ctx, totals } = ledgerOf([{ customer: 'a', quantity: '2', count: 3 }, { customer: 'a', quantity: '1' }]);
     expect(totals).toEqual({ a: '3' });
-    expect(ctx.warnings).toEqual(['4 ledger rows have no timestamp and were assumed to fall in the period.']);
+    expect(ctx.warnings).toEqual(['4 ledger rows have no timestamp and were assumed to fall in the period; differences they could explain are reported to investigate, never as confirmed.']);
     expect(ledgerOf([{ customer: 'a', quantity: '1', timestamp: '2026-01-02T00:00:00Z' }]).ctx.warnings).toEqual([]);
   });
 

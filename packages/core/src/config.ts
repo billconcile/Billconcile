@@ -354,7 +354,8 @@ export function parseTestFileText(text: string, sourceName = 'config', format: '
   return parseTestFile(raw, sourceName, opts);
 }
 
-export function resolveMeter(file: TestFile, s: ScenarioDef): MeterConfig {
+/** The meter in force: the file's, or with a scenario, the file's with that scenario's overrides. */
+export function resolveMeter(file: TestFile, s: Pick<ScenarioDef, 'meter'> = {}): MeterConfig {
   const strip = <T extends object>(o: T | undefined): Partial<T> =>
     Object.fromEntries(Object.entries(o ?? {}).filter(([k, v]) => v !== undefined && k !== 'profile')) as Partial<T>;
   // Precedence: profile defaults < file meter < scenario meter. The scenario may also switch profile.

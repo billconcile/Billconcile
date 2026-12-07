@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Test your billing code: recorder and scenarios · Billconcile</title>
+  <meta name="description" content="Run your tests under a local stand-in for the billing provider, assert what each customer should owe, pin results with a baseline and test webhooks.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/styles.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Billconcile
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#offer">Product</a>
+        <a href="/pricing/">Pricing</a>
+        <a href="/docs/" aria-current="true">Docs</a>
+        <a href="/guides/">Guides</a>
+        <a href="/providers/">Providers</a>
+      </nav>
+      <div class="site-actions">
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        <a class="btn btn-small" href="/try/">Try it</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <main id="main" class="prose">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Test your billing code</span></nav>
+      <h1>Test your billing code</h1>
+      <p class="lede">Run your app's own tests under a local server that stands in for the billing provider, and assert in those tests what each customer should owe. Hand-written events test your billing rules. Recorded events test your code.</p>
+      <!-- on-this-page -->
+
+      <h2 id="recorded">Test what your app sends</h2>
+      <p>The typical setup has four parts:</p>
+      <ol>
+        <li>Import your plans (<a href="/docs/rules/#import">Import plans</a>).</li>
+        <li>Run your tests under the recorder.</li>
+        <li>Assert in those tests what each customer should owe.</li>
+        <li>Add <code>billconcile stripe drift</code> to CI to catch prices edited in Stripe.</li>
+      </ol>
+      <p>The billing assertions go in your app's own tests, in any language. Run them under <code>billconcile record</code>, a local server that stands in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar, with your meter and plans:</p>
+<pre class="code">npx billconcile record -o recordings/usage.jsonl --config billing-tests.yml -- pytest</pre>
+      <p>Point your billing SDK's base URL at <code>BILLCONCILE_RECORDER_URL</code>: for example <code>stripe.api_base</code> in Python and Ruby, <code>Stripe.overrideApiBase</code> in Java, a custom backend URL in Go, or <code>Metronome(base_url=...)</code>.</p>
+      <p>Then each test injects the failure it is about, drives your code, and asks what the provider would bill:</p>
+<pre class="code"><span class="k">def</span> test_retry_after_a_lost_response_is_billed_once(self):
+    post("/__billconcile/reset", {"loseResponses": [2]})   <span class="c"># accepted, response lost</span>
+    reporter.record_request("cus_a", "r1", units=1)
+    reporter.record_request("cus_a", "r2", units=2)
+    result = post("/__billconcile/expect", {"expect": {"customers": {"cus_a": {"usage": 3}}}})
+    <span class="k">assert</span> result["passed"], result["report"]</pre>
+
+      <h3 id="recorder-endpoints">Recorder endpoints</h3>
+      <dl class="defs">
+        <div><dt><code>POST /__billconcile/reset</code></dt><dd><p>Start a fresh session, as if against a new account. It takes optional faults, numbered from the session's first usage request:</p>
+          <pre class="code">{"loseResponses": [n], "failRequests": [n], "timeoutRequests": [n],
+ "rateLimitRequests": [n], "delayRequests": {"n": seconds},
+ "outages": [{"from": iso, "to": iso}], "preset": name}</pre>
+          <ul>
+            <li>A delayed request arrives that much later, so later requests overtake it: out-of-order delivery and backfills.</li>
+            <li>A timed-out request hangs until the client gives up.</li>
+            <li>A rate-limited request gets 429.</li>
+            <li>An outage refuses every request in its window (by the recorder's clock).</li>
+          </ul>
+          <p>Presets: <code>lost-response</code>, <code>server-error</code>, <code>timeout</code>, <code>rate-limited</code>, <code>late-delivery</code>, <code>flaky-network</code>.</p></dd></div>
+        <div><dt><code>POST /__billconcile/expect</code></dt><dd><code>{"expect": {...}}</code>, the same shape as a scenario's <code>expect</code>, with optional <code>plan</code>, <code>period</code> and <code>name</code>. Returns <code>passed</code>, <code>mismatches</code>, <code>hints</code> and a printable <code>report</code>.</dd></div>
+        <div><dt><code>GET /__billconcile/bill</code></dt><dd>What each customer would be billed so far, and why any event was not counted.</dd></div>
+        <div><dt><code>PUT /__billconcile/clock</code></dt><dd><code>{"now": "&lt;ISO&gt;"}</code>, for tests that fake time.</dd></div>
+      </dl>
+      <p>A lost response is recorded and then the connection drops, which is the case that double-bills. Anything that is not a usage request gets a 404, so nothing is silently faked.</p>
+      <p>With no period, the whole session is one billing period. The server listens on 127.0.0.1 only, and the command's exit code is your test run's.</p>
+
+      <h3 id="events-file">Assert in the scenario file instead</h3>
+      <p>The recording is also written to the <code>-o</code> file, and a scenario reads it with <code>eventsFile: recordings/usage.jsonl</code>. That keeps the expectation away from the test that produced the traffic, so the two must be kept in sync by hand.</p>
+      <p>Recorded files load only in the CLI and the GitHub Action, not in the playground. Node apps can also record in-process with <code>createRecorder</code> from <code>@billconcile/recorder</code>.</p>
+
+      <h2 id="scenario-file">Scenario file</h2>
+      <p>A file has a meter, named plans, and scenarios. Unknown keys are rejected, so a typo such as <code>expected:</code> fails loudly instead of being ignored.</p>
+<pre class="code"><span class="k">version:</span> 1
+<span class="k">meter:</span>
+  <span class="k">eventName:</span> api_call
+  <span class="k">aggregation:</span> sum              <span class="c"># sum | count | last</span>
+<span class="k">plans:</span>
+  <span class="k">pro:</span>
+    <span class="k">currency:</span> usd
+    <span class="k">baseFee:</span> "29"
+    <span class="k">includedUnits:</span> 10000
+    <span class="k">usage:</span>
+      <span class="k">type:</span> graduated           <span class="c"># per_unit | package | graduated | volume</span>
+      <span class="k">tiers:</span>
+        - { upTo: 90000, unitPrice: "0.001" }
+        - { upTo: inf, unitPrice: "0.0008" }
+<span class="k">scenarios:</span>
+  - <span class="k">name:</span> retried request is billed once
+    <span class="k">plan:</span> pro
+    <span class="k">period:</span> { start: "2026-01-01T00:00:00Z", end: "2026-02-01T00:00:00Z" }
+    <span class="k">defaults:</span> { customer: cus_a }
+    <span class="k">credits:</span> { cus_a: "5" }      <span class="c"># optional</span>
+    <span class="k">events:</span>
+      - { id: evt_1, idempotencyKey: req_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z" }
+      - { id: evt_2, idempotencyKey: req_1, quantity: 100, timestamp: "2026-01-05T10:00:00Z", receivedAt: "2026-01-05T10:00:30Z" }
+    <span class="k">expect:</span>
+      <span class="k">usage:</span> 100
+      <span class="k">total:</span> "24.00"
+      <span class="k">events:</span> { counted: 1, duplicate: 1 }</pre>
+      <div class="callout">Write money as quoted decimals (<code>"0.001"</code>) so they stay exact. Timestamps need a timezone (<code>Z</code> or <code>+02:00</code>), so results never depend on the machine's local time.</div>
+
+      <h3 id="event-fields">Event fields</h3>
+      <dl class="defs">
+        <div><dt><code>id</code> <small>Required</small></dt><dd>Your event ID. Used to detect duplicates unless <code>idempotencyKey</code> is set.</dd></div>
+        <div><dt><code>timestamp</code> <small>Required</small></dt><dd>When the usage happened. Decides the billing period.</dd></div>
+        <div><dt><code>quantity</code> <small>Optional</small></dt><dd>Defaults to 1. Decimal strings or numbers.</dd></div>
+        <div><dt><code>customer</code> <small>Optional with a default customer</small></dt><dd>Required unless the scenario sets <code>defaults.customer</code>.</dd></div>
+        <div><dt><code>receivedAt</code> <small>Optional</small></dt><dd>When the platform received it. Defaults to <code>timestamp</code>. Drives arrival order, dedupe and lateness.</dd></div>
+        <div><dt><code>idempotencyKey</code> <small>Optional</small></dt><dd>The dedupe identifier (Stripe calls it <code>identifier</code>). Retries must reuse it.</dd></div>
+        <div><dt><code>eventName</code> <small>Optional</small></dt><dd>Defaults to the meter's. A different name is rejected.</dd></div>
+        <div><dt><code>cancels</code> <small>Optional</small></dt><dd>Makes the event a correction: it cancels the earlier event with this identifier (Stripe's meter event adjustment). No customer or quantity needed.</dd></div>
+      </dl>
+      <p>How a period is priced and how events are treated is in <a href="/docs/rules/">Pricing and event rules</a>.</p>
+
+      <h2 id="assertions">Assertions</h2>
+      <p>For a single customer, put <code>usage</code>, <code>billableUnits</code> and <code>total</code> directly under <code>expect</code>. For several customers, use <code>expect.customers</code>; a listed customer with no events is still billed, so base fees are checked too.</p>
+<pre class="code"><span class="k">expect:</span>
+  <span class="k">customers:</span>
+    <span class="k">cus_a:</span> { usage: 100, total: "1.00" }
+    <span class="k">cus_idle:</span> { total: "0.00" }
+  <span class="k">events:</span> { counted: 1, duplicate: 0, rejected: 0, late: 0, outside_period: 0 }
+  <span class="k">eventStatus:</span> { evt_1: [counted, duplicate], evt_late: late }</pre>
+      <p>With <code>expect.customers</code>, usage attributed to any customer you did not list fails the scenario, so misattribution cannot pass silently. <code>eventStatus</code> pins the exact outcome of each event; counts alone can hide two mistakes that cancel out. Outcomes are <code>counted</code>, <code>duplicate</code>, <code>rejected</code>, <code>outside_period</code>, <code>late</code>, <code>cancelled</code> (removed by a correction) and <code>adjustment</code> (the correction itself).</p>
+      <p>When usage is short and no dropped event accounts for it, the failure says the usage was never sent: revenue leakage, usually an error swallowed after retries ran out.</p>
+      <p>Amounts compare as numbers, so <code>1</code> equals <code>"1.00"</code>. A failure shows each wrong value with its difference and the likely causes: retries with different identifiers, identifiers reused after the dedupe window, late or out-of-period events, rejected events, or a pure pricing difference.</p>
+
+      <h2 id="baselines">Baselines</h2>
+      <p>Expectations check what you decided a scenario should cost. A baseline catches everything else: any change to totals or usage for every scenario and customer.</p>
+<pre class="code">billconcile run -b billing-baseline.json -u   <span class="c"># create or accept; commit the file</span>
+billconcile run -b billing-baseline.json      <span class="c"># fails if anything moved</span>
+billconcile run -b billing-baseline.json -t 5 <span class="c"># allow up to 5% change</span></pre>
+      <ul>
+        <li>A change away from zero always fails, whatever the tolerance.</li>
+        <li>With <code>--only</code>, <code>-u</code> updates just those scenarios and keeps the rest. Scenarios deleted from the config are dropped from the baseline.</li>
+        <li>New or removed scenarios and customers are reported but do not fail the run.</li>
+        <li>The file is sorted JSON without timings, so its diff in a pull request shows exactly which invoices changed.</li>
+      </ul>
+
+      <h2 id="webhooks">Webhook failures</h2>
+      <p>Stripe delivers each webhook event at least once, in any order, and retries until it gets a 2xx. <code>billconcile stripe webhooks</code> plays Stripe against your endpoint in a test environment, with events signed by the endpoint's test secret (<code>STRIPE_WEBHOOK_SECRET</code>), and checks:</p>
+      <ul>
+        <li>a signed event is accepted, quickly;</li>
+        <li>a forged signature, a tampered body and a replayed old signature are refused;</li>
+        <li>an event type the handler doesn't know is still acknowledged.</li>
+      </ul>
+      <p>With two test-only endpoints of your app, <code>--state-url</code> (what the handler did, as JSON) and <code>--reset-url</code>, it also checks:</p>
+      <ul>
+        <li>the same event twice changes nothing;</li>
+        <li>a redelivery after a timed-out delivery changes nothing;</li>
+        <li>an older subscription update arriving late doesn't overwrite a newer one.</li>
+      </ul>
+<pre class="code"><span class="c">$ STRIPE_WEBHOOK_SECRET=whsec_... npx billconcile stripe webhooks --url http://localhost:4242/webhooks \
+    --state-url http://localhost:4242/test/state --reset-url http://localhost:4242/test/reset</span>
+<span class="f">✗</span> the same event twice changes nothing: state after one delivery: {"paidInvoices":1}; after two: {"paidInvoices":2}
+    → Record each event ID you have processed and skip repeats, answering 2xx.</pre>
+      <p>Signed events can trigger real side effects, so only local and private addresses are accepted unless you pass <code>--test-environment</code>. A reference handler that passes every check is in <a href="https://github.com/billconcile/Billconcile/tree/main/examples/webhook-handler"><code>examples/webhook-handler</code></a>.</p>
+
+      <h2 id="github-action">GitHub Action</h2>
+      <p><strong>Coming at launch:</strong> the action is published with the first npm release of the CLI, and the example below works from then on. The daily revenue check needs no action: a scheduled workflow runs <code>npx billconcile assure</code> (see <a href="/guides/run-it-every-day/">Run it every day</a>).</p>
+<pre class="code"><span class="k">permissions:</span>
+  <span class="k">contents:</span> read
+  <span class="k">pull-requests:</span> write   <span class="c"># only for the PR comment</span>
+<span class="k">jobs:</span>
+  <span class="k">billing:</span>
+    <span class="k">runs-on:</span> ubuntu-latest
+    <span class="k">steps:</span>
+      - <span class="k">uses:</span> actions/checkout@v5
+      - <span class="k">uses:</span> billconcile/action@v1
+        <span class="k">with:</span>
+          <span class="k">config:</span> billing-tests.yml
+          <span class="k">baseline:</span> billing-baseline.json</pre>
+      <dl class="defs">
+        <div><dt><code>config</code> <small>Default: <code>billing-tests.yml</code></small></dt><dd>Scenario file.</dd></div>
+        <div><dt><code>baseline</code> <small>Default: none</small></dt><dd>Baseline JSON. Changes beyond the tolerance fail the check.</dd></div>
+        <div><dt><code>tolerance</code> <small>Default: <code>0</code></small></dt><dd>Allowed percent change.</dd></div>
+        <div><dt><code>comment</code> <small>Default: <code>true</code></small></dt><dd>One PR comment, created only when something failed or changed, then kept up to date.</dd></div>
+        <div><dt><code>junit-path</code> <small>Default: <code>billconcile-results.xml</code></small></dt><dd>JUnit report location; empty to skip.</dd></div>
+        <div><dt><code>working-directory</code> <small>Default: <code>.</code></small></dt><dd>Base directory for the paths.</dd></div>
+      </dl>
+      <p>Outputs: <code>passed</code>, <code>failed</code>, <code>errored</code>, <code>regressions</code>, <code>invoices-changed</code>, <code>largest-change</code>, <code>junit-path</code>.</p>
+      <p>On pull requests from forks the token is read-only; the action warns and the check still reflects only your billing tests. For GitLab CI, see <a href="/guides/test-your-integration/#ci">Test your integration</a>.</p>
+      <!-- docs-pager -->
+    </main>
+    <!-- docs-nav -->
+  </div>
+
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Billconcile
+        </a>
+        <p>Usage-based billing reconciliation. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#offer">What you get</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/try/">Try it</a>
+          <a href="/providers/">Providers</a>
+        </div>
+        <div>
+          <span class="foot-title">Learn</span>
+          <a href="/docs/">Docs</a>
+          <a href="/guides/">Guides</a>
+          <a href="/guides/quick-start-stripe/">Quick start: Stripe</a>
+          <a href="/guides/usage-based-billing-reconciliation/">Reconciliation checklist</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/trust/">Trust</a>
+          <a href="/privacy/">Privacy</a>
+          <a href="/support/">Support</a>
+          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        </div>
+      </nav>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
+    </div>
+  </footer>
+</body>
+</html>

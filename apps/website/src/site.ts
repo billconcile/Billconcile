@@ -1,4 +1,5 @@
-// Shared behavior for every page: waitlist forms, copy buttons, and the docs table of contents.
+// Shared behavior for every page: the small-screen menu, waitlist forms, copy buttons, and the docs table of contents.
+import { DOCS_MOVED } from './docs-moved';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -73,6 +74,42 @@ function initCopyButtons(): void {
   });
 }
 
+/**
+ * Folded sections (a provider's facts). A link to one opens it, and "open every…" opens or closes them all. Without
+ * this script each still opens with a tap, and the button stays hidden.
+ */
+function initDetails(): void {
+  const openTarget = () => {
+    const raw = location.hash.slice(1);
+    let id = raw;
+    try { id = decodeURIComponent(raw); } catch { /* a malformed escape (#%E0): look the hash up as written */ }
+    const el = id ? document.getElementById(id) : null;
+    const details = el?.closest('details');
+    if (details) details.open = true;
+  };
+  openTarget();
+  addEventListener('hashchange', openTarget);
+  document.querySelectorAll<HTMLButtonElement>('button[data-open-all]').forEach((btn) => {
+    const all = [...document.querySelectorAll<HTMLDetailsElement>(btn.dataset.openAll!)];
+    if (!all.length) return;
+    const label = btn.textContent ?? '';
+    btn.closest<HTMLElement>('[hidden]')?.removeAttribute('hidden');
+    btn.addEventListener('click', () => {
+      const open = !all.every((d) => d.open);
+      all.forEach((d) => (d.open = open));
+      btn.textContent = open ? label.replace(/^Open/, 'Close') : label;
+    });
+  });
+}
+
+/** The documentation was one page once. A link to one of its old sections goes to the page that section moved to. */
+function followMovedDocsLink(): void {
+  if (location.pathname !== '/docs/' || location.hash.length < 2) return;
+  const id = location.hash.slice(1);
+  const target = Object.hasOwn(DOCS_MOVED, id) && !document.getElementById(id) ? DOCS_MOVED[id] : undefined;
+  if (target) location.replace(target);
+}
+
 /** Highlight the docs section currently in view. */
 function initDocsNav(): void {
   const links = [...document.querySelectorAll<HTMLAnchorElement>('.docs-nav a[href^="#"]')];
@@ -94,6 +131,27 @@ function initDocsNav(): void {
   });
 }
 
+/** On small screens the main navigation sits behind the Menu button. Every link is also in the footer, so the site works without this. */
+function initNavToggle(): void {
+  const header = document.querySelector<HTMLElement>('.site-header');
+  const button = header?.querySelector<HTMLButtonElement>('.nav-toggle');
+  if (!header || !button) return;
+  const set = (open: boolean) => {
+    header.classList.toggle('nav-open', open);
+    button.setAttribute('aria-expanded', String(open));
+  };
+  button.addEventListener('click', () => set(!header.classList.contains('nav-open')));
+  header.querySelectorAll('.site-nav a').forEach((a) => a.addEventListener('click', () => set(false)));
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !header.classList.contains('nav-open')) return;
+    set(false);
+    button.focus();
+  });
+}
+
+followMovedDocsLink();
+initNavToggle();
 initSignupForms();
 initCopyButtons();
 initDocsNav();
+initDetails();

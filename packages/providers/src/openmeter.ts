@@ -39,8 +39,12 @@ export async function fetchOpenMeterUsage(
   customers: string[],
   period: { start: string; end: string },
   opts: { dimensionKey?: string } = {},
-): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[] }> {
+): Promise<{ totals: Record<string, string>; byValue: Record<string, Record<string, string>>; warnings: string[]; unread: Record<string, string> }> {
   const totals: Record<string, Decimal> = Object.fromEntries(customers.map((c) => [c, new Decimal(0)]));
+  // The meter query answers only for subjects it knows, and says nothing about the others: a subject with no row is
+  // either unused or not a subject at all (a key that differs from your customer ID). Unknown, not zero.
+  const seen = new Set<string>();
+  const partial = new Set<string>();
   const byValue: Record<string, Record<string, string>> = {};
   for (let i = 0; i < customers.length; i += 50) {
     const res = await client.get<{ data: Row[] }>(`/api/v1/meters/${encodeURIComponent(meter)}/query`, {
@@ -49,14 +53,24 @@ export async function fetchOpenMeterUsage(
     });
     for (const r of res.data) {
       const who = r.subject ?? '';
-      if (!(who in totals) || ms(r.windowStart) < ms(period.start) || ms(r.windowEnd) > ms(period.end)) continue;
+      if (!(who in totals)) continue;
+      seen.add(who);
+      if (ms(r.windowStart) < ms(period.start) || ms(r.windowEnd) > ms(period.end)) {
+        // A day that only partly falls in the period: its usage cannot be split, so the total would be short.
+        const straddles = ms(r.windowStart) < ms(period.end) && ms(r.windowEnd) > ms(period.start);
+        if (straddles && Number(r.value) !== 0) partial.add(who);
+        continue;
+      }
       const v = new Decimal(String(r.value));
       totals[who] = totals[who]!.plus(v);
       const g = opts.dimensionKey ? r.groupBy?.[opts.dimensionKey] : undefined;
       if (g) { byValue[g] ??= {}; byValue[g][who] = new Decimal(byValue[g][who] ?? 0).plus(v).toString(); }
     }
   }
-  return { totals: Object.fromEntries(Object.entries(totals).map(([c, v]) => [c, v.toString()])), byValue, warnings: [] };
+  const unread: Record<string, string> = Object.fromEntries(customers.filter((c) => !seen.has(c)).map((c) => [c, 'OpenMeter returned no usage for this subject']));
+  for (const c of partial) unread[c] = 'the period does not start and end on whole UTC days, which OpenMeter\'s daily windows need';
+  const warnings = Object.keys(unread).length ? [`OpenMeter returned no usage for ${Object.keys(unread).length} customer${Object.keys(unread).length === 1 ? '' : 's'} (${Object.keys(unread).slice(0, 5).join(', ')}${Object.keys(unread).length > 5 ? ', ...' : ''}): unused, or not an OpenMeter subject. Not compared.`] : [];
+  return { totals: Object.fromEntries(Object.entries(totals).filter(([c]) => seen.has(c) && !partial.has(c)).map(([c, v]) => [c, v.toString()])), byValue, warnings, unread };
 }
 
 interface Totals { amount: string; chargesTotal?: string; discountsTotal?: string; creditsTotal?: string }
@@ -92,7 +106,7 @@ export async function fetchOpenMeterInvoices(
         if (inv.status === 'draft' || inv.status === 'issuing') { warnings.push(`OpenMeter invoice ${inv.number ?? inv.id} for ${key} is still ${inv.status}; it is not compared until it is issued.`); continue; }
         const digits = currencyDigits(inv.currency);
         let exact = true;
-        const minor = (amount: string | undefined) => { const m = toMinor(amount ?? '0', digits, Decimal); if (m === null) exact = false; return m ?? 0; };
+        const minor = (amount: string | undefined) => { const m = toMinor(amount ?? '0', digits); if (m === null) exact = false; return m ?? 0; };
         const lines: NormalizedInvoiceLine[] = [];
         for (const l of items) {
           const feature = l.featureKey ?? l.rateCard?.featureKey;

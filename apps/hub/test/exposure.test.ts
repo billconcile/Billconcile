@@ -19,8 +19,10 @@ beforeAll(async () => {
 
 describe('revenue at risk dashboard', () => {
   it('leads with confirmed money, keeps potential apart, and splits it by how it can be recovered', async () => {
-    const page = (await b.get(org.base)).text;
-    expect(page).toContain('<h1 id="risk-title">Revenue at risk</h1>');
+    // The detail moved to Reports; the overview leads with the same confirmed figure.
+    expect((await b.get(org.base)).text).toMatch(/Confirmed, not billed<\/dt><dd><a class="figure-value under"[^>]*>300\.00 USD<\/a>/);
+    const page = (await b.get(`${org.base}/reports`)).text;
+    expect(page).toContain('<h2 id="risk-title">Revenue at risk</h2>');
     expect(page).toMatch(/Confirmed, not billed<\/span><strong class="under">300\.00 USD<\/strong>/);
     expect(page).toMatch(/Potential, not billed<\/span><strong>0\.00 USD<\/strong>/);
     expect(page).toContain('never added to the confirmed amount');
@@ -40,7 +42,7 @@ describe('revenue at risk dashboard', () => {
     expect(manual).not.toContain('plan growth prices them');
     expect((await b.get(`${org.base}/discrepancies?active=1&path=credit`)).text).toContain('plan growth prices them at 240.00');
     expect((await b.get(`${org.base}/discrepancies?active=1&path=investigate`)).text).toContain('retry-9f2c');
-    expect((await b.get(`${org.base}/discrepancies?active=1&path=before_close`)).text).toContain('No discrepancies match.');
+    expect((await b.get(`${org.base}/discrepancies?active=1&path=before_close`)).text).toContain('Nothing can be fixed before an invoice closes right now.');
   });
 
   it('serves the same numbers on the API', async () => {
@@ -60,7 +62,7 @@ describe('revenue at risk dashboard', () => {
     const other = await new hub.Browser().signIn('cfo@other.test');
     const o2 = await other.setUp('Other Co');
     expect((await (await hub.api(o2.token, '/api/v1/exposure')).json() as { data: unknown }).data).toBeNull();
-    expect((await other.get(`${o2.base}/discrepancies?active=1&path=manual`)).text).toContain('No discrepancies match.');
+    expect((await other.get(`${o2.base}/discrepancies?active=1&path=manual`)).text).toContain('class="empty-note"');
   });
 
   it('drops a finding the latest run no longer detects, and counts recovered money once it is settled', async () => {

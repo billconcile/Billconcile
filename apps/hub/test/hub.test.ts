@@ -99,6 +99,27 @@ describe('tenant isolation in the database', () => {
     await expect(db.tenant('not-a-uuid', (tx) => tx.query('select 1'))).rejects.toThrow(/invalid organization id/);
   });
 
+  it('every table the tenant role can touch has row-level security and a policy; the rest it cannot touch at all', async () => {
+    // A guard for future migrations: a new table granted to hub_app without row-level security would show every
+    // organization's rows to every other. Tables without it (sessions, passkeys, sign-in links...) are the system role's.
+    const tables = await db.system((tx) => tx.query<{ name: string; rls: boolean; policies: number; tenant: boolean; owned: boolean }>(`
+      select c.relname as name, c.relrowsecurity as rls,
+        (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname)::int as policies,
+        (has_table_privilege('hub_app', c.oid, 'select,insert,update,delete,truncate,references,trigger')
+          or has_any_column_privilege('hub_app', c.oid, 'select,insert,update,references')) as tenant,
+        pg_get_userbyid(c.relowner) = 'hub_app' as owned
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')`));
+    const tenantTables = tables.filter((t) => t.tenant);
+    expect(tenantTables.length).toBeGreaterThan(10);
+    expect(tenantTables.filter((t) => !t.rls || t.policies === 0).map((t) => t.name)).toEqual([]);
+    // The owner of a table bypasses its row-level security unless forced: hub_app must own none.
+    expect(tables.filter((t) => t.owned).map((t) => t.name)).toEqual([]);
+    for (const name of ['sessions', 'passkeys', 'login_tokens', 'auth_flows', 'user_identities', 'security_events', 'webhook_events']) {
+      expect(tables.find((t) => t.name === name), name).toMatchObject({ tenant: false });
+    }
+  });
+
   it('another organization\'s pages are not found, not forbidden', async () => {
     const a = new Browser(); await a.signIn('owner-x@example.com'); const A = await a.setUp('X');
     const b = new Browser(); await b.signIn('outsider@example.com'); await b.setUp('Y');

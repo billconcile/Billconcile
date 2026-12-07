@@ -144,7 +144,7 @@ describe('audit log page and auditors', () => {
   });
 });
 
-describe('audit chain checkpoints and the streamed CSV (review R4)', () => {
+describe('audit chain checkpoints and the streamed CSV', () => {
   it('a page view checks from the last checkpoint; a full check finds what that skips; the CSV has every entry', async () => {
     const owner = await new hub.Browser().signIn('owner@checkpoint.test');
     const org = await owner.setUp('Checkpoint Co');

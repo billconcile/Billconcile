@@ -6,6 +6,8 @@ import {
 
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
 const T = '2026-01-10T12:00:00Z';
+/** A ledger in the period: every row dated T (an undated row is never proof of this period's usage). */
+const dated = (csv: string) => csv.split('\n').map((l, i) => (i === 0 ? `${l},timestamp` : `${l},${T}`)).join('\n');
 const detectedAt = '2026-02-02T00:00:00Z';
 
 // $0.10 per unit after 10 free units: price(u) = max(0, u − 10) × 10 cents. Easy to check by hand.
@@ -118,17 +120,33 @@ describe('reconcileRevenue: provider totals', () => {
 
   it('without events, a provider shortfall is confirmed missing usage', () => {
     const r = reconcileRevenue(base({
-      usage: parseLedger('customer,quantity\ncus_a,100\ncus_b,30', 'l'),
+      usage: parseLedger(dated('customer,quantity\ncus_a,100\ncus_b,30'), 'l'),
       providerTotals: { cus_a: '80', cus_b: '30' },
     }));
     expect(r.discrepancies).toHaveLength(1);
     expect(r.discrepancies[0]).toMatchObject({ category: 'missing_usage', confidence: 'confirmed', customer: 'cus_a', expected: '100', actual: '80', units: '20' });
     expect(r.discrepancies[0]!.impact).toMatchObject({ amountMinor: 200, amount: '2.00', direction: 'under_billed' });
-    expect(r.warnings).toEqual(['2 ledger rows have no timestamp and were assumed to fall in the period.']);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('undated rows are never confirmed: they may belong to another period', () => {
+    const r = reconcileRevenue(base({ usage: parseLedger('customer,quantity\ncus_a,100\ncus_b,30', 'l'), providerTotals: { cus_a: '80', cus_b: '30' } }));
+    expect(r.discrepancies.map((d) => [d.customer, d.category, d.confidence, d.units])).toEqual([['cus_a', 'unexplained_difference', 'investigate', '20']]);
+    expect(r.summary.confirmedUnderBilledMinor).toBe(0);
+    expect(r.warnings).toEqual(['2 ledger rows have no timestamp and were assumed to fall in the period; differences they could explain are reported to investigate, never as confirmed.']);
+  });
+
+  it('a customer with no provider total is unknown, not zero: to investigate, never confirmed', () => {
+    const r = reconcileRevenue(base({ usage: parseLedger(dated('customer,quantity\ncus_a,100\ncus_b,30'), 'l'), providerTotals: { cus_b: '30' }, providerUnread: {} }));
+    expect(r.discrepancies.map((d) => [d.customer, d.cause, d.confidence])).toEqual([['cus_a', 'provider_unread', 'investigate']]);
+    expect(r.customers.find((c) => c.customer === 'cus_a')!.billedUsage).toBeNull();
+    const said = reconcileRevenue(base({ usage: parseLedger(dated('customer,quantity\ncus_a,100'), 'l'), providerTotals: { cus_a: '0' }, providerUnread: { cus_a: 'no such Stripe customer' } }));
+    expect(said.discrepancies[0]!.title).toMatch(/no such Stripe customer/);
+    expect(said.summary.confirmedUnderBilledMinor).toBe(0);
   });
 
   it('respects a tolerance in units', () => {
-    const r = reconcileRevenue(base({ usage: parseLedger('customer,quantity\ncus_a,100', 'l'), providerTotals: { cus_a: '99' }, tolerance: '1' }));
+    const r = reconcileRevenue(base({ usage: parseLedger(dated('customer,quantity\ncus_a,100'), 'l'), providerTotals: { cus_a: '99' }, tolerance: '1' }));
     expect(r.discrepancies).toEqual([]);
   });
 });
@@ -164,7 +182,7 @@ describe('reconcileRevenue: invoices', () => {
     lines: [{ id: 'il_base', kind: 'base_fee', amountMinor: 2000 }, { id: 'il_usage', kind: 'usage', quantity, amountMinor: usageMinor }],
     totalMinor: 2000 + usageMinor, ...extra,
   });
-  const usage = parseLedger('customer,quantity\ncus_a,150\ncus_b,60\ncus_c,10\ncus_d,40', 'l');
+  const usage = parseLedger(dated('customer,quantity\ncus_a,150\ncus_b,60\ncus_c,10\ncus_d,40'), 'l');
   const r = reconcileRevenue(base({
     plan: tiered,
     usage,
@@ -214,7 +232,7 @@ describe('reconcileRevenue: invoices', () => {
   it('flags a wrong base fee and a wrong currency', () => {
     const r2 = reconcileRevenue(base({
       plan: tiered,
-      usage: parseLedger('customer,quantity\ncus_a,10\ncus_b,10', 'l'),
+      usage: parseLedger(dated('customer,quantity\ncus_a,10\ncus_b,10'), 'l'),
       invoices: [
         { ...inv('cus_a', '10', 100), lines: [{ id: 'b', kind: 'base_fee', amountMinor: 2500 }, { id: 'u', kind: 'usage', quantity: '10', amountMinor: 100 }] },
         inv('cus_b', '10', 100, { currency: 'eur' }),
@@ -228,7 +246,7 @@ describe('reconcileRevenue: invoices', () => {
 
   it('compares the minimum top-up, and says how much discounts and credits took off', () => {
     const withMin = { name: 'min', model: { currency: 'usd', minimumCharge: '50', usage: { type: 'per_unit' as const, unitPrice: '1' } } };
-    const ledger = parseLedger('customer,quantity\ncus_a,10\ncus_b,10\ncus_c,10\ncus_d,80', 'l');
+    const ledger = parseLedger(dated('customer,quantity\ncus_a,10\ncus_b,10\ncus_c,10\ncus_d,80'), 'l');
     const line = (c: string, extra: NormalizedInvoice['lines']) => ({ id: `in_${c}`, customer: c, period, currency: 'usd', source: 'test', totalMinor: 0,
       lines: [{ id: 'u', kind: 'usage' as const, quantity: c === 'cus_d' ? '80' : '10', amountMinor: c === 'cus_d' ? 8000 : 1000 }, ...extra] });
     const r4 = reconcileRevenue(base({
@@ -248,7 +266,7 @@ describe('reconcileRevenue: invoices', () => {
   });
 
   it('uses invoice usage as what was billed when nothing else is given', () => {
-    const r3 = reconcileRevenue(base({ plan: tiered, usage: parseLedger('customer,quantity\ncus_a,150', 'l'), invoices: [inv('cus_a', '120', 1100)] }));
+    const r3 = reconcileRevenue(base({ plan: tiered, usage: parseLedger(dated('customer,quantity\ncus_a,150'), 'l'), invoices: [inv('cus_a', '120', 1100)] }));
     expect(r3.discrepancies.map((d) => [d.category, d.units ?? d.expected, d.impact.amountMinor])).toEqual([
       ['missing_usage', '30', 150], // price(150) − price(120) = 30 × 5¢
     ]);
@@ -256,7 +274,7 @@ describe('reconcileRevenue: invoices', () => {
 });
 
 describe('applyPreviousReport', () => {
-  const usage = parseLedger('customer,quantity\ncus_a,100\ncus_b,50', 'l');
+  const usage = parseLedger(dated('customer,quantity\ncus_a,100\ncus_b,50'), 'l');
   const first = reconcileRevenue(base({ usage, providerTotals: { cus_a: '80', cus_b: '40' } }));
 
   it('keeps status, note and first detection for the same finding; lists findings that went away', () => {
@@ -274,7 +292,7 @@ describe('applyPreviousReport', () => {
 
 describe('formatAssurance', () => {
   it('leads with money, separates confirmed from potential, and says what was not checked', () => {
-    const r = reconcileRevenue(base({ usage: parseLedger('customer,quantity\ncus_a,100', 'l'), providerTotals: { cus_a: '80' }, providerSource: 'stripe meter mtr_1' }));
+    const r = reconcileRevenue(base({ usage: parseLedger(dated('customer,quantity\ncus_a,100'), 'l'), providerTotals: { cus_a: '80' }, providerSource: 'stripe meter mtr_1' }));
     const text = formatAssurance(r);
     expect(text).toContain('Confirmed, not billed     2.00 USD');
     expect(text).toContain('[high] Confirmed · Missing usage · cus_a · not billed 2.00 USD');
@@ -288,7 +306,7 @@ describe('reconcileRevenue: per-customer plans and line periods', () => {
 
   it('prices each customer with their own plan', () => {
     const r = reconcileRevenue(base({
-      usage: parseLedger('customer,quantity\ncus_a,100\ncus_b,100', 'l'),
+      usage: parseLedger(dated('customer,quantity\ncus_a,100\ncus_b,100'), 'l'),
       providerTotals: { cus_a: '50', cus_b: '50' },
       customerPlans: { cus_b: cheap },
     }));
@@ -317,14 +335,14 @@ describe('reconcileRevenue: per-customer plans and line periods', () => {
         { id: 'u', kind: 'usage', quantity: '7', amountMinor: 700, period }, { id: 'b', kind: 'base_fee', amountMinor: 1000, period: feb },
       ] },
     ];
-    const r = reconcileRevenue(base({ plan: plan2, usage: parseLedger('customer,quantity\ncus_a,7', 'l'), invoices }));
+    const r = reconcileRevenue(base({ plan: plan2, usage: parseLedger(dated('customer,quantity\ncus_a,7'), 'l'), invoices }));
     expect(r.discrepancies).toEqual([]);
     expect(r.customers[0]).toMatchObject({ invoicedUsage: '7', invoicedTotalMinor: 1700 }); // January's usage + January's fee
   });
 
   it('warns when an invoice line spans a different period', () => {
     const r = reconcileRevenue(base({
-      usage: parseLedger('customer,quantity\ncus_a,7', 'l'),
+      usage: parseLedger(dated('customer,quantity\ncus_a,7'), 'l'),
       invoices: [{ id: 'in_x', customer: 'cus_a', period, currency: 'usd', source: 't', totalMinor: 0, lines: [
         { id: 'u', kind: 'usage', quantity: '7', amountMinor: 0, period: { start: '2026-01-15T00:00:00Z', end: '2026-02-15T00:00:00Z' } },
       ] }],
@@ -335,7 +353,7 @@ describe('reconcileRevenue: per-customer plans and line periods', () => {
 
 describe('formatAssuranceMarkdown and new findings', () => {
   it('lists new findings since the previous run, largest impact first', () => {
-    const usage = parseLedger('customer,quantity\ncus_a,100\ncus_b,50', 'l');
+    const usage = parseLedger(dated('customer,quantity\ncus_a,100\ncus_b,50'), 'l');
     const first = reconcileRevenue(base({ usage, providerTotals: { cus_a: '100', cus_b: '40' } }));
     const second = applyPreviousReport(reconcileRevenue(base({ usage, providerTotals: { cus_a: '20', cus_b: '40' } })), first);
     expect(second.newSincePrevious).toEqual([second.discrepancies.find((d) => d.customer === 'cus_a')!.id]);
@@ -349,16 +367,16 @@ describe('formatAssuranceMarkdown and new findings', () => {
   });
 
   it('escapes table cells and says when all is clear', () => {
-    const r = reconcileRevenue(base({ usage: parseLedger('customer,quantity\ncus|x,5', 'l'), providerTotals: { 'cus|x': '5' } }));
+    const r = reconcileRevenue(base({ usage: parseLedger(dated('customer,quantity\ncus|x,5'), 'l'), providerTotals: { 'cus|x': '5' } }));
     expect(formatAssuranceMarkdown(r)).toContain('No open discrepancies across 1 customer');
-    const bad = reconcileRevenue(base({ usage: parseLedger('customer,quantity\ncus|x,50', 'l'), providerTotals: { 'cus|x': '5' } }));
+    const bad = reconcileRevenue(base({ usage: parseLedger(dated('customer,quantity\ncus|x,50'), 'l'), providerTotals: { 'cus|x': '5' } }));
     expect(formatAssuranceMarkdown(bad)).toContain('| cus\\|x |');
   });
 });
 
 describe('reconcileRevenue: events sharing an identifier', () => {
   // An ID generator that repeats itself: three distinct images, one transaction ID.
-  const usage = parseLedger(['id,customer,quantity,timestamp', `tx-1,cus_a,20,${T}`, `tx-1,cus_a,20,${T}`, `tx-1,cus_a,20,${T}`, `tx-2,cus_a,20,${T}`].join('\n'), 'l');
+  const usage = parseLedger(['id,customer,quantity,timestamp', `tx-1,cus_a,20,${T}`, 'tx-1,cus_a,20,2026-01-10T12:00:01Z', 'tx-1,cus_a,20,2026-01-10T12:00:02Z', `tx-2,cus_a,20,${T}`].join('\n'), 'l');
   const recorded = [rec('tx-1', 'cus_a', '20'), rec('tx-1', 'cus_a', '20', { receivedAt: '2026-01-10T12:01:00Z' }), rec('tx-1', 'cus_a', '20', { receivedAt: '2026-01-10T12:02:00Z' }), rec('tx-2', 'cus_a', '20')];
   const submitted = submittedFromRecording(file, recorded, period);
 
@@ -384,6 +402,27 @@ describe('reconcileRevenue: events sharing an identifier', () => {
   });
 });
 
+describe('reconcileRevenue: rows repeated exactly in the ledger', () => {
+  // Same ID, customer, quantity and time: an export that repeats rows (nothing lost) or distinct usage under an ID that
+  // repeats (lost). Neither the ledger nor the provider's count tells them apart, so they are never confirmed.
+  const row = `tx-1,cus_a,20,${T}`;
+  const usage = parseLedger(['id,customer,quantity,timestamp', row, row, `tx-2,cus_a,20,${T}`].join('\n'), 'l');
+  it('sent once and counted once: potential, and a provider total that matches the repeat does not confirm it', () => {
+    const submitted = submittedFromRecording(file, [rec('tx-1', 'cus_a', '20'), rec('tx-2', 'cus_a', '20')], period);
+    const r = reconcileRevenue(base({ usage, submitted, providerTotals: { cus_a: '40' } }));
+    expect(r.discrepancies.map((d) => [d.cause, d.confidence, d.units])).toEqual([['ledger_duplicate', 'potential', '20']]);
+    expect(r.summary.confirmedUnderBilledMinor).toBe(0);
+  });
+  it('never sent: one event is confirmed missing, the repeat is potential', () => {
+    const r = reconcileRevenue(base({ usage, submitted: submittedFromRecording(file, [rec('tx-2', 'cus_a', '20')], period) }));
+    expect(r.discrepancies.map((d) => [d.cause, d.confidence, d.units])).toEqual([['never_sent', 'confirmed', '20'], ['ledger_duplicate', 'potential', '20']]);
+  });
+  it('without a send log, the shortfall the repeats could explain is potential and the rest confirmed', () => {
+    const r = reconcileRevenue(base({ usage: parseLedger(['id,customer,quantity,timestamp', row, row, `tx-2,cus_a,20,${T}`, `tx-3,cus_a,15,${T}`].join('\n'), 'l'), providerTotals: { cus_a: '40' } }));
+    expect(r.discrepancies.map((d) => [d.cause, d.confidence, d.units])).toEqual([['ledger_duplicate', 'potential', '20'], ['provider_shortfall', 'confirmed', '15']]);
+  });
+});
+
 describe('reconcileRevenue: events sent under another identifier', () => {
   const usage = parseLedger(['id,customer,quantity,timestamp', `e1,cus_a,20,${T}`, `e2,cus_a,30,${T}`].join('\n'), 'l');
 
@@ -406,7 +445,7 @@ describe('findings grouped by cause', () => {
     const rows = ['id,customer,quantity,timestamp'];
     const recorded = [];
     for (let i = 1; i <= 4; i++) {
-      rows.push(`tx-${i},cus_a,10,${T}`, `tx-${i},cus_a,10,${T}`); // each identifier used twice
+      rows.push(`tx-${i},cus_a,10,${T}`, `tx-${i},cus_a,10,2026-01-10T12:00:0${i}Z`); // each identifier used twice, by distinct events
       recorded.push(rec(`tx-${i}`, 'cus_a', '10'), rec(`tx-${i}`, 'cus_a', '10', { receivedAt: '2026-01-10T12:00:09Z' }));
     }
     const r = reconcileRevenue(base({ usage: parseLedger(rows.join('\n'), 'l'), submitted: submittedFromRecording(file, recorded, period) }));
@@ -425,17 +464,17 @@ describe('findings grouped by cause', () => {
   });
 
   it('different causes are different groups, largest confirmed money first, with stable IDs', () => {
-    const r = reconcileRevenue(base({ usage: parseLedger('customer,quantity\ncus_a,100\ncus_b,50', 'l'), providerTotals: { cus_a: '80', cus_b: '50' }, invoices: [] }));
+    const r = reconcileRevenue(base({ usage: parseLedger(dated('customer,quantity\ncus_a,100\ncus_b,50'), 'l'), providerTotals: { cus_a: '80', cus_b: '50' }, invoices: [] }));
     expect(r.groups.map((g) => g.cause)).toEqual(['provider_shortfall', 'missing_invoice']); // confirmed money before unpriced
     expect(r.groups[0]!.title).toBe('1 customer was billed for less usage than your records show (cus_a)');
-    const again = reconcileRevenue(base({ usage: parseLedger('customer,quantity\ncus_a,100\ncus_b,50', 'l'), providerTotals: { cus_a: '80', cus_b: '50' }, invoices: [] }));
+    const again = reconcileRevenue(base({ usage: parseLedger(dated('customer,quantity\ncus_a,100\ncus_b,50'), 'l'), providerTotals: { cus_a: '80', cus_b: '50' }, invoices: [] }));
     expect(again.groups[0]!.id).toBe(r.groups[0]!.id);
   });
 });
 
 describe('reconcileRevenue: invoices already finalized, and periods not over yet', () => {
   const LAGO = { provider: 'lago', maxEventAgeDays: 3650, cancelWindowHours: null, lateArrivalGraceSeconds: 0 };
-  const usage = parseLedger('customer,quantity\ncus_a,100\ncus_b,50', 'l');
+  const usage = parseLedger(dated('customer,quantity\ncus_a,100\ncus_b,50'), 'l');
   const finalized = (customer: string, quantity: string, status = 'finalized'): NormalizedInvoice => ({
     id: `in_${customer}`, customer, period, currency: 'usd', source: 'test', status,
     lines: [{ id: 'u', kind: 'usage', quantity, amountMinor: (Number(quantity) - 10) * 10, period: { start: period.start, end: '2026-01-20T14:21:12Z' } }],

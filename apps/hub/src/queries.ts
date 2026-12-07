@@ -154,8 +154,13 @@ export async function exposure(tx: Tx, projectId: string, currency: string | nul
   }>(
     `select d.id, d.customer, d.period_start, d.period_end, d.category, d.confidence, d.impact_minor, d.currency, d.status, d.still_detected,
        d.recovery_action, d.recovery_deadline, d.resolution, d.recovered_minor, d.recovered_ref, r.close->>'provider' as provider
-     from discrepancies d left join runs r on r.id = d.last_run_id where d.project_id = $1`,
-    [projectId],
+     from discrepancies d left join runs r on r.id = d.last_run_id
+     where d.project_id = $1
+       -- Left out in the database: findings still being worked on that the newest run no longer detects. They are
+       -- neither open nor settled, so they add nothing below, and over the months they are most of the table.
+       and not (d.status in ('open', 'acknowledged', 'investigating', 'correction_prepared') and not d.still_detected
+                and d.recovered_minor is null and lower(d.currency) = lower($2))`,
+    [projectId, currency],
   );
   const iso = (d: Date) => new Date(d).toISOString();
   return exposureOf(rows.map((d) => ({
@@ -201,8 +206,27 @@ export interface Filters {
   provider?: string;
   /** Only findings with a decision waiting for a second approval. */
   pending?: boolean;
+  /** Words to find in the title, customer, customer name or ID. */
+  q?: string;
+  /** Column to sort by; the default puts confirmed money first. */
+  sort?: SortKey;
+  dir?: 'asc' | 'desc';
+  /** Rows to skip (pages of the list). */
+  offset?: number;
   now?: Date;
 }
+
+export const SORT_KEYS = ['impact', 'deadline', 'detected', 'customer'] as const;
+export type SortKey = typeof SORT_KEYS[number];
+const SORT_SQL: Record<SortKey, (dir: 'asc' | 'desc') => string> = {
+  impact: (dir) => `abs(coalesce(impact_minor, 0)) ${dir}, d.id`,
+  // Findings with a deadline first (soonest first), then the rest by money.
+  deadline: (dir) => `(recovery_deadline is null), recovery_deadline ${dir}, abs(coalesce(impact_minor, 0)) desc, d.id`,
+  detected: (dir) => `last_seen_at ${dir}, d.id`,
+  customer: (dir) => `coalesce(customer_name, customer) ${dir}, abs(coalesce(impact_minor, 0)) desc, d.id`,
+};
+/** A search term for ILIKE, with its wildcards taken literally. */
+const likeTerm = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 /**
  * core's recoveryPath() in SQL, so a dashboard number links to exactly its findings. `now` is a parameter
@@ -240,10 +264,19 @@ export async function listDiscrepancies(tx: Tx, projectId: string, f: Filters, l
   }
   if (f.active) where.push(ACTIVE);
   if (f.pending) where.push('pending is not null');
+  const q = f.q?.trim();
+  if (q) {
+    params.push(likeTerm(q));
+    const n = `$${params.length}`;
+    where.push(`(title ilike ${n} or customer ilike ${n} or coalesce(customer_name, '') ilike ${n} or d.id ilike ${n})`);
+  }
+  const order = f.sort && f.sort in SORT_SQL ? SORT_SQL[f.sort](f.dir === 'asc' ? 'asc' : 'desc') : "(confidence = 'confirmed') desc, abs(coalesce(impact_minor, 0)) desc, d.id";
   params.push(limit);
+  const lim = `$${params.length}`;
+  params.push(Math.max(0, Math.floor(f.offset ?? 0)));
   return tx.query<DiscrepancyRow>(
     `select d.*, u.email as assignee_email from discrepancies d left join users u on u.id = d.assignee_id where ${where.join(' and ')}
-     order by (confidence = 'confirmed') desc, abs(coalesce(impact_minor, 0)) desc, d.id limit $${params.length}`,
+     order by ${order} limit ${lim} offset $${params.length}`,
     params,
   );
 }
@@ -431,6 +464,11 @@ export async function setStatus(tx: Tx, orgId: string, projectId: string, userId
   checkChange(change);
   const cur = await lockFinding(tx, projectId, id);
   const resolved = change.status === 'resolved';
+  // Recovered money is at most what the finding was worth: more would inflate "recovered" on every report.
+  const worth = cur.amount < 0n ? -cur.amount : cur.amount;
+  if (resolved && typeof change.recovered === 'bigint' && change.recovered > worth) {
+    throw new HubError(`The amount recovered can be at most the finding's amount (${worth} in minor units). Record the rest on its own finding.`);
+  }
   if (takesMoneyOut(change) && cur.amount !== 0n && await requiresSecondApproval(tx)) {
     const pending: PendingDecision = {
       status: change.status, resolution: resolved ? change.resolution! : null, note: change.note.trim() || null,
@@ -593,7 +631,7 @@ export async function customers(tx: Tx, projectId: string): Promise<{ run: RunRo
 export interface AuditRow { id: string; at: Date; actor_type: string; actor_email: string | null; action: string; target: string | null; detail: Record<string, unknown>; prev_hash: string | null; hash: string | null }
 
 /** The organization's audit log, newest first (or oldest first for an export). */
-/** Entries after an ID, oldest first: the CSV is streamed in pages of these (review R4). */
+/** Entries after an ID, oldest first: the CSV is streamed in pages of these. */
 export async function auditLogAfter(tx: Tx, afterId: string, limit: number): Promise<AuditRow[]> {
   return tx.query<AuditRow>(
     `select a.id::text as id, a.at, a.actor_type, u.email as actor_email, a.action, a.target, a.detail, a.prev_hash, a.hash

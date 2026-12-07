@@ -31,7 +31,9 @@ export async function startHub(extra: Partial<HubConfig> = {}) {
   const db: Db = await testDb();
   await migrate(db);
   const mailer = new MemoryMailer();
-  const app = createHubApp({ db, mailer, log: silentLogger, baseUrl: BASE, secure: false, ...extra });
+  // As server.ts does: the Enterprise Edition is loaded only when WorkOS is configured.
+  const ee = extra.workos ? { enterprise: (await import('../src/ee/index.js')).enterprise } : {};
+  const app = createHubApp({ db, mailer, log: silentLogger, baseUrl: BASE, secure: false, ...ee, ...extra });
 
   class Browser {
     cookie = '';

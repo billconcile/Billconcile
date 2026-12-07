@@ -1,4 +1,4 @@
-/** Sign-in limits in Postgres (review R5): shared by every hub process, kept as hashes, purged when old. */
+/** Sign-in limits in Postgres: shared by every hub process, kept as hashes, purged when old. */
 import { describe, expect, it } from 'vitest';
 import { createHubApp } from '../src/app.js';
 import { createPgliteDb, migrate } from '../src/db.js';

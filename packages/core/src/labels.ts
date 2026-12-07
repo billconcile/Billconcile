@@ -1,5 +1,5 @@
 /**
- * Wording and formatting shared by the engine, the CLI and the hub (review R7): one copy, so a provider's name, an
+ * Wording and formatting shared by the engine, the CLI and the hub: one copy, so a provider's name, an
  * evidence label or an amount reads the same everywhere.
  */
 

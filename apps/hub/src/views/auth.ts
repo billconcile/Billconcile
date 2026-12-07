@@ -1,28 +1,32 @@
-/** Sign-in, onboarding and error pages. Split out of pages.ts (review R6). */
+/** Sign-in, onboarding and error pages. */
 import { html, type Raw } from './html.js';
 import { csrfField } from './parts.js';
+import { otherSignInMethods, type Methods } from './account.js';
 
 
-export function loginPage(opts: { sent?: boolean; error?: string; next?: string | null }): Raw {
+/** csrf: when the browser already holds a session (signing in again, or as someone else), every form carries it. */
+export function loginPage(opts: { sent?: boolean; error?: string; next?: string | null; methods?: Methods; csrf?: string }): Raw {
   return html`<section class="narrow">
   <h1>Sign in</h1>
   ${opts.sent ? html`<p class="flash">If that address can sign in, a link is on its way. It works once, for 15 minutes.</p>` : html`
   <p class="muted">We email you a sign-in link. No password.</p>
   ${opts.error ? html`<p class="error">${opts.error}</p>` : ''}
-  <form method="post" action="/login" class="stack">
+  <form method="post" action="/login" class="stack">${opts.csrf ? csrfField(opts.csrf) : ''}
     ${opts.next ? html`<input type="hidden" name="next" value="${opts.next}">` : ''}
     <label for="email">Work email</label>
     <input id="email" name="email" type="email" autocomplete="email" required maxlength="254">
     <button>Email me a link</button>
-  </form>`}
+  </form>
+  ${otherSignInMethods(opts.methods ?? { google: false, microsoft: false, sso: false }, opts.next ?? null, opts.csrf)}`}
 </section>`;
 }
 
 /** The page a sign-in link opens: one button, so a link opened by a mail scanner signs nobody in. */
-export function confirmSignInPage(token: string, next: string | null): Raw {
+/** csrf: a confirmation link is opened in the browser that holds the session it confirms, so its form needs the token. */
+export function confirmSignInPage(token: string, next: string | null, csrf?: string): Raw {
   return html`<section class="narrow">
   <h1>Sign in</h1>
-  <form method="post" action="/auth/verify" class="stack">
+  <form method="post" action="/auth/verify" class="stack">${csrf ? csrfField(csrf) : ''}
     <input type="hidden" name="token" value="${token}">
     ${next ? html`<input type="hidden" name="next" value="${next}">` : ''}
     <button>Sign in to Billconcile</button>

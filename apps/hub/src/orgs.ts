@@ -17,7 +17,7 @@ export class HubError extends Error {
 /** Limits per plan. Paid plans are not on sale yet; trial limits keep one tenant from crowding others. */
 /** evidenceBytes: evidence packs kept at once (Markdown and CSV together), across the organization. */
 /**
- * The hosted plans (approved 2026-12-05). Priced by usage revenue watched, in bands: the average of the last three
+ * The hosted plans. Priced by usage revenue watched, in bands: the average of the last three
  * months of expected usage charges (usage-revenue.ts). Nothing here limits how many invoices or events are read.
  * Going over a band never stops monitoring or alerts: after two months in a row, the hub asks for an upgrade.
  */
@@ -330,6 +330,10 @@ export async function purgeExpired(db: Db, now = new Date()): Promise<{ runs: nu
     const d = await tx.query(`delete from discrepancies d using organizations o where d.org_id = o.id and d.last_seen_at < $1::timestamptz - make_interval(days => o.retention_days) returning d.id`, [now]);
     // Sessions past their end or a week idle can no longer sign anyone in (auth.ts): remove them.
     const s = await tx.query('delete from sessions where expires_at <= $1 or last_seen_at <= $2 returning 1', [now, new Date(now.getTime() - SESSION_IDLE_MS)]);
+    // Sign-ins in progress past their 10 minutes; a person's security history after 400 days; webhook ids after 30.
+    await tx.query('delete from auth_flows where expires_at <= $1', [now]);
+    await tx.query("delete from security_events where at < $1::timestamptz - interval '400 days'", [now]);
+    await tx.query("delete from webhook_events where received_at < $1::timestamptz - interval '30 days'", [now]);
     return { runs: runs.length, discrepancies: d.length, sessions: s.length };
   });
 }

@@ -6,35 +6,40 @@
   <title>Trust model: read-only billing access · Billconcile</title>
   <meta name="description" content="What Billconcile reads, what it never does, where your data goes, and how to check each claim yourself, instead of a certificate.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
   <script type="module" src="/src/site.ts"></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="/">
-        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17 L10 11 L13 15 L16 8 L20 17" fill="none" stroke="var(--carbon)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Billconcile
       </a>
-      <nav class="site-nav" aria-label="Main">
-        <a href="/#offer">What you get</a>
-        <a href="/#pricing">Pricing</a>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/#offer">Product</a>
+        <a href="/pricing/">Pricing</a>
         <a href="/docs/">Docs</a>
-        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="nav-cta" href="/try/">Try it</a>
+        <a href="/guides/">Guides</a>
+        <a href="/providers/">Providers</a>
       </nav>
+      <div class="site-actions">
+        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        <a class="btn btn-small" href="/try/">Try it</a>
+      </div>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
   </header>
-  <main class="wrap article">
+  <main id="main" class="wrap article">
     <article class="prose">
       <span class="label">Trust model</span>
       <h1>What Billconcile can touch, and how to check</h1>
       <div class="article-meta"><span>Updated December 2026</span></div>
 
       <p class="lede">Billconcile is built by one developer and has no SOC 2 report. So it is designed to need as little trust as possible, and every claim on this page points at something you can check yourself: the source code, the requests it sends, and what the hub stores.</p>
+      <!-- on-this-page -->
 
       <h2 id="runs">Where it runs</h2>
       <p>The CLI runs on your machine or in your own CI job. It reads your usage export from disk and calls your billing provider directly with a key you provide. Nothing goes to a Billconcile service unless you upload a report to the hosted hub with <code>--upload</code>. Self-hosted use is free and MIT-licensed, so you can read and build every line that runs.</p>
@@ -59,7 +64,7 @@
       </ul>
 
       <h2 id="accuracy">How accurate it is</h2>
-      <p>Billconcile is measured, not just tested: generated billing months with planted faults whose answers are written down first, scored on every change. On the last run every planted fault was found, every amount was exact and clean months raised nothing. It runs on generated data; real customers’ data will be the next measure.</p>
+      <p>Billconcile is measured, not just tested: generated billing months with planted faults whose answers are written down first, scored on every change. On the last run every planted fault was found, every amount was exact and clean months raised nothing. That is data Billconcile generates itself, a weaker test than data it has never seen: an adversarial review that wrote its own scenarios found confirmed amounts the inputs did not prove. Those were fixed, and its scenarios now run with the others (<a href="https://github.com/billconcile/Billconcile/tree/main/docs/audits/adversarial-review">the review, with what is still open</a>). Real customers’ data will be the next measure.</p>
 
       <h2 id="hub">What the hosted hub stores</h2>
       <ul>
@@ -74,6 +79,7 @@
         </li>
         <li><strong>Separate organizations:</strong> every table holding an organization’s data has a row-level security policy in Postgres, so a query can only see the organization it runs for.</li>
         <li><strong>Secrets it must keep are encrypted:</strong> Slack webhook URLs and hosted-scan Stripe credentials are stored with AES-256-GCM under a key held outside the database. A Stripe credential is also bound to its project, so a copy moved to another project’s row cannot be decrypted. API tokens, sign-in links and sessions are stored only as hashes.</li>
+        <li><strong>Sign-in without passwords:</strong> email links, passkeys, Google or Microsoft, and single sign-on with your own identity provider (SAML or OIDC, with directory sync; an add-on, or included in quoted plans). Your organization can require passkeys or single sign-on, and sensitive actions ask you to confirm it is you first.</li>
         <li><strong>Logs</strong> hold IDs, routes, statuses and durations: no secrets, emails or report contents.</li>
         <li><strong>Retention and exit:</strong> reports are deleted after a retention period you set (30 days to 10 years; 400 by default). Admins can export everything as JSON and delete the organization.</li>
       </ul>
@@ -88,23 +94,42 @@
 
       <h2 id="report">Reporting a problem</h2>
       <p>If you find a way Billconcile could write to a live account, leak a key or show one organization another’s data, please report it privately before publishing it, as <a href="https://github.com/billconcile/Billconcile/blob/main/SECURITY.md">SECURITY.md</a> in the repository describes.</p>
-      <nav class="guide-next" aria-label="More"><a href="/docs/#security">Security in the docs</a><a href="/providers/">Provider matrix →</a></nav>
+      <nav class="guide-next" aria-label="More"><a href="/docs/">Documentation</a><a href="/providers/">Provider matrix →</a></nav>
     </article>
   </main>
   <footer class="site-footer">
     <div class="wrap">
-      <span>Billconcile, built by a solo developer</span>
-      <nav aria-label="Footer">
-        <a href="/docs/">Docs</a>
-        <a href="/guides/">Guides</a>
-        <a href="/try/">Try it</a>
-        <a href="/#pricing">Pricing</a>
-        <a href="/providers/">Providers</a>
-        <a href="/trust/" aria-current="page">Trust</a>
-        <a href="/privacy/">Privacy</a>
-        <a href="/support/">Support</a>
-        <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+      <div class="foot-brand">
+        <a class="brand" href="/">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Billconcile
+        </a>
+        <p>Usage-based billing reconciliation. Open source, read-only, and it runs where your data is.</p>
+      </div>
+      <nav class="foot-nav" aria-label="Footer">
+        <div>
+          <span class="foot-title">Product</span>
+          <a href="/#offer">What you get</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/try/">Try it</a>
+          <a href="/providers/">Providers</a>
+        </div>
+        <div>
+          <span class="foot-title">Learn</span>
+          <a href="/docs/">Docs</a>
+          <a href="/guides/">Guides</a>
+          <a href="/guides/quick-start-stripe/">Quick start: Stripe</a>
+          <a href="/guides/usage-based-billing-reconciliation/">Reconciliation checklist</a>
+        </div>
+        <div>
+          <span class="foot-title">Company</span>
+          <a href="/trust/" aria-current="page">Trust</a>
+          <a href="/privacy/">Privacy</a>
+          <a href="/support/">Support</a>
+          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+        </div>
       </nav>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
     </div>
   </footer>
 </body>

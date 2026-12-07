@@ -319,6 +319,21 @@ assure: { ledger: ledger.csv, period: 2026-01, usage: lago, invoices: lago, allo
     expect(api.calls.every((c) => c.method === 'GET')).toBe(true);
   });
 
+  it('a customer Lago cannot report (anniversary billing) is to investigate, never confirmed lost', async () => {
+    const shifted = fakeApi({
+      '/subscriptions': () => ({ subscriptions: [{ external_id: 'sub_acme', status: 'terminated', plan_code: 'startup' }], meta }),
+      // Billed 15th to 15th: no period lines up with January, so Lago's count for January is unknown.
+      '/customers/acme/past_usage': () => ({ usage_periods: [{ from_datetime: '2026-01-15T00:00:00Z', to_datetime: '2026-02-14T23:59:59Z', currency: 'USD', charges_usage: [{ units: '1000', amount_cents: 2000, billable_metric: { code: 'api_calls' } }] }], meta }),
+      '/invoices': () => ({ invoices: [], meta }),
+    }, 'lago_test_key');
+    writeFileSync(join(d, 'usage-only.yml'), readFileSync(join(d, 'billconcile.yml'), 'utf8').replace('invoices: lago, ', ''));
+    const { out } = await cli(['assure', '-c', join(d, 'usage-only.yml'), '--json'], { env: { LAGO_API_KEY: 'lago_test_key', LAGO_API_URL: 'http://localhost:3000/api/v1' }, providerFetch: shifted.fetch });
+    const r = JSON.parse(out) as AssuranceReport;
+    expect(r.discrepancies.map((x) => [x.customer, x.cause, x.confidence])).toEqual([['acme', 'provider_unread', 'investigate']]);
+    expect(r.summary.confirmedUnderBilledMinor).toBe(0);
+    expect(r.warnings.join(' ')).toContain('only partly overlaps the period');
+  });
+
   it('refuses to read Lago without consent', async () => {
     writeFileSync(join(d, 'no-consent.yml'), readFileSync(join(d, 'billconcile.yml'), 'utf8').replace('allowLiveRead: true, ', ''));
     const { code, err } = await cli(['assure', '-c', join(d, 'no-consent.yml')], { env: { LAGO_API_KEY: 'lago_test_key' }, providerFetch: api.fetch });

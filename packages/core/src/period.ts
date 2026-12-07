@@ -5,8 +5,9 @@
  */
 import { ConfigError } from './config.js';
 import { parseTimestamp } from './meter.js';
+import { isoTime } from './time.js';
 
-const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
+const iso = isoTime;
 const monthStart = (y: number, m: number) => Date.UTC(y, m, 1);
 
 /**

@@ -1,4 +1,4 @@
-/** The API for project tokens: uploads (write tokens only) and reads. Moved out of app.ts unchanged (review R6). */
+/** The API for project tokens: uploads (write tokens only) and reads. */
 import { type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { authenticateApiToken } from '../auth.js';
@@ -52,7 +52,7 @@ export function registerApiRoutes(h: HubContext): void {
     let body: unknown;
     try { body = await c.req.json(); } catch { throw new HubError('Send JSON'); }
     const pack = parseEvidenceUpload(body);
-    const r = await db.tenant(auth.orgId, (tx) => storeEvidence(tx, auth.orgId, auth.projectId, c.req.param('id'), { type: 'token', id: auth.tokenId ?? '' }, pack));
+    const r = await db.tenant(auth.orgId, (tx) => storeEvidence(tx, auth.orgId, auth.projectId, c.req.param('id'), { type: 'token', id: auth.tokenId }, pack));
     log.info('evidence stored', { id: c.get('requestId'), org: auth.orgId, run: c.req.param('id'), duplicate: r.duplicate });
     return c.json(r, r.duplicate ? 200 : 201);
   });

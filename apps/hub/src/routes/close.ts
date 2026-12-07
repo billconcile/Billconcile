@@ -1,4 +1,4 @@
-/** Month-end close: a period's numbers for finance, the CSV, sign-off and second approval. Moved out of app.ts unchanged (review R6). */
+/** Month-end close: a period's numbers for finance, the CSV, sign-off and second approval. */
 import { type Context } from 'hono';
 import { ROLE_RANK } from '../auth.js';
 import { HubError } from '../orgs.js';

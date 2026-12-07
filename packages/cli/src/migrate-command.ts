@@ -14,7 +14,7 @@ import {
 import { fetchMetronomeInvoices, listMetronomeCustomersForMapping, MetronomeClient, metronomePlanLinks, resolveMetronomeCustomers } from '@billconcile/metronome';
 import { fetchStripeInvoices, listStripeCustomersForMapping, resolvePlanLinks } from '@billconcile/stripe';
 import { makeStripeClient } from './assure.js';
-import { EXIT, readText, VERSION, type Io } from './io.js';
+import { EXIT, readText, VERSION, type Io, nowOf } from './io.js';
 import { isGenericProvider, PROVIDERS } from './providers.js';
 
 const NAMED = ['stripe', 'metronome', 'lago', 'orb', 'openmeter', 'polar', 'chargebee', 'threescale'];
@@ -92,7 +92,7 @@ export function registerMigrateCommand(program: Command, io: Io, defaultConfig: 
       }
       if ((opts.start === undefined) !== (opts.end === undefined)) throw new ConfigError('--start and --end go together');
       if (opts.start && opts.period) throw new ConfigError('use --period or --start/--end, not both');
-      const period = opts.start ? { start: opts.start, end: opts.end! } : resolvePeriod(opts.period ?? 'last-month', io.now?.() ?? new Date());
+      const period = opts.start ? { start: opts.start, end: opts.end! } : resolvePeriod(opts.period ?? 'last-month', nowOf(io));
       const map: MigrationMap | undefined = opts.map ? parseMigrationMap(readText(opts.map), basename(opts.map)) : undefined;
       if (!map && (fromKind !== 'file' || toKind !== 'file')) throw new ConfigError('Reading a provider needs --map: a CSV with customer,from,to (your customer ID, the old provider\'s ID, the new provider\'s ID)');
       // The config is optional here: without it, Stripe lines are classified from their prices, other providers' as they come.
@@ -147,7 +147,7 @@ export function registerMigrateCommand(program: Command, io: Io, defaultConfig: 
         ...(pct !== undefined ? { tolerancePercent: pct } : {}), toleranceMinor: tolMinor, includeTax: Boolean(opts.includeTax),
       });
       parity.warnings.push(...warnings);
-      const meta = { generatedAt: (io.now?.() ?? new Date()).toISOString(), version: VERSION };
+      const meta = { generatedAt: nowOf(io).toISOString(), version: VERSION };
       const body = opts.format === 'markdown' ? formatMigrationMarkdown(parity, meta)
         : opts.format === 'json' ? `${JSON.stringify({ ...parity, generatedAt: meta.generatedAt, billconcileVersion: meta.version }, null, 2)}\n`
         : opts.format === 'csv' ? formatMigrationCsv(parity) : formatMigrationText(parity);

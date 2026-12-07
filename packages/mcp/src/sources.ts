@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { formatMinor, type AssuranceReport, type Confidence, type ExplainInput, explainInputOf } from '@billconcile/core';
+import { globalFetch } from '@billconcile/core';
 
 export interface Finding extends ExplainInput {
   /** The amount as Billconcile formats it, e.g. "123.45 USD"; null when not priced. */
@@ -109,7 +110,7 @@ interface ApiFinding {
 export function hubSource(url: string, token: string, fetchImpl?: HubFetch): FindingSource {
   if (!/^bck_[0-9A-Za-z]{43}$/.test(token)) throw new Error('BILLCONCILE_HUB_TOKEN must be a hub API token (bck_...)');
   const base = hubAddress(url);
-  const f: HubFetch = fetchImpl ?? (globalThis.fetch as unknown as HubFetch);
+  const f: HubFetch = fetchImpl ?? globalFetch;
   const get = async (path: string): Promise<unknown> => {
     let res;
     try {
