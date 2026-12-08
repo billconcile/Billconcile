@@ -99,7 +99,7 @@ hub-postgres:
 # The hub in a real browser: sign-in, findings, the close with a second approval, materiality, the audit log.
 hub-browser:
   script:
-    - npx playwright-core install --with-deps chromium
+    - npm exec -w @billconcile/hub -- playwright-core install --with-deps chromium
     - npm run test:e2e
 
 # Mutation testing of the money code (stryker.config.mjs): each small change to the code must make a test fail.

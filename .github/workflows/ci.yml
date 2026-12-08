@@ -149,7 +149,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright-core install --with-deps chromium
+      - run: npm exec -w @billconcile/hub -- playwright-core install --with-deps chromium
       - run: npm run test:e2e
 
   mutation-pricing:

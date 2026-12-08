@@ -1,6 +1,6 @@
 /**
  * Browser tests (`npm run test:e2e`): the hub served locally and driven through Chromium (playwright-core). Install
- * the browser once with `npx playwright-core install chromium`, or point CHROME at a Chromium binary.
+ * the browser once with `npm exec -w @billconcile/hub -- playwright-core install chromium`, or point CHROME at a Chromium binary.
  */
 import { defineConfig } from 'vitest/config';
 import base from './vitest.config';

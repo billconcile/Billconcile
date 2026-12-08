@@ -160,7 +160,7 @@ retention, audit log).
 `npm run test:e2e` serves the hub on a local port and drives it through Chromium (playwright-core): sign-in by
 link, a finding with its provider document, a close prepared and approved by two people, materiality, and the audit
 log as an auditor. It fails on any server error, console error or CSP violation. Install the browser once with
-`npx playwright-core install chromium`, or set `CHROME` to a Chromium binary. CI runs it on every push.
+`npm exec -w @billconcile/hub -- playwright-core install chromium`, or set `CHROME` to a Chromium binary. CI runs it on every push.
 
 ## Run it locally
 
