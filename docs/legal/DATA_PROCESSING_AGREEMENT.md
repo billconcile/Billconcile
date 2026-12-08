@@ -1,7 +1,7 @@
 # Data Processing Agreement (template)
 
-> **TEMPLATE for counsel.** Not legal advice, not reviewed by an attorney. Supersedes
-> `docs/security-review/dpa-draft.md`. Items `[…]` are to be completed per customer or by counsel. Structure follows
+> **TEMPLATE for counsel.** Not legal advice, not reviewed by an attorney. Supersedes an earlier, internal DPA
+> draft. Items `[…]` are to be completed per customer or by counsel. Structure follows
 > GDPR Article 28(3); US state privacy laws (for example CCPA "service provider" terms) are addressed in section 13.
 
 This DPA is between the customer named in the order or who accepted the Terms ("**Customer**") and **[Simply
