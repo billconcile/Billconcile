@@ -14,6 +14,7 @@ import { issueCounts, projectHealth } from '../workspace.js';
 import { layout, type PageContext } from '../views/html.js';
 import { RECOVERY_PATHS, type RecoveryPath } from '@billconcile/core';
 import type { HubConfig } from '../app.js';
+import { exactMinor } from '@billconcile/core';
 
 export const SESSION_COOKIE = 'bc_session';
 /** Issues per page in the list. */
@@ -124,7 +125,7 @@ export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
   };
 
   /** The project's materiality threshold in minor units (0: fold nothing). */
-  const materialityOf = (p: Project) => Number(p.materiality_minor ?? 0);
+  const materialityOf = (p: Project) => exactMinor(p.materiality_minor ?? 0);
 
   const filtersFrom = (c: Context<Env>): Filters => {
     const q = (k: string) => { const v = c.req.query(k); return v && v.length <= 300 ? v : undefined; };

@@ -1,6 +1,6 @@
 {
   "name": "@billconcile/mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A read-only MCP server for Billconcile findings: list them, explain them in plain words, and read revenue at risk, from a report file or the Billconcile hub.",
   "license": "MIT",
   "repository": {
@@ -33,7 +33,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@billconcile/core": "0.1.0",
+    "@billconcile/core": "0.2.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "^4.1.0"
   },

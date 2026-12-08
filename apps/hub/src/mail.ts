@@ -19,6 +19,7 @@ export class ResendMailer implements Mailer {
   async send(mail: Mail): Promise<void> {
     const res = await this.fetchImpl('https://api.resend.com/emails', {
       method: 'POST',
+      signal: AbortSignal.timeout(15_000), // a mail provider that never answers must not hold a sign-in or an alert
       headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: this.from, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}) }),
     });

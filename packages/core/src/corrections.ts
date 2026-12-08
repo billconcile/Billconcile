@@ -74,6 +74,12 @@ function requestFor(o: CorrectionsOptions, row: LedgerRow, customer: string): { 
     case 'lago':
       // Lago bills an event only through a subscription, and an unknown one is accepted with 200 but never billed.
       return 'Lago needs the subscription (external_subscription_id), which the ledger does not have';
+    case 'chargebee':
+      // Chargebee records usage per subscription (POST /subscriptions/{id}/usages), not per customer.
+      return 'Chargebee records usage on a subscription (POST /subscriptions/{id}/usages), which the ledger does not name';
+    case 'threescale':
+      // 3scale counts usage per application (its app_id or user_key), not per account.
+      return '3scale counts usage per application (app_id or user_key), which the ledger does not name';
     default:
       return { provider: 'billconcile', body: { id, customer, eventName: o.eventName, quantity: q, timestamp: ts } };
   }

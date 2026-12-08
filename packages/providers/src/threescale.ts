@@ -20,6 +20,7 @@
 import { Decimal } from 'decimal.js';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@billconcile/core';
 import { currencyDigits, ReadOnlyClient, type ClientOptions } from './http.js';
+import { addMinor, exactMinor } from '@billconcile/core';
 
 export const threescaleClient = (token: string | undefined, adminUrl: string | undefined, opts: ClientOptions = {}) => {
   const base = opts.baseUrl ?? adminUrl;
@@ -139,7 +140,7 @@ export async function fetchThreescaleInvoices(
       const lines: NormalizedInvoiceLine[] = [];
       for (const l of unwrap(res.line_items, 'line_item')) {
         const exact = new Decimal(String(l.cost)).times(new Decimal(10).pow(digits));
-        const amountMinor = exact.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+        const amountMinor = exactMinor(exact.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toFixed(), `3scale invoice ${name} line ${l.id}`);
         if (!exact.isInteger()) warnings.push(`3scale invoice ${name} line ${l.id} costs ${String(l.cost)} ${inv.currency}, finer than the currency's smallest unit; read as rounded half up.`);
         const description = l.name ?? l.description ?? `line ${l.id}`;
         const link = l.type === 'LineItem::VariableCost' && l.metric_id != null ? linkOfMetric.get(l.metric_id) : undefined;
@@ -150,7 +151,7 @@ export async function fetchThreescaleInvoices(
           lines.push({ id: String(l.id), kind: l.type === 'LineItem::PlanCost' ? 'base_fee' : 'other', description, amountMinor, period });
         }
       }
-      invoices.push({ id: name, customer, period, currency: inv.currency.toLowerCase(), status: inv.state, lines, totalMinor: lines.reduce((s, x) => s + x.amountMinor, 0), source: 'threescale' });
+      invoices.push({ id: name, customer, period, currency: inv.currency.toLowerCase(), status: inv.state, lines, totalMinor: lines.reduce((s, x) => addMinor(s, x.amountMinor), 0), source: 'threescale' });
     }
   }
   return { invoices, customerPlans, warnings };

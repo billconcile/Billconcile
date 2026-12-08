@@ -104,7 +104,7 @@
       <h3 id="dimensions">Priced per model or tier</h3>
       <p>Add a dimension to the config, and each value is reconciled with its own plan, provider totals and invoice lines:</p>
 <pre class="code">dimension: { key: model, plans: { model-a: plan_a, model-b: plan_b } }</pre>
-      <p>The key is a ledger column, and in recordings a Metronome property, a Stripe payload key or <code>event_name</code>. Metronome totals are read grouped by the key; Stripe totals from each value's meter. Each value's plan is applied on its own, and findings name the value.</p>
+      <p>The key is a ledger column, and in recordings a Metronome property, a Stripe payload key or <code>event_name</code>. Metronome totals are read grouped by the key; Stripe totals from each value's meter. Lago, Orb and OpenMeter group one metric by the key, or read each value's own metric when each plan names one. Polar, Chargebee and 3scale cannot group by a key: give each value's plan its own meter, item price or metric, or pass what the provider counted with <code>--provider-usage</code>. Each value's plan is applied on its own, and findings name the value.</p>
 
       <h3 id="meters">Several meters</h3>
       <p>For input tokens, output tokens and requests on one invoice, use one plan per meter, each with its own provider link (a Stripe price, a Metronome billable metric):</p>

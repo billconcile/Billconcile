@@ -10,6 +10,7 @@ import { providerName } from './labels.js';
 import type { AssuranceReport, SubmittedEvent } from './assurance.js';
 import { duration } from './engine/events.js';
 import { parseTimestamp } from './meter.js';
+import { addMinor } from './minor.js';
 import type { RecoveryRules } from './recovery.js';
 import { isoSeconds } from './time.js';
 
@@ -100,7 +101,7 @@ export function closeWindow(report: AssuranceReport, opts: { rules: RecoveryRule
     if (d.status !== 'open' && d.status !== 'investigating') continue;
     if (d.cause === 'not_yet_sent') {
       notYet.events++;
-      notYet.amountMinor += d.impact.amountMinor ?? 0;
+      notYet.amountMinor = addMinor(notYet.amountMinor, d.impact.amountMinor ?? 0);
       continue;
     }
     const r = d.recovery;
@@ -108,7 +109,7 @@ export function closeWindow(report: AssuranceReport, opts: { rules: RecoveryRule
     if ((parseTimestamp(r.deadline) ?? 0) <= now || (r.action === 'resend' && finalized.has(d.customer))) continue;
     fixable.push({ id: d.id, customer: d.customer, action: r.action, deadline: r.deadline, confidence: d.confidence, amountMinor: d.impact.amountMinor, ...(d.cause ? { cause: d.cause } : {}) });
     if (d.confidence === 'confirmed' && d.impact.amountMinor !== null) {
-      if (d.impact.amountMinor > 0) under += d.impact.amountMinor; else over -= d.impact.amountMinor;
+      if (d.impact.amountMinor > 0) under = addMinor(under, d.impact.amountMinor); else over = addMinor(over, -d.impact.amountMinor);
     }
   }
   fixable.sort((a, b) => a.deadline.localeCompare(b.deadline) || a.customer.localeCompare(b.customer));

@@ -41,6 +41,7 @@ import { priceFindings } from './engine/pricing.js';
 import { formatClose, formatCloseMarkdown, type CloseWindow } from './close.js';
 import type { Exposure, Outcomes, RecoveryPath } from './exposure.js';
 import { formatCoverage, type Coverage } from './coverage.js';
+import { addMinor } from './minor.js';
 
 export { discrepancyId, groupId } from './engine/ids.js';
 
@@ -110,6 +111,8 @@ export interface NormalizedInvoice {
   /** Lowercase ISO code. */
   currency: string;
   status?: string;
+  /** The provider's subscription (or contract) this invoice bills, when it bills one: two invoices of different subscriptions are never duplicates of each other. */
+  subscription?: string;
   lines: NormalizedInvoiceLine[];
   totalMinor: number;
   /** e.g. "stripe" or a file name. */
@@ -383,7 +386,7 @@ export function buildGroups(discrepancies: Discrepancy[], scope?: { key: string;
   const groups = [...by.entries()].map(([id, ds]) => {
     const info = causeInfo(ds[0]!.cause);
     const customers = [...new Set(ds.map((d) => d.customer))];
-    const total = (c: Confidence) => ds.filter((d) => d.confidence === c).reduce((s, d) => s + (d.impact.amountMinor ?? 0), 0);
+    const total = (c: Confidence) => ds.filter((d) => d.confidence === c).reduce((s, d) => addMinor(s, (d.impact.amountMinor ?? 0)), 0);
     const perEvent = ds[0]!.cause.startsWith('dropped:') || ['never_sent', 'retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'identifier_mismatch', 'not_in_ledger', 'shared_identifier'].includes(ds[0]!.cause);
     const n = perEvent ? ds.length : customers.length;
     // Counting customers already says how many: "2 customers have …", not "… across 2 customers".
@@ -397,7 +400,7 @@ export function buildGroups(discrepancies: Discrepancy[], scope?: { key: string;
       customers: customers.length,
       confirmedMinor: total('confirmed'),
       potentialMinor: total('potential'),
-      investigateMinor: ds.filter((d) => d.confidence === 'investigate').reduce((s, d) => s + Math.abs(d.impact.amountMinor ?? 0), 0),
+      investigateMinor: ds.filter((d) => d.confidence === 'investigate').reduce((s, d) => addMinor(s, Math.abs(d.impact.amountMinor ?? 0)), 0),
       severity: ds.reduce<Severity>((m, d) => (SEVERITY_RANK[d.severity] > SEVERITY_RANK[m] ? d.severity : m), 'low'),
       ...(scope ? { dimension: { ...scope } } : {}),
     };
@@ -550,9 +553,9 @@ export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
     byConfidence[d.confidence]++;
     byCategory[d.category] = (byCategory[d.category] ?? 0) + 1;
     const a = d.impact.amountMinor ?? 0;
-    if (d.confidence === 'confirmed') { if (a > 0) sums.cu += a; else sums.co -= a; }
-    else if (d.confidence === 'potential') { if (a > 0) sums.pu += a; else sums.po -= a; }
-    else sums.inv += Math.abs(a);
+    if (d.confidence === 'confirmed') { if (a > 0) sums.cu = addMinor(sums.cu, a); else sums.co = addMinor(sums.co, -a); }
+    else if (d.confidence === 'potential') { if (a > 0) sums.pu = addMinor(sums.pu, a); else sums.po = addMinor(sums.po, -a); }
+    else sums.inv = addMinor(sums.inv, Math.abs(a));
   }
   const perCustomer = new Map<string, number>();
   for (const d of discrepancies) perCustomer.set(d.customer, (perCustomer.get(d.customer) ?? 0) + 1);
@@ -797,6 +800,7 @@ const invoiceSchema = z.strictObject({
   period: z.strictObject({ start: z.string(), end: z.string() }),
   currency: z.string().regex(/^[a-z]{3}$/, 'lowercase ISO code, e.g. usd'),
   status: z.string().optional(),
+  subscription: z.string().min(1).optional(),
   lines: z.array(z.strictObject({
     id: z.string().min(1),
     kind: z.enum(['usage', 'base_fee', 'minimum', 'credit', 'discount', 'tax', 'other']),

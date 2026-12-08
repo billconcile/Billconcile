@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { minorToMajor } from '@billconcile/core';
 import { stripeMinorDigits } from './drift.js';
 import type { ScanFinding, ScanResult } from './scan.js';
+import { addMinor } from '@billconcile/core';
 
 const hex = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
@@ -78,7 +79,7 @@ export function scanToReports(r: ScanResult, generatedAt: string): Record<string
         recovery: { action: under ? 'invoice_item' : 'credit', text: proven ? advice : `Not proven yet: confirm it with the provider first. Once confirmed: ${advice}` },
       };
     });
-    const sum = (conf: string, sign: 1 | -1) => discrepancies.filter((d) => d.confidence === conf && Math.sign(d.impact.amountMinor ?? 0) === sign).reduce((s, d) => s + Math.abs(d.impact.amountMinor ?? 0), 0);
+    const sum = (conf: string, sign: 1 | -1) => discrepancies.filter((d) => d.confidence === conf && Math.sign(d.impact.amountMinor ?? 0) === sign).reduce((s, d) => addMinor(s, Math.abs(d.impact.amountMinor ?? 0)), 0);
     return {
       version: 1,
       generatedAt,

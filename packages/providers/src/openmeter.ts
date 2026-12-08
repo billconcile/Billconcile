@@ -21,6 +21,7 @@
 import { Decimal } from 'decimal.js';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@billconcile/core';
 import { ReadOnlyClient, currencyDigits, ms, toMinor, type ClientOptions } from './http.js';
+import { addMinor } from '@billconcile/core';
 
 export const openmeterClient = (key: string | undefined, opts: ClientOptions = {}) =>
   new ReadOnlyClient('OpenMeter', key, 'OPENMETER_API_KEY', 'https://openmeter.cloud', opts);
@@ -124,7 +125,7 @@ export async function fetchOpenMeterInvoices(
           if (l.totals.discountsTotal && new Decimal(l.totals.discountsTotal).gt(0)) lines.push({ id: `${l.id}#discounts`, kind: 'discount', description: `${l.name}: discounts`, amountMinor: -minor(l.totals.discountsTotal) });
         }
         if (!exact) { warnings.push(`OpenMeter invoice ${inv.number ?? inv.id} has amounts finer than the ${inv.currency} minor unit; it is not compared.`); continue; }
-        invoices.push({ id: inv.number ?? inv.id, customer: key, period, currency: inv.currency.toLowerCase(), status: inv.status, lines, totalMinor: lines.reduce((s, x) => s + x.amountMinor, 0), source: 'openmeter' });
+        invoices.push({ id: inv.number ?? inv.id, customer: key, period, currency: inv.currency.toLowerCase(), status: inv.status, lines, totalMinor: lines.reduce((s, x) => addMinor(s, x.amountMinor), 0), source: 'openmeter' });
       }
       if (page * (res.pageSize || 100) >= res.totalCount) break;
     }

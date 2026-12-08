@@ -217,6 +217,12 @@ A failure appears in your normal test output with Billconcile's explanation:
 | `GET /__billconcile/bill` | What each customer would be billed so far, and why any event was not counted. `?plan=&start=&end=` optional. |
 | `PUT /__billconcile/clock` | `{"now": "<ISO>"}`: for tests that fake time, so arrival times match the timestamps your app sends. |
 
+The server listens on 127.0.0.1, where these endpoints need no sign-in. To listen elsewhere (`--host 0.0.0.0` in a
+container), choose: `--control-token <token>` (or `BILLCONCILE_RECORDER_TOKEN`), and every `/__billconcile/*` request
+must send `Authorization: Bearer <token>` (your command gets the token in `BILLCONCILE_RECORDER_TOKEN`); or
+`--allow-remote-control`, which leaves them open to anyone who can reach the port. Without one of the two, `record`
+does not start on that interface.
+
 The session's requests are priced exactly as a scenario with `eventsFile` would price them. With no period, the
 whole session is one billing period. `--customer-key`, `--value-key` and `--quantity-property` set the payload
 fields if your meter uses other names. A file with only a meter and plans is valid; `billconcile stripe import`
@@ -326,7 +332,10 @@ stable ID, a confidence, a priced impact and its evidence:
 3. **counted**: what the provider counted (`--provider-usage` file, `--stripe-usage` or `--metronome-usage`)
 4. **invoiced**: invoices as normalized JSON (`--invoices`, amounts in integer minor units), `--stripe-invoices` or
    `--metronome-invoices`. Stripe lines are matched to plans through their `stripe` links, and each line keeps its
-   own period, since Stripe bills usage in arrears and fees in advance on the same invoice.
+   own period, since Stripe bills usage in arrears and fees in advance on the same invoice. Two invoices are reported
+   as duplicates only when they bill the same subscription (`subscription`, optional) and the same price on each
+   line (`priceRef`), with the same quantities, amounts and periods: give them in an `--invoices` file if a customer
+   can have two subscriptions that bill alike.
 
 Put the sources in the config and a run needs no flags:
 
@@ -524,7 +533,9 @@ and $120 over-billed (confirmed), plus $180 of potential over-billing.
 - **Write the ledger from your app** instead of exporting it: `createUsageLedger` (in `@billconcile/recorder`) appends
   one line per billable event, before it is sent, with the identifier you send. With the production send log beside
   it, `assure` matches records and requests by ID with no export query and no customer map. A crash between the two
-  writes shows up as "never sent".
+  writes shows up as "never sent". `record()` resolves when the operating system has the line, which survives your
+  process dying; pass `durable: true` (or call `ledger.sync()`) to force lines to the disk so they survive a power
+  loss too. A write that fails rejects `record()`, and `flush()` after it.
 
   ```js
   import { createSendLog, createUsageLedger } from '@billconcile/recorder';

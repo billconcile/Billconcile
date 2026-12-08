@@ -13,6 +13,7 @@ import type { ActivityRow, ProjectHealth } from '../workspace.js';
 import { WORKFLOW_LABELS, workflowOf } from '../queries.js';
 import { csrfField, period, until, time, urgency, urgencyTag, exposure, NEXT_STEP, causeTitle, causeMoney, isSmallCause, smallLine, when, ago } from './parts.js';
 import { anomaliesTable, closeBanner, type AnomalyRow } from './overview.js';
+import { exactMinor, addMinor } from '@billconcile/core';
 
 export interface HomeData {
   o: Overview;
@@ -169,7 +170,7 @@ ${rows.length ? html`<ol class="activity">${rows.map((a) => html`<li>
 function causesSection(base: string, x: HomeData, d: number, cur: string | null): Raw {
   const top = x.causes.filter((g) => !isSmallCause(g, x.materialityMinor)).slice(0, 3);
   const small = x.causes.filter((g) => isSmallCause(g, x.materialityMinor));
-  const smallNote = small.length ? html`<p class="muted folded">${smallLine(small.length, small.reduce((t, g) => t + Math.abs(Number(g.confirmed)) + Math.abs(Number(g.potential)), 0), x.materialityMinor, d, cur, `${base}/discrepancies?active=1&view=causes&small=1`, 'smaller cause')}</p>` : '';
+  const smallNote = small.length ? html`<p class="muted folded">${smallLine(small.length, small.reduce((t, g) => addMinor(addMinor(t, Math.abs(exactMinor(g.confirmed))), Math.abs(exactMinor(g.potential))), 0), x.materialityMinor, d, cur, `${base}/discrepancies?active=1&view=causes&small=1`, 'smaller cause')}</p>` : '';
   if (!top.length) return small.length ? html`<section aria-labelledby="causes-h"><h2 id="causes-h">Top causes</h2>${smallNote}</section>` : html``;
   return html`<section aria-labelledby="causes-h"><div class="section-head"><h2 id="causes-h">Top causes</h2><a href="${base}/discrepancies?active=1&amp;view=causes">All causes</a></div>
 <ol class="causes">${top.map((g) => html`<li><a href="${base}/discrepancies?active=1&amp;group=${g.group_id}">${causeTitle(g)}</a><br>${causeMoney(g, d, cur)}</li>`)}</ol>${smallNote}</section>`;

@@ -31,6 +31,9 @@ interface ProviderEntry {
   /** Said next to the usage source in the report, when the provider's "usage" is not a plain count of events
    *  (a reader can say it per run instead, with UsageResult.note). */
   usageNote?: string;
+  /** The usage reader can group one metric by a dimension's key (UsageResult.byValue). Without it, dimension
+   *  pricing needs a metric, meter or item price of its own per value, read one at a time. */
+  groupsUsage: boolean;
   usage: (c: ReadOnlyClient, link: string, customers: string[], period: Period, opts: { now?: Date; dimensionKey?: string }) => Promise<UsageResult>;
   invoices: (c: ReadOnlyClient, customers: string[], period: Period, file: TestFile, opts: { dimensionKey?: string }) => Promise<InvoiceResult>;
 }
@@ -39,6 +42,7 @@ const url = (v: string | undefined) => (v ? { baseUrl: v } : {});
 
 export const PROVIDERS: Record<GenericProvider, ProviderEntry> = {
   lago: {
+    groupsUsage: true,
     label: 'Lago', env: 'LAGO_API_KEY (and LAGO_API_URL for self-hosted)', linkName: 'lago: { billableMetric: <code> }',
     // Lago's past_usage is built from the invoiced charge fees (lago-api PastUsageQuery); current_usage from events.
     // The reader says which it summed (UsageResult.note).
@@ -48,6 +52,7 @@ export const PROVIDERS: Record<GenericProvider, ProviderEntry> = {
     invoices: (c, customers, period, file, opts) => fetchLagoInvoices(c, customers, period, lagoPlanLinks(file), opts),
   },
   orb: {
+    groupsUsage: true,
     label: 'Orb', env: 'ORB_API_KEY', linkName: 'orb: { billableMetric: <id> }',
     client: (env, o) => orbClient(env.ORB_API_KEY, { ...o, ...url(env.ORB_API_URL) }),
     usageLink: (p) => p.orb?.billableMetric,
@@ -55,6 +60,7 @@ export const PROVIDERS: Record<GenericProvider, ProviderEntry> = {
     invoices: (c, customers, period, file) => fetchOrbInvoices(c, customers, period, orbPlanLinks(file)),
   },
   openmeter: {
+    groupsUsage: true,
     label: 'OpenMeter', env: 'OPENMETER_API_KEY (and OPENMETER_URL for self-hosted)', linkName: 'openmeter: { meter: <slug> }',
     client: (env, o) => openmeterClient(env.OPENMETER_API_KEY ?? (env.OPENMETER_URL ? 'self-hosted' : undefined), { ...o, ...url(env.OPENMETER_URL) }),
     usageLink: (p) => p.openmeter?.meter,
@@ -62,6 +68,7 @@ export const PROVIDERS: Record<GenericProvider, ProviderEntry> = {
     invoices: (c, customers, period, file) => fetchOpenMeterInvoices(c, customers, period, openmeterPlanLinks(file)),
   },
   polar: {
+    groupsUsage: false,
     label: 'Polar', env: 'POLAR_ACCESS_TOKEN (POLAR_API_URL=https://sandbox-api.polar.sh for the sandbox)', linkName: 'polar: { meter: <id>, price: <id> }',
     client: (env, o) => polarClient(env.POLAR_ACCESS_TOKEN, { ...o, ...url(env.POLAR_API_URL) }),
     usageLink: (p) => p.polar?.meter,
@@ -69,6 +76,7 @@ export const PROVIDERS: Record<GenericProvider, ProviderEntry> = {
     invoices: (c, customers, period, file) => fetchPolarInvoices(c, customers, period, polarPlanLinks(file)),
   },
   chargebee: {
+    groupsUsage: false,
     label: 'Chargebee', env: 'CHARGEBEE_API_KEY and CHARGEBEE_SITE', linkName: 'chargebee: { itemPrice: <id> }',
     client: (env, o) => chargebeeClient(env.CHARGEBEE_API_KEY, env.CHARGEBEE_SITE, { ...o, ...url(env.CHARGEBEE_API_URL) }),
     usageLink: (p) => p.chargebee?.itemPrice,
@@ -76,6 +84,7 @@ export const PROVIDERS: Record<GenericProvider, ProviderEntry> = {
     invoices: (c, customers, period, file) => fetchChargebeeInvoices(c, customers, period, chargebeePlanLinks(file)),
   },
   threescale: {
+    groupsUsage: false,
     label: '3scale', env: 'THREESCALE_ACCESS_TOKEN and THREESCALE_ADMIN_URL', linkName: 'threescale: { metric: <system name> }',
     client: (env, o) => threescaleClient(env.THREESCALE_ACCESS_TOKEN, env.THREESCALE_ADMIN_URL, o),
     usageLink: (p) => p.threescale?.metric,

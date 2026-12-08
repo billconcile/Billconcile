@@ -14,6 +14,7 @@ import type { AssuranceReport, NormalizedInvoice, SubmittedEvent } from './assur
 import type { LedgerRow } from './reconcile.js';
 import { formatMinor } from './migration.js';
 import { csvCell } from './corrections.js';
+import { addMinor } from './minor.js';
 
 export interface EvidencePack {
   customer: string;
@@ -84,8 +85,8 @@ export function buildEvidencePack(input: EvidenceInput): EvidencePack {
   const sentCounted = sent?.filter((e) => e.status === 'counted');
   const invoices = (input.invoices ?? []).filter((i) => i.customer === customer && (overlaps(i.period, period) || i.lines.some((l) => l.period && overlaps(l.period, period))));
   const name = summary[0]?.customerName;
-  const expectedMinor = summary.reduce((s, c) => s + c.expectedChargeMinor, 0);
-  const invoicedMinor = summary.every((c) => c.invoicedTotalMinor === null) ? null : summary.reduce((s, c) => s + (c.invoicedTotalMinor ?? 0), 0);
+  const expectedMinor = summary.reduce((s, c) => addMinor(s, c.expectedChargeMinor), 0);
+  const invoicedMinor = summary.every((c) => c.invoicedTotalMinor === null) ? null : summary.reduce((s, c) => addMinor(s, (c.invoicedTotalMinor ?? 0)), 0);
   const billed = summary.find((c) => c.billedUsage !== null);
   const open = findings.filter((d) => d.status === 'open' || d.status === 'investigating');
 

@@ -122,8 +122,16 @@ export async function finishAuthentication(db: Db, rp: RelyingParty, purpose: 's
     throw new HubError('That passkey could not be verified. Try again.');
   }
   if (!v.verified) throw new HubError('That passkey could not be verified. Try again.');
-  await db.system((tx) => tx.query('update passkeys set counter = $2, last_used_at = $3 where id = $1', [row.id, v.authenticationInfo.newCounter, now]));
-  return { userId: row.user_id, next };
+  // Two sign-ins with one passkey can be verified at once, each against the counter it read: the one that writes last
+  // may hold the older count. The counter only ever goes up (one statement, so Postgres orders the writes), and the
+  // later of the two times is kept. Neither is refused for the other: each answered its own single-use challenge.
+  // The row must still be there and still be this user's: a passkey removed meanwhile signs nobody in.
+  const [used] = await db.system((tx) => tx.query<{ user_id: string }>(
+    `update passkeys set counter = greatest(counter, $2::bigint), last_used_at = greatest(coalesce(last_used_at, $3::timestamptz), $3::timestamptz)
+     where id = $1 and user_id = $4 and credential_id = $5 returning user_id`,
+    [row.id, v.authenticationInfo.newCounter, now, row.user_id, response.id]));
+  if (!used) throw new HubError('That passkey is not registered here. Sign in another way, then add it on your Account page.');
+  return { userId: used.user_id, next };
 }
 
 export async function removePasskey(db: Db, userId: string, id: string): Promise<string | null> {

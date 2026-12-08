@@ -12,6 +12,7 @@ import { StripeApiError, type StripeClient } from './client.js';
 import { fetchPrice } from './drift.js';
 import { StripeReconcileError } from './reconcile.js';
 import { isoFromUnix } from '@billconcile/core';
+import { addMinor, exactMinor } from '@billconcile/core';
 
 export interface StripePlanLink {
   plan: string;
@@ -33,7 +34,7 @@ interface StripeLine {
   proration?: boolean;
   parent?: {
     type?: string;
-    subscription_item_details?: { proration?: boolean } | null;
+    subscription_item_details?: { proration?: boolean; subscription?: string | null } | null;
     invoice_item_details?: { proration?: boolean } | null;
   } | null;
 }
@@ -56,7 +57,7 @@ export interface StripeInvoice {
 
 const iso = isoFromUnix;
 const ref = (v: string | { id: string } | null | undefined) => (v == null ? undefined : typeof v === 'string' ? v : v.id);
-const sum = (xs: AmountEntry[] | null | undefined) => (xs ?? []).reduce((s, x) => s + (x.amount ?? 0), 0);
+const sum = (xs: AmountEntry[] | null | undefined) => (xs ?? []).reduce((s, x) => addMinor(s, x.amount ?? 0), 0);
 
 /** Resolves each linked plan's price (ID or lookup key) to the price ID that appears on invoice lines. */
 export async function resolvePlanLinks(client: StripeClient, file: TestFile): Promise<StripePlanLink[]> {
@@ -115,7 +116,7 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
       kind,
       ...(l.description ? { description: proration ? `proration: ${l.description}` : l.description } : {}),
       ...(quantity !== undefined && kind === 'usage' ? { quantity } : {}),
-      amountMinor: l.amount,
+      amountMinor: exactMinor(l.amount, `Stripe invoice ${inv.id} line ${l.id}`),
       ...(l.period ? { period: { start: iso(l.period.start), end: iso(l.period.end) } } : {}),
       ...(price ? { priceRef: price } : {}),
     };
@@ -127,7 +128,8 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
   if (credits) out.push({ id: 'total_pretax_credit_amounts', kind: 'credit', description: 'pretax credits', amountMinor: -credits });
   const tax = inv.total_taxes ? sum(inv.total_taxes) : (inv.tax ?? 0);
   if (tax) out.push({ id: 'total_taxes', kind: 'tax', description: 'tax', amountMinor: tax });
-  const lineSum = out.reduce((s, l) => s + l.amountMinor, 0);
+  const subscriptions = [...new Set(lines.map((l) => l.parent?.subscription_item_details?.subscription).filter((s): s is string => typeof s === 'string' && s !== ''))].sort();
+  const lineSum = out.reduce((s, l) => addMinor(s, l.amountMinor), 0);
   if (lineSum !== inv.total) warnings.push(`Invoice ${inv.id}: its lines add up to ${lineSum}, its total is ${inv.total} (minor units); the difference is not explained.`);
   if (plans.size > 1) warnings.push(`Invoice ${inv.id} bills usage prices of several plans (${[...plans].join(', ')}).`);
   return {
@@ -137,8 +139,10 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
       period: { start: iso(inv.period_start), end: iso(inv.period_end) },
       currency: inv.currency,
       ...(inv.status ? { status: inv.status } : {}),
+      // The subscriptions its lines belong to: two invoices of different subscriptions are never duplicates.
+      ...(subscriptions.length ? { subscription: subscriptions.join('+') } : {}),
       lines: out,
-      totalMinor: inv.total,
+      totalMinor: exactMinor(inv.total, `Stripe invoice ${inv.id} total`),
       source: 'stripe',
     },
     plans: [...plans],

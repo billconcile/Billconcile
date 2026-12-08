@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import { Decimal } from 'decimal.js';
 import type { AssuranceReport } from './assurance.js';
+import { addMinor } from './minor.js';
 
 export interface AuditInput {
   /** What the input is: usage export, send log, provider usage, invoices, customer map, config, ... */
@@ -63,13 +64,13 @@ export function buildAudit(report: AssuranceReport, opts: { version: string; inp
   const ledgerSum = sum((c) => c.ledgerUsage);
   const billedSum = any((c) => c.billedUsage) ? sum((c) => c.billedUsage) : null;
   const invoicedSum = any((c) => c.invoicedUsage) ? sum((c) => c.invoicedUsage) : null;
-  const invoicedTotal = any((c) => c.invoicedTotalMinor) ? cs.reduce((t, c) => t + (c.invoicedTotalMinor ?? 0), 0) : null;
+  const invoicedTotal = any((c) => c.invoicedTotalMinor) ? cs.reduce((t, c) => addMinor(t, (c.invoicedTotalMinor ?? 0)), 0) : null;
   const ties: ReportAudit['ties'] = [
     { check: 'Customers\' recorded usage adds up to the total', ok: ledgerSum.eq(s.ledgerUnits), detail: `${ledgerSum.toFixed()} = ${s.ledgerUnits}` },
   ];
   if (s.billedUnits !== null && billedSum !== null) ties.push({ check: 'Customers\' billed usage adds up to the total', ok: billedSum.eq(s.billedUnits), detail: `${billedSum.toFixed()} = ${s.billedUnits}` });
   // The same rule as the summary: every confirmed finding with a positive amount.
-  const confirmedUnder = report.discrepancies.filter((d) => d.confidence === 'confirmed' && (d.impact.amountMinor ?? 0) > 0).reduce((t, d) => t + d.impact.amountMinor!, 0);
+  const confirmedUnder = report.discrepancies.filter((d) => d.confidence === 'confirmed' && (d.impact.amountMinor ?? 0) > 0).reduce((t, d) => addMinor(t, d.impact.amountMinor!), 0);
   ties.push({ check: 'Confirmed under-billing adds up from the findings', ok: confirmedUnder === s.confirmedUnderBilledMinor, detail: `${confirmedUnder} = ${s.confirmedUnderBilledMinor} (minor units)` });
   const parameters: Record<string, string | number | boolean> = {};
   for (const [k, v] of Object.entries(opts.parameters)) if (v !== undefined) parameters[k] = v;
@@ -80,7 +81,7 @@ export function buildAudit(report: AssuranceReport, opts: { version: string; inp
     controlTotals: {
       customers: s.customers, ledgerRecords: s.ledgerRecords, ledgerUnits: s.ledgerUnits, billedUnits: s.billedUnits,
       invoicedUnits: invoicedSum === null ? null : invoicedSum.toFixed(),
-      expectedChargeMinor: cs.reduce((t, c) => t + c.expectedChargeMinor, 0), invoicedTotalMinor: invoicedTotal,
+      expectedChargeMinor: cs.reduce((t, c) => addMinor(t, c.expectedChargeMinor), 0), invoicedTotalMinor: invoicedTotal,
       findings: report.discrepancies.length,
       confirmedUnderBilledMinor: s.confirmedUnderBilledMinor, confirmedOverBilledMinor: s.confirmedOverBilledMinor,
       potentialUnderBilledMinor: s.potentialUnderBilledMinor, potentialOverBilledMinor: s.potentialOverBilledMinor,

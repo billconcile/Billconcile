@@ -2,6 +2,7 @@
 export * from './retry.js';
 export * from './time.js';
 export * from './http.js';
+export * from './minor.js';
 export * from './meter.js';
 export * from './corrections.js';
 export * from './config.js';

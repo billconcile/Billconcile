@@ -7,8 +7,7 @@
  *   - only HTTPS, except for localhost (a self-hosted instance on the same machine).
  */
 import { Decimal } from 'decimal.js';
-import { withRetries } from '@billconcile/core';
-import { globalFetch } from '@billconcile/core';
+import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, exactMinor, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, timeLimit, withRetries, type RetryOptions } from '@billconcile/core';
 
 export class ProviderSafetyError extends Error {
   override name = 'ProviderSafetyError';
@@ -21,7 +20,7 @@ export class ProviderApiError extends Error {
   }
 }
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string> }) => Promise<{ status: number; headers?: { get(name: string): string | null }; text: () => Promise<string> }>;
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; signal?: AbortSignal }) => Promise<{ status: number; headers?: { get(name: string): string | null }; text: () => Promise<string> }>;
 
 export interface ClientOptions {
   fetch?: FetchLike;
@@ -35,7 +34,13 @@ export interface ClientOptions {
    */
   testData?: boolean;
   /** Retries on rate limits and brief outages (tests make the waits instant). */
-  retry?: Parameters<typeof withRetries>[1];
+  retry?: RetryOptions;
+  /** How long one request may take to answer completely, body included. Default 60 s. */
+  timeoutMs?: number;
+  /** How long a read may take with all its retries and the waits between them. Default 180 s. */
+  deadlineMs?: number;
+  /** Cancels this client's requests. */
+  signal?: AbortSignal;
 }
 
 export type Query = Record<string, string | number | boolean | undefined | (string | number)[]>;
@@ -43,8 +48,11 @@ export type Query = Record<string, string | number | boolean | undefined | (stri
 export class ReadOnlyClient {
   readonly #token: string;
   readonly #fetch: FetchLike;
-  readonly #retry: Parameters<typeof withRetries>[1];
+  readonly #retry: RetryOptions;
   readonly #auth: string;
+  readonly #timeoutMs: number;
+  readonly #deadlineMs: number;
+  readonly #signal: AbortSignal | undefined;
   /** "test" when the address proves test data, else "live". */
   readonly mode: 'test' | 'live';
   readonly base: string;
@@ -67,6 +75,9 @@ export class ReadOnlyClient {
     this.#auth = opts.basicAuth ? `Basic ${Buffer.from(`${t}:`).toString('base64')}` : `Bearer ${t}`;
     this.mode = opts.testData ? 'test' : 'live';
     this.base = base;
+    this.#timeoutMs = timeLimit(opts.timeoutMs, DEFAULT_TIMEOUT_MS, 'timeoutMs');
+    this.#deadlineMs = timeLimit(opts.deadlineMs, DEFAULT_DEADLINE_MS, 'deadlineMs');
+    this.#signal = opts.signal;
   }
 
   redact(text: string): string {
@@ -83,11 +94,19 @@ export class ReadOnlyClient {
     this.requests++;
     let res;
     try {
-      res = await withRetries(() => this.#fetch(url, { method: 'GET', headers: { Authorization: this.#auth, Accept: 'application/json', 'User-Agent': 'billconcile/0.1' } }), this.#retry);
+      const cancel = this.#signal ? { signal: this.#signal } : {};
+      res = await withRetries(
+        ({ remainingMs }) => fetchText(this.#fetch, url, { method: 'GET', headers: { Authorization: this.#auth, Accept: 'application/json', 'User-Agent': 'billconcile/0.1' } },
+          { timeoutMs: Math.max(1, Math.min(this.#timeoutMs, remainingMs ?? this.#timeoutMs)), ...cancel }),
+        { ...this.#retry, deadlineMs: this.#deadlineMs, ...cancel });
     } catch (err) {
-      throw new Error(this.redact(`Network error calling ${this.provider} GET ${path}: ${(err as Error).message}`));
+      if (err instanceof HttpTimeoutError) {
+        throw new HttpTimeoutError(this.redact(`${this.provider} GET ${path} ${err.phase === 'body' ? 'started to answer but did not finish' : 'did not answer'} within ${Math.round(err.timeoutMs / 100) / 10} s.`), err.timeoutMs, err.phase);
+      }
+      if (err instanceof HttpAbortError || this.#signal?.aborted) throw new HttpAbortError(this.redact(`${this.provider} GET ${path} was cancelled.`));
+      throw new Error(this.redact(`Network error calling ${this.provider} GET ${path}: ${(err as Error)?.message ?? String(err)}`));
     }
-    const text = await res.text();
+    const text = res.text;
     let json: unknown;
     try { json = JSON.parse(text); } catch { throw new ProviderApiError(this.redact(`${this.provider} GET ${path} returned non-JSON (HTTP ${res.status})`), res.status); }
     if (res.status >= 400) {
@@ -99,10 +118,29 @@ export class ReadOnlyClient {
   }
 }
 
-/** A decimal string in major units ("12.50") to integer minor units, or null when it does not fit exactly. */
+/**
+ * How every adapter turns a provider's amount into minor units (one policy, core's minor.ts):
+ *   - an integer the provider sends as a JSON number (cents) goes through exactMinor, which refuses a fraction and
+ *     anything past 2^53 - 1 (JSON parsing has rounded such a value before anyone can look at it);
+ *   - a decimal string in major units goes through toMinor below;
+ *   - lines and invoices are added up with addMinor, which refuses a total past the same limit.
+ * Nothing is rounded or cut off on the way, except where a provider bills finer than the currency's minor unit and
+ * the adapter says so in a warning (3scale).
+ */
+
+/** The subscription an invoice bills, as the `subscription` of a normalized invoice: none when the provider names none, the sorted list when several. */
+export function subscriptionOf(ids: (string | null | undefined)[]): { subscription?: string } {
+  const known = [...new Set(ids.filter((s): s is string => typeof s === 'string' && s !== ''))].sort();
+  return known.length ? { subscription: known.join('+') } : {};
+}
+
+/**
+ * A decimal string in major units ("12.50") to integer minor units, or null when it is finer than the minor unit.
+ * An amount too large to hold exactly as a number (past 2^53 - 1 minor units) is an error, never a rounded value.
+ */
 export function toMinor(amount: string, digits: number): number | null {
   const v = new Decimal(amount).times(new Decimal(10).pow(digits));
-  return v.isInteger() ? v.toNumber() : null;
+  return v.isInteger() ? exactMinor(v.toFixed(), `amount ${amount}`) : null;
 }
 
 /**

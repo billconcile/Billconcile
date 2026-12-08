@@ -7368,7 +7368,17 @@ var import_node_fs3 = require("node:fs");
 var import_node_path2 = require("node:path");
 
 // ../core/dist/http.js
-var globalFetch = (url2, init) => globalThis.fetch(url2, init);
+var MAX_TIMER_MS = 2 ** 31 - 1;
+function timeLimit(value, fallback, name) {
+  const v = value ?? fallback;
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0)
+    throw new RangeError(`${name} must be a positive number of milliseconds, got ${String(value)}`);
+  return Math.min(Math.ceil(v), MAX_TIMER_MS);
+}
+var boundedFetch = (timeoutMs = 3e4) => (url2, init) => globalThis.fetch(url2, { ...init, signal: init?.signal ?? AbortSignal.timeout(timeLimit(timeoutMs, 3e4, "timeoutMs")) });
+
+// ../core/dist/minor.js
+var LIMIT = BigInt(Number.MAX_SAFE_INTEGER);
 
 // ../../node_modules/decimal.js/decimal.mjs
 var EXP_LIMIT = 9e15;
@@ -30012,6 +30022,9 @@ function dec(value, field) {
   if (typeof value === "number" && !Number.isFinite(value)) {
     throw new PricingError(`${field} must be a finite number, got ${value}`);
   }
+  if (typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+    throw new PricingError(`${field} is ${value}, a whole number too large to be exact as a number (above ${Number.MAX_SAFE_INTEGER}): pass the exact value as a decimal string`);
+  }
   if (typeof value === "string" && !/^-?\d+(\.\d+)?$/.test(value.trim())) {
     throw new PricingError(`${field} must be a plain decimal string like "0.001", got "${value}"`);
   }
@@ -30942,6 +30955,7 @@ var invoiceSchema = external_exports.strictObject({
   period: external_exports.strictObject({ start: external_exports.string(), end: external_exports.string() }),
   currency: external_exports.string().regex(/^[a-z]{3}$/, "lowercase ISO code, e.g. usd"),
   status: external_exports.string().optional(),
+  subscription: external_exports.string().min(1).optional(),
   lines: external_exports.array(external_exports.strictObject({
     id: external_exports.string().min(1),
     kind: external_exports.enum(["usage", "base_fee", "minimum", "credit", "discount", "tax", "other"]),
@@ -31307,7 +31321,7 @@ function pullRequestNumber(env) {
 // src/index.ts
 runAction({
   env: process.env,
-  fetch: globalFetch,
+  fetch: boundedFetch(3e4),
   log: (line) => process.stdout.write(line.endsWith("\n") ? line : `${line}
 `),
   cwd: process.cwd()

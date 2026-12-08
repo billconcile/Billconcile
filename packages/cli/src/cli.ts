@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { Command, CommanderError, Option } from 'commander';
 import { calculateInvoice, PricingError } from '@billconcile/pricing-engine';
 import { compareBaseline, ConfigError, createBaseline, formatBaselineText, formatInvoice, formatJson, formatJunit, formatMarkdown, formatText, loadBaseline, loadTestFile, resolvePlan, runTestFile, serializeBaseline, STARTER_TEMPLATE, METER_PROFILE_NAMES, PROVIDER_IDS, formatProviderMatrix, type ProviderId, type Baseline, type BaselineComparison } from '@billconcile/core';
-import { FAULT_PRESET_NAMES, startRecordingServer, type FaultPreset, type Outage } from '@billconcile/recorder';
+import { FAULT_PRESET_NAMES, isLoopbackHost, startRecordingServer, type FaultPreset, type Outage } from '@billconcile/recorder';
 import { runAssure, type AssureCliOptions } from './assure.js';
 import { assureCommanderOptions } from './assure-options.js';
 import { GENERIC_PROVIDERS, PROVIDERS, isGenericProvider } from './providers.js';
@@ -148,7 +148,9 @@ ${customersLine}  failOn: confirmed
     .argument('[command...]', 'run this command (after --) with the server up, then stop; it gets BILLCONCILE_RECORDER_URL')
     .requiredOption('-o, --output <file>', 'JSON Lines file to write (truncated unless --append)')
     .option('-p, --port <port>', 'port to listen on (0 = any free port)', '12111')
-    .option('--host <host>', 'interface to listen on', '127.0.0.1')
+    .option('--host <host>', 'interface to listen on; anything but this machine (127.0.0.1) needs --control-token or --allow-remote-control', '127.0.0.1')
+    .option('--control-token <token>', 'require "Authorization: Bearer <token>" on the control endpoints (/__billconcile/*); also read from BILLCONCILE_RECORDER_TOKEN, and passed to the command as that variable')
+    .option('--allow-remote-control', 'with a --host beyond this machine and no token: leave the control endpoints open to anyone who can reach the port')
     .option('--append', 'append to the file instead of truncating it')
     .option('--lose-responses <numbers>', 'usage-request numbers (1 = first, comma-separated) that are accepted and recorded, then the connection drops')
     .option('--fail-requests <numbers>', 'usage-request numbers that are answered 503 and not recorded')
@@ -248,6 +250,8 @@ interface RecordOptions {
   output: string;
   port: string;
   host: string;
+  controlToken?: string;
+  allowRemoteControl?: boolean;
   append?: boolean;
   loseResponses?: string;
   failRequests?: string;
@@ -290,8 +294,17 @@ async function recordCommand(command: string[], opts: RecordOptions, io: Io): Pr
     outages.push({ from, to });
   }
   if (opts.faults && !(FAULT_PRESET_NAMES as string[]).includes(opts.faults)) throw new ConfigError(`--faults must be one of ${FAULT_PRESET_NAMES.join(', ')} (got "${opts.faults}")`);
-  if (!['127.0.0.1', 'localhost', '::1'].includes(opts.host)) {
-    io.stderr(`billconcile: warning: listening on ${opts.host}; the recording server accepts any request, keep it off untrusted networks\n`);
+  const env = io.env ?? process.env;
+  const controlToken = opts.controlToken ?? (env.BILLCONCILE_RECORDER_TOKEN?.trim() || undefined);
+  if (controlToken !== undefined && (controlToken.length < 16 || /\s/.test(controlToken))) throw new ConfigError('--control-token (or BILLCONCILE_RECORDER_TOKEN) must be at least 16 characters, with no spaces');
+  if (!isLoopbackHost(opts.host)) {
+    // The control endpoints reset the session, inject faults, move the clock and read what was recorded.
+    if (controlToken === undefined && !opts.allowRemoteControl) {
+      throw new ConfigError(`--host ${opts.host} makes the recording server reachable from other machines, and its control endpoints (/__billconcile/reset, clock, bill, expect) need no sign-in. Add --control-token <token> (callers then send "Authorization: Bearer <token>"; or set BILLCONCILE_RECORDER_TOKEN), or --allow-remote-control to leave them open on purpose, or keep the default --host 127.0.0.1.`);
+    }
+    io.stderr(controlToken !== undefined
+      ? `billconcile: warning: listening on ${opts.host}; usage requests are recorded from anyone who can reach the port, control endpoints need the token\n`
+      : `billconcile: warning: listening on ${opts.host} with the control endpoints open (--allow-remote-control): anyone who can reach the port can reset or change this run; keep it off untrusted networks\n`);
   }
   const billing = opts.config
     ? {
@@ -306,7 +319,7 @@ async function recordCommand(command: string[], opts: RecordOptions, io: Io): Pr
   let server;
   try {
     server = await startRecordingServer({
-      file: opts.output, port, host: opts.host, loseResponses, failRequests, delayRequests, timeoutRequests, rateLimitRequests, outages,
+      file: opts.output, port, host: opts.host, ...(controlToken !== undefined ? { controlToken } : {}), ...(opts.allowRemoteControl ? { allowRemoteControl: true } : {}), loseResponses, failRequests, delayRequests, timeoutRequests, rateLimitRequests, outages,
       ...(opts.faults ? { preset: opts.faults as FaultPreset } : {}),
       ...(billing ? { billing } : {}),
       ...(opts.append ? { append: true } : {}),
@@ -325,7 +338,7 @@ async function recordCommand(command: string[], opts: RecordOptions, io: Io): Pr
   let exit: number = EXIT.ok;
   try {
     if (command.length > 0) {
-      exit = await runChild(command, { ...(io.env ?? process.env), BILLCONCILE_RECORDER_URL: server.url });
+      exit = await runChild(command, { ...env, BILLCONCILE_RECORDER_URL: server.url, ...(controlToken !== undefined ? { BILLCONCILE_RECORDER_TOKEN: controlToken } : {}) });
     } else {
       await waitForStop(io.record?.signal);
     }

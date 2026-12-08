@@ -144,6 +144,13 @@ with this hub's address.
 - `GET /api/v1/causes`
 - `GET /api/v1/exposure`
 
+**Amounts are exact.** Every amount in the API and in a report (`impactMinor`, `recoveredMinor`,
+`expectedChargeMinor`, the summary totals) is a JSON integer in minor units, and always one a JSON number holds
+exactly: at most 9,007,199,254,740,991 (2^53 − 1, about 90 trillion in a two-decimal currency) either side of zero.
+An upload with an amount outside that range is refused (400), and so is one whose amounts fit one by one but not
+added together. A total over several runs that would pass the range is not returned rounded: the request fails (500)
+with a message that says so. The format of the API did not change.
+
 A token with "Read and upload" access can also upload reports, failures and evidence packs (`POST /api/v1/reports`,
 `/api/v1/failures`, `/api/v1/runs/:id/evidence`); a "Read only" token is refused there (403). Give dashboards and
 the MCP server (`packages/mcp`) read-only tokens.

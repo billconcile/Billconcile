@@ -1,6 +1,6 @@
 {
   "name": "billconcile",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Find the revenue your usage billing is losing: reconcile your usage with what Stripe, Metronome or Lago counted and invoiced, read-only, before the invoice closes.",
   "license": "MIT",
   "repository": {
@@ -26,13 +26,13 @@
     "prepack": "cp ../../README.md README.md"
   },
   "dependencies": {
-    "@billconcile/core": "0.1.0",
-    "@billconcile/pricing-engine": "0.1.0",
+    "@billconcile/core": "0.2.0",
+    "@billconcile/pricing-engine": "0.2.0",
     "commander": "^14.0.0",
-    "@billconcile/stripe": "0.1.0",
-    "@billconcile/recorder": "0.1.0",
-    "@billconcile/metronome": "0.1.0",
-    "@billconcile/providers": "0.1.0"
+    "@billconcile/stripe": "0.2.0",
+    "@billconcile/recorder": "0.2.0",
+    "@billconcile/metronome": "0.2.0",
+    "@billconcile/providers": "0.2.0"
   },
   "optionalDependencies": {
     "pg": "^8.23.1"

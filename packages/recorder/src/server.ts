@@ -29,8 +29,19 @@
  *                             -> {"passed":bool,"mismatches":[...],"hints":[...],"report":"..."} (HTTP 200
  *                             either way; assert on passed and print report)
  *
- * Binds to 127.0.0.1 by default: the server accepts anything and must not be reachable from the network.
+ * Who may use the control endpoints. The server binds to 127.0.0.1 by default: only this machine reaches it, and
+ * the control endpoints are open (the test fixture next to it calls them). They change what a test run sees (reset
+ * drops the session and injects faults, clock moves time, bill and expect read what was recorded), so listening on
+ * any other interface (0.0.0.0 in a container, a LAN address) is refused unless the caller chooses one of:
+ *   - controlToken: every /__billconcile/* request must carry `Authorization: Bearer <token>`; without it, 401.
+ *     (`billconcile record --control-token`, or BILLCONCILE_RECORDER_TOKEN.)
+ *   - allowRemoteControl: true: the control endpoints stay open to whoever can reach the port. An explicit
+ *     acknowledgment, for a network that is itself private (a compose network of one test run).
+ * On any interface, a control request sent by a web page of another origin (it carries an Origin header that is not
+ * this server's address) is refused, so a page open in a browser on the same machine cannot reset a test run.
+ * Usage requests are not affected: recording what an SDK sends needs no token, as with the provider's own test API.
  */
+import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { checkRecordedEvents, parseRecording, type RecordingOptions, type TestFile } from '@billconcile/core';
@@ -39,8 +50,12 @@ import { classify, createUsageLog, type FaultPreset, type Outage, type UsageLogO
 export interface RecordingServerOptions extends Omit<UsageLogOptions, 'now'> {
   /** Default 0 (any free port); the CLI uses 12111. */
   port?: number;
-  /** Default 127.0.0.1. */
+  /** Default 127.0.0.1. Any interface that is not loopback needs `controlToken` or `allowRemoteControl`. */
   host?: string;
+  /** When set, every control request (/__billconcile/*) must send it as `Authorization: Bearer <token>`. At least 16 characters. */
+  controlToken?: string;
+  /** Listen beyond loopback with the control endpoints open to anyone who can reach the port. Say so on purpose. */
+  allowRemoteControl?: boolean;
   /** Base clock (default the real time). PUT /__billconcile/clock shifts it. */
   now?: () => Date;
   /** Enables /__billconcile/bill and /__billconcile/expect: the scenario file's meter and plans. */
@@ -61,6 +76,24 @@ export interface RecordingServer {
 }
 
 const MAX_BODY = 5 * 1024 * 1024;
+
+/** An address only this machine can reach: 127.0.0.0/8, ::1, or the name localhost. */
+export function isLoopbackHost(host: string): boolean {
+  const h = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h === '::1' || h === '0:0:0:0:0:0:0:1') return true;
+  const v4 = /^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  return v4 !== null && v4[1] === '127' && v4.slice(1).every((p) => Number(p) <= 255);
+}
+
+export class RecorderExposureError extends Error {
+  override name = 'RecorderExposureError';
+}
+
+/** The token's bytes compared in constant time (lengths differing is not a secret). */
+function sameToken(given: string, expected: string): boolean {
+  const [a, b] = [Buffer.from(given, 'utf8'), Buffer.from(expected, 'utf8')];
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -88,6 +121,14 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 }
 
 export async function startRecordingServer(opts: RecordingServerOptions): Promise<RecordingServer> {
+  const host = opts.host ?? '127.0.0.1';
+  const controlToken = opts.controlToken;
+  if (controlToken !== undefined && (typeof controlToken !== 'string' || controlToken.length < 16 || /\s/.test(controlToken))) {
+    throw new RecorderExposureError('The recording server\'s control token must be at least 16 characters, with no spaces');
+  }
+  if (!isLoopbackHost(host) && controlToken === undefined && opts.allowRemoteControl !== true) {
+    throw new RecorderExposureError(`The recording server will not listen on ${host} with its control endpoints (/__billconcile/reset, clock, bill, expect) open: anyone who can reach the port could change a test run. Set a control token (controlToken, --control-token) that callers send as "Authorization: Bearer <token>", or accept the exposure on purpose (allowRemoteControl, --allow-remote-control), or listen on 127.0.0.1.`);
+  }
   const base = opts.now ?? (() => new Date());
   let offsetMs = 0;
   const log = createUsageLog({ ...opts, now: () => new Date(base().getTime() + offsetMs) });
@@ -99,6 +140,20 @@ export async function startRecordingServer(opts: RecordingServerOptions): Promis
       const path = new URL(req.url ?? '/', 'http://recorder').pathname;
       const text = await readBody(req);
 
+      if (path.startsWith('/__billconcile/')) {
+        // A web page of another origin (a browser on this machine can reach 127.0.0.1) must not drive a test run.
+        const origin = req.headers.origin;
+        if (origin !== undefined && origin !== `http://${req.headers.host ?? ''}`) {
+          return send(res, 403, { error: { message: 'Billconcile recording server: control requests from another origin are refused' } });
+        }
+        if (controlToken !== undefined) {
+          const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+          if (given === undefined || !sameToken(given, controlToken)) {
+            res.setHeader('www-authenticate', 'Bearer');
+            return send(res, 401, { error: { message: 'Billconcile recording server: this control endpoint needs the control token (Authorization: Bearer <token>)' } });
+          }
+        }
+      }
       if (path === '/__billconcile/health' && method === 'GET') {
         return send(res, 200, { ok: true, requests: log.requests, recorded: log.recorded });
       }
@@ -197,7 +252,6 @@ export async function startRecordingServer(opts: RecordingServerOptions): Promis
     });
   });
 
-  const host = opts.host ?? '127.0.0.1';
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(opts.port ?? 0, host, () => {

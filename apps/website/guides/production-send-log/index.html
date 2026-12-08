@@ -64,7 +64,7 @@ await stripe.billing.meterEvents.create({ event_name: 'api_requests', identifier
 <pre class="code">assure:
   ledger: "logs/ledger-{month}.jsonl"
   recording: "logs/usage-{month}.jsonl"</pre>
-      <p>If the process dies between the two lines, the ledger has the event and the send log does not, and <code>assure</code> reports it as never sent. Quantities are written as strings, never through a float. In another language, write the same JSON line: <code>{"id", "customer", "quantity", "timestamp"}</code>.</p>
+      <p>If the process dies between the two lines, the ledger has the event and the send log does not, and <code>assure</code> reports it as never sent. <code>record()</code> resolves when the operating system has the line, which survives your process dying; with <code>durable: true</code> it resolves once the line is forced to the disk, which survives a power loss too, at one disk flush per event. A write that fails rejects <code>record()</code>, and <code>flush()</code> after it. Quantities are written as strings, never through a float. In another language, write the same JSON line: <code>{"id", "customer", "quantity", "timestamp"}</code>.</p>
 
       <h2 id="python">Python, or any other language</h2>
       <p>Write the same JSON line yourself after each send. This helper wraps Stripe’s Python SDK:</p>

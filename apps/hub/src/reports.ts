@@ -9,7 +9,7 @@
  */
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
-import { isStripeDashboardUrl, parseTimestamp, type AssuranceReport } from '@billconcile/core';
+import { addMinor, exactMinor, isStripeDashboardUrl, MinorUnitRangeError, parseTimestamp, sumMinor, type AssuranceReport } from '@billconcile/core';
 import type { Db, Tx } from './db.js';
 import { sha256, uuid } from './crypto.js';
 import { audit, HubError, limitsFor, type Actor } from './orgs.js';
@@ -175,8 +175,20 @@ export function parseReport(body: string): UploadedReport {
     ids.add(d.id);
     if (d.impact.currency.toLowerCase() !== parsed.data.currency) throw new HubError(`Discrepancy ${d.id} is in ${d.impact.currency.toUpperCase()}, the report in ${parsed.data.currency.toUpperCase()}: one currency per report`);
   }
-  // The summary is a function of the findings: computed here, so a report cannot show totals its findings do not have.
-  return { ...parsed.data, summary: { ...parsed.data.summary, ...summaryOf(parsed.data.discrepancies) } };
+  // Every amount in the report is a whole number a JavaScript number holds exactly (the schema refuses the rest). The
+  // hub adds them up, here and on every page that shows the run: a report whose amounts together pass that range is
+  // refused now, whole, so no total computed from it later can be rounded or fail.
+  try {
+    const abs = (v: number | null | undefined) => Math.abs(v ?? 0);
+    sumMinor(parsed.data.discrepancies.map((d) => abs(d.impact.amountMinor)), 'The findings\' amounts together');
+    sumMinor(parsed.data.customers.map((c) => abs(c.expectedChargeMinor)), 'The customers\' expected charges together');
+    sumMinor(parsed.data.customers.map((c) => abs(c.invoicedTotalMinor)), 'The customers\' invoiced totals together');
+    // The summary is a function of the findings: computed here, so a report cannot show totals its findings do not have.
+    return { ...parsed.data, summary: { ...parsed.data.summary, ...summaryOf(parsed.data.discrepancies) } };
+  } catch (err) {
+    if (err instanceof MinorUnitRangeError) throw new HubError(`Not a billconcile assure report: ${err.message}`);
+    throw err;
+  }
 }
 
 /** Counts and money by confidence, exactly as the CLI computes them (core reconcileRevenue). */
@@ -188,7 +200,7 @@ function summaryOf(ds: UploadedReport['discrepancies']) {
     byConfidence[d.confidence] = (byConfidence[d.confidence] ?? 0) + 1;
     byCategory[d.category] = (byCategory[d.category] ?? 0) + 1;
     const a = d.impact.amountMinor ?? 0;
-    if (d.confidence === 'confirmed') { if (a > 0) m.cu += a; else m.co -= a; } else if (d.confidence === 'potential') { if (a > 0) m.pu += a; else m.po -= a; } else m.inv += Math.abs(a);
+    if (d.confidence === 'confirmed') { if (a > 0) m.cu = addMinor(m.cu, a); else m.co = addMinor(m.co, -a); } else if (d.confidence === 'potential') { if (a > 0) m.pu = addMinor(m.pu, a); else m.po = addMinor(m.po, -a); } else m.inv = addMinor(m.inv, Math.abs(a));
   }
   return { discrepancies: ds.length, byConfidence, byCategory, confirmedUnderBilledMinor: m.cu, confirmedOverBilledMinor: m.co, potentialUnderBilledMinor: m.pu, potentialOverBilledMinor: m.po, investigateMinor: m.inv };
 }
@@ -441,7 +453,7 @@ export async function statusesForPeriod(db: Db, auth: { orgId: string; projectId
     discrepancies: rows.map((r) => ({
       // The CLI knows open, investigating, resolved and ignored: the hub's other active states are work in progress.
       id: r.id, status: r.status === 'acknowledged' || r.status === 'correction_prepared' ? 'investigating' : r.status, detectedAt: new Date(r.first_detected_at).toISOString(), ...(r.status_note ? { note: r.status_note } : {}),
-      ...(r.resolution ? { resolution: { kind: r.resolution, ...(r.recovered_minor !== null ? { recoveredMinor: Number(r.recovered_minor) } : {}), ...(r.recovered_ref ? { reference: r.recovered_ref } : {}) } } : {}),
+      ...(r.resolution ? { resolution: { kind: r.resolution, ...(r.recovered_minor !== null ? { recoveredMinor: exactMinor(r.recovered_minor) } : {}), ...(r.recovered_ref ? { reference: r.recovered_ref } : {}) } } : {}),
     })),
   };
 }

@@ -189,6 +189,44 @@ describe('billconcile scan (Stripe, read-only)', () => {
     expect(some.skipped.join('\n')).toContain('Stopped at 150 invoices (--max-invoices)');
   });
 
+  it('reads an invoice\'s lines and a meter\'s totals past their first page', async () => {
+    // in_a's 1,250 billed units come on three pages of lines (Stripe embeds the first page only); the meter's 1,300
+    // on two pages of summaries. Read in full, the finding is the same 50 units (10.00 USD) as on one page.
+    const pages = [
+      [line('il_a1', 'price_metered', 600, [JAN, FEB])],
+      [line('il_a2', 'price_metered', 400, [JAN, FEB]), line('il_a3', 'price_metered', 250, [JAN, FEB])],
+      [line('il_base', 'price_base', 1, [FEB, FEB + 2_419_200])],
+    ];
+    const split = invoices.map((i) => (i.id === 'in_a' ? { ...i, lines: { data: pages[0]!, has_more: true } } : i));
+    const base = fake().fetch;
+    const lineReads: (string | null)[] = [];
+    const summaryReads: (string | null)[] = [];
+    const fetch: FetchLike = async (url, init) => {
+      const u = new URL(url);
+      const reply = (body: unknown) => ({ status: 200, text: async () => JSON.stringify(body) }) as never;
+      if (u.pathname === '/v1/invoices') {
+        const c = u.searchParams.get('customer');
+        return reply({ data: split.filter((i) => (c ? i.customer === c : !i.customer.startsWith('cus_clock'))), has_more: false });
+      }
+      if (u.pathname === '/v1/invoices/in_a/lines') {
+        const after = u.searchParams.get('starting_after');
+        lineReads.push(after);
+        const n = after === 'il_a1' ? 1 : 2;
+        return reply({ data: pages[n], has_more: n === 1 });
+      }
+      if (u.pathname === '/v1/billing/meters/mtr_1/event_summaries' && u.searchParams.get('customer') === 'cus_a') {
+        const after = u.searchParams.get('starting_after');
+        summaryReads.push(after);
+        return reply(after ? { data: [{ id: 'sum_2', aggregated_value: 500 }], has_more: false } : { data: [{ id: 'sum_1', aggregated_value: 800 }], has_more: true });
+      }
+      return base(url, init);
+    };
+    const r = await scanStripe(new StripeClient(KEY, { fetch }), { now: NOW });
+    expect(lineReads).toEqual(['il_a1', 'il_a3']);
+    expect(summaryReads).toEqual([null, 'sum_1']);
+    expect(r.findings.filter((f) => f.customer === 'cus_a').map((f) => [f.confidence, f.counted, f.invoiced, f.amountMinor])).toEqual([['confirmed', '1300', '1250', 1000]]);
+  });
+
   it('reads meter totals a few at a time, and the result does not depend on which read finishes first', async () => {
     const base = fake().fetch;
     let inFlight = 0;

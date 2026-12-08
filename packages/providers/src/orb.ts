@@ -13,7 +13,8 @@
  */
 import { Decimal } from 'decimal.js';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@billconcile/core';
-import { ReadOnlyClient, currencyDigits, ms, toMinor, type ClientOptions } from './http.js';
+import { ReadOnlyClient, currencyDigits, ms, toMinor, type ClientOptions, subscriptionOf } from './http.js';
+import { addMinor } from '@billconcile/core';
 
 export const orbClient = (key: string | undefined, opts: ClientOptions = {}) =>
   new ReadOnlyClient('Orb', key, 'ORB_API_KEY', 'https://api.withorb.com/v1', opts);
@@ -87,7 +88,7 @@ interface OrbLine {
   adjustments?: OrbAdjustment[];
   price: { id: string; external_price_id?: string | null; price_type: 'usage_price' | 'fixed_price' | 'composite_price'; billable_metric: { id: string } | null } | null;
 }
-interface OrbInvoice { id: string; invoice_number: string; currency: string; status: 'issued' | 'paid' | 'synced' | 'void' | 'draft'; invoice_source: string; line_items: OrbLine[] }
+interface OrbInvoice { id: string; invoice_number: string; currency: string; status: 'issued' | 'paid' | 'synced' | 'void' | 'draft'; invoice_source: string; subscription?: { id?: string | null } | null; line_items: OrbLine[] }
 
 export async function fetchOrbInvoices(
   client: ReadOnlyClient,
@@ -127,7 +128,7 @@ export async function fetchOrbInvoices(
         }
       }
       if (!exact) { warnings.push(`Orb invoice ${inv.invoice_number || inv.id} has amounts finer than the ${inv.currency.toUpperCase()} minor unit; it is not compared.`); continue; }
-      invoices.push({ id: inv.invoice_number || inv.id, customer, period, currency: inv.currency.toLowerCase(), status: inv.status, lines, totalMinor: lines.reduce((s, x) => s + x.amountMinor, 0), source: 'orb' });
+      invoices.push({ id: inv.invoice_number || inv.id, customer, period, currency: inv.currency.toLowerCase(), status: inv.status, ...subscriptionOf([inv.subscription?.id]), lines, totalMinor: lines.reduce((s, x) => addMinor(s, x.amountMinor), 0), source: 'orb' });
     }
   }
   return { invoices, customerPlans, warnings };

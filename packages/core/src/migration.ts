@@ -24,6 +24,7 @@ import type { NormalizedInvoice, NormalizedInvoiceLine, Period } from './assuran
 import { ConfigError } from './config.js';
 import { minorToMajor } from './price-drift.js';
 import { csvCell } from './corrections.js';
+import { addMinor } from './minor.js';
 
 /** Money for people: fixed decimals and thousands separators, exact (string arithmetic). 248500, 2 -> "2,485.00" */
 export function formatMinor(minor: number | string | bigint, digits: number): string {
@@ -135,10 +136,10 @@ function sideOf(invoices: NormalizedInvoice[], period: Period, includeTax: boole
     if (inv.status && /^draft$/i.test(inv.status)) s.drafts++;
     if (!s.currencies.includes(inv.currency)) s.currencies.push(inv.currency);
     for (const l of lines) {
-      if (!Number.isInteger(l.amountMinor)) throw new ConfigError(`Invoice ${inv.id} line ${l.id}: amountMinor must be a whole number of minor units`);
-      s.byKind[l.kind] += l.amountMinor;
-      if (l.kind === 'tax') s.taxMinor += l.amountMinor;
-      if (l.kind !== 'tax' || includeTax) s.amountMinor += l.amountMinor;
+      if (!Number.isSafeInteger(l.amountMinor)) throw new ConfigError(`Invoice ${inv.id} line ${l.id}: amountMinor must be a whole number of minor units, at most ${Number.MAX_SAFE_INTEGER}`);
+      s.byKind[l.kind] = addMinor(s.byKind[l.kind], l.amountMinor);
+      if (l.kind === 'tax') s.taxMinor = addMinor(s.taxMinor, l.amountMinor);
+      if (l.kind !== 'tax' || includeTax) s.amountMinor = addMinor(s.amountMinor, l.amountMinor);
       if (l.kind === 'usage' && l.quantity !== undefined) qty = qty.plus(l.quantity);
     }
   }
@@ -156,7 +157,7 @@ export function compareMigration(oldInvoices: NormalizedInvoice[], newInvoices: 
   if (!(ms(opts.period.start) < ms(opts.period.end))) throw new ConfigError('The period must start before it ends');
   const pct = new Decimal(opts.tolerancePercent ?? '0');
   const tolMinor = opts.toleranceMinor ?? 0;
-  if (pct.isNegative() || !Number.isInteger(tolMinor) || tolMinor < 0) throw new ConfigError('Tolerances must be zero or positive (a whole number of minor units)');
+  if (pct.isNegative() || !Number.isSafeInteger(tolMinor) || tolMinor < 0) throw new ConfigError('Tolerances must be zero or positive (a whole number of minor units)');
   const includeTax = Boolean(opts.includeTax);
   const by = (list: NormalizedInvoice[]) => {
     const m = new Map<string, NormalizedInvoice[]>();
@@ -168,7 +169,7 @@ export function compareMigration(oldInvoices: NormalizedInvoice[], newInvoices: 
   const customers = [...ids].sort().map((customer): CustomerParity => {
     const o = sideOf(oldBy.get(customer) ?? [], opts.period, includeTax);
     const n = sideOf(newBy.get(customer) ?? [], opts.period, includeTax);
-    const diffMinor = n.amountMinor - o.amountMinor;
+    const diffMinor = addMinor(n.amountMinor, -o.amountMinor);
     const diffPercent = o.amountMinor === 0 ? null : new Decimal(diffMinor).div(Math.abs(o.amountMinor)).times(100).toFixed(2);
     const notes: string[] = [];
     let status: ParityStatus;

@@ -6,6 +6,8 @@ import type { Tx } from './db.js';
 import { audit, HubError, type Actor } from './orgs.js';
 import { formatMinor } from './money.js';
 import { chargesCsv, csvCell, exposureOf, type Coverage, type Exposure, type ExposureFinding, type RecoveryPath, RECOVERY_PATHS } from '@billconcile/core';
+import { addMinor } from '@billconcile/core';
+import { exactMinor } from '@billconcile/core';
 
 /** Stored statuses. `open` is shown as New; the workflow names are derived by workflowOf. */
 export type Status = 'open' | 'acknowledged' | 'investigating' | 'correction_prepared' | 'resolved' | 'ignored';
@@ -126,15 +128,15 @@ export async function overview(tx: Tx, projectId: string): Promise<Overview> {
     currency: lastRun?.currency ?? null,
     minorUnitDigits: lastRun?.minor_unit_digits ?? 2,
     open: Number(a!.open),
-    confirmedUnderMinor: Number(a!.cu),
-    confirmedOverMinor: Number(a!.co),
-    potentialUnderMinor: Number(a!.pu),
-    potentialOverMinor: Number(a!.po),
+    confirmedUnderMinor: exactMinor(a!.cu ?? 0),
+    confirmedOverMinor: exactMinor(a!.co ?? 0),
+    potentialUnderMinor: exactMinor(a!.pu ?? 0),
+    potentialOverMinor: exactMinor(a!.po ?? 0),
     investigate: Number(a!.inv),
-    resolvedConfirmedMinor: Number(r!.rec),
-    recoveredMinor: Number(r!.recovered),
-    refundedMinor: Number(r!.refunded),
-    unevidencedMinor: Number(r!.unevidenced),
+    resolvedConfirmedMinor: exactMinor(r!.rec),
+    recoveredMinor: exactMinor(r!.recovered),
+    refundedMinor: exactMinor(r!.refunded),
+    unevidencedMinor: exactMinor(r!.unevidenced),
     resolvedCount: r!.n,
     totalLedgerUnits: lastRun?.summary.ledgerUnits ?? null,
     lastRun: lastRun ?? null,
@@ -165,12 +167,12 @@ export async function exposure(tx: Tx, projectId: string, currency: string | nul
   const iso = (d: Date) => new Date(d).toISOString();
   return exposureOf(rows.map((d) => ({
     id: d.id, customer: d.customer, period: { start: iso(d.period_start), end: iso(d.period_end) }, category: d.category, confidence: d.confidence,
-    amountMinor: d.impact_minor === null ? null : Number(d.impact_minor), currency: d.currency,
+    amountMinor: d.impact_minor === null ? null : exactMinor(d.impact_minor), currency: d.currency,
     status: isActiveStatus(d.status) && !d.still_detected ? 'gone' : d.status,
     ...(d.recovery_action ? { action: d.recovery_action } : {}),
     ...(d.recovery_deadline ? { deadline: iso(d.recovery_deadline) } : {}),
     ...(d.provider ? { provider: d.provider } : {}),
-    resolution: d.resolution, recoveredMinor: d.recovered_minor === null ? null : Number(d.recovered_minor), recoveredRef: d.recovered_ref,
+    resolution: d.resolution, recoveredMinor: d.recovered_minor === null ? null : exactMinor(d.recovered_minor), recoveredRef: d.recovered_ref,
   })), { currency, now });
 }
 
@@ -623,7 +625,7 @@ export async function customers(tx: Tx, projectId: string): Promise<{ run: RunRo
     [projectId, run.period_start, run.period_end],
   );
   const byCustomer = new Map(open.map((o) => [o.customer, o]));
-  const rows = run.customers.map((c) => ({ ...c, open: byCustomer.get(c.customer)?.n ?? 0, openImpactMinor: Number(byCustomer.get(c.customer)?.impact ?? 0) }));
+  const rows = run.customers.map((c) => ({ ...c, open: byCustomer.get(c.customer)?.n ?? 0, openImpactMinor: exactMinor(byCustomer.get(c.customer)?.impact ?? 0) }));
   rows.sort((a, b) => Math.abs(b.openImpactMinor) - Math.abs(a.openImpactMinor) || b.open - a.open || a.customer.localeCompare(b.customer));
   return { run, rows };
 }
@@ -694,12 +696,12 @@ export async function customerDetail(tx: Tx, projectId: string, customer: string
     const sum = (k: 'ledgerUsage' | 'billedUsage' | 'invoicedUsage') => (c.every((x) => x[k] === null) ? null : c.reduce((s, x) => s.plus(x[k] ?? 0), new Decimal(0)).toFixed());
     periods.push({
       period_start: r.period_start, period_end: r.period_end, ledgerUsage: sum('ledgerUsage') ?? '0', billedUsage: sum('billedUsage'), invoicedUsage: sum('invoicedUsage'),
-      expectedChargeMinor: c.reduce((s, x) => s + x.expectedChargeMinor, 0), invoicedTotalMinor: c.every((x) => x.invoicedTotalMinor === null) ? null : c.reduce((s, x) => s + (x.invoicedTotalMinor ?? 0), 0),
+      expectedChargeMinor: c.reduce((s, x) => addMinor(s, x.expectedChargeMinor), 0), invoicedTotalMinor: c.every((x) => x.invoicedTotalMinor === null) ? null : c.reduce((s, x) => addMinor(s, (x.invoicedTotalMinor ?? 0)), 0),
     });
   }
   const findings = await listDiscrepancies(tx, projectId, { customer }, 500);
   name ??= findings.find((f) => f.customer_name)?.customer_name ?? null;
-  const recoveredMinor = findings.filter((f) => f.resolution === 'usage_corrected' || (f.resolution === 'invoiced' && f.recovered_ref)).reduce((s, f) => s + Number(f.recovered_minor ?? 0), 0);
+  const recoveredMinor = findings.filter((f) => f.resolution === 'usage_corrected' || (f.resolution === 'invoiced' && f.recovered_ref)).reduce((s, f) => addMinor(s, exactMinor(f.recovered_minor ?? 0)), 0);
   return { periods, findings, name, recoveredMinor, currency: runs[0]?.currency ?? null, digits: runs[0]?.minor_unit_digits ?? 2 };
 }
 

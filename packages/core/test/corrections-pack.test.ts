@@ -12,6 +12,14 @@ const report = (ds: Discrepancy[]) => ({ version: 1, period: ds[0]!.period, curr
 const usage = [{ id: 'e1', customer: 'acme', quantity: '5', timestamp: '2026-02-04T10:00:00Z' }];
 
 describe('buildCorrections', () => {
+  it('leaves Chargebee and 3scale resends to be done by hand: both take usage per subscription or application', () => {
+    for (const [provider, why] of [['chargebee', /Chargebee records usage on a subscription/], ['threescale', /3scale counts usage per application/]] as const) {
+      const pack = buildCorrections(report([finding({})]), { provider, eventName: 'api', usage });
+      expect(pack.resend).toEqual([]);
+      expect(pack.manual.map((m) => m.why)).toEqual([expect.stringMatching(why)]);
+    }
+  });
+
   it('turns a confirmed Stripe duplicate into a cancellation by identifier, with its deadline', () => {
     const d = finding({ id: 'disc_dup', category: 'duplicate_usage', impact: { amountMinor: -50, amount: '-0.50', currency: 'usd', direction: 'over_billed', method: '' }, recovery: { action: 'cancel', deadline: '2026-02-05T10:00:00Z', identifier: 'e1-retry', text: 'Cancel it.' } });
     const pack = buildCorrections(report([d]), { provider: 'stripe', eventName: 'api', usage });

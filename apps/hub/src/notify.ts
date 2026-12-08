@@ -77,7 +77,8 @@ export class Notifier {
     private readonly mailer: Mailer,
     private readonly log: Logger,
     private readonly key: EncryptionKey | undefined,
-    private readonly fetchImpl: FetchImpl = (url, init) => fetch(url, init),
+    // Ten seconds for Slack to take a message: a webhook that never answers must not hold the upload that alerts.
+    private readonly fetchImpl: FetchImpl = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) }),
   ) {}
 
   /** Sends a notice; returns how many emails and Slack messages went out. */

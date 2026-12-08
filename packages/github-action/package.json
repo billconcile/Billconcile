@@ -1,6 +1,6 @@
 {
   "name": "@billconcile/github-action",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "GitHub Action: run Billconcile billing scenarios and baseline checks in CI.",
   "license": "MIT",
@@ -9,7 +9,7 @@
     "build": "esbuild src/index.ts --bundle --platform=node --target=node24 --format=cjs --legal-comments=eof --outfile=dist/index.cjs"
   },
   "dependencies": {
-    "@billconcile/core": "0.1.0"
+    "@billconcile/core": "0.2.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.0"

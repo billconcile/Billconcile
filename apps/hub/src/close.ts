@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { audit, HubError } from './orgs.js';
 import { formatMinor } from './money.js';
-import { csvCell } from '@billconcile/core';
+import { addMinor, csvCell, exactMinor } from '@billconcile/core';
 import { ACTIVE_STATUS_SQL, CREDITED_SQL, RECOVERED_SQL, UNEVIDENCED_SQL } from './queries.js';
 
 export interface PeriodKey { start: Date; end: Date }
@@ -133,14 +133,15 @@ function chargesByCustomer(run: PeriodRun): Map<string, { name: string | null; e
   for (const c of run.customers) {
     const cur = out.get(c.customer) ?? { name: null, expected: 0, invoiced: null };
     cur.name ??= c.customerName ?? null;
-    cur.expected += c.expectedChargeMinor;
-    if (c.invoicedTotalMinor !== null) cur.invoiced = (cur.invoiced ?? 0) + c.invoicedTotalMinor;
+    cur.expected = addMinor(cur.expected, c.expectedChargeMinor);
+    if (c.invoicedTotalMinor !== null) cur.invoiced = addMinor(cur.invoiced ?? 0, c.invoicedTotalMinor);
     out.set(c.customer, cur);
   }
   return out;
 }
 
-const n = (v: string | number | null | undefined) => Number(v ?? 0);
+/** A count or a sum of minor units from Postgres (BIGINT arrives as digits): exact, or an error; never a rounded number. */
+const n = (v: string | number | null | undefined) => exactMinor(v ?? 0);
 
 /** Periods with runs, newest first, each with its headline numbers and sign-off state. */
 export async function closePeriods(tx: Tx, projectId: string): Promise<PeriodRow[]> {
@@ -171,9 +172,9 @@ export async function closeSummary(tx: Tx, projectId: string, p: PeriodKey, now:
   if (!run) return null;
   const charges = chargesByCustomer(run);
   const values = [...charges.values()];
-  const expectedMinor = values.reduce((t, c) => t + c.expected, 0);
+  const expectedMinor = values.reduce((t, c) => addMinor(t, c.expected), 0);
   const invoicedCustomers = values.filter((c) => c.invoiced !== null).length;
-  const invoicedMinor = invoicedCustomers ? values.reduce((t, c) => t + (c.invoiced ?? 0), 0) : null;
+  const invoicedMinor = invoicedCustomers ? values.reduce((t, c) => addMinor(t, c.invoiced ?? 0), 0) : null;
   const params = [projectId, p.start, p.end];
   const inPeriod = 'project_id = $1 and period_start = $2 and period_end = $3';
   const ACTIVE = `${ACTIVE_STATUS_SQL} and still_detected`;
@@ -233,8 +234,8 @@ export async function closeSummary(tx: Tx, projectId: string, p: PeriodKey, now:
   const r = t!;
   const snapshot: CloseSnapshot = {
     runId: run.id, expectedMinor, invoicedMinor,
-    confirmedUnderOpenMinor: n(r.cu), confirmedOverOpenMinor: n(r.co), potentialOpenMinor: n(r.pu) - n(r.po), openCount: n(r.open),
-    recoveredMinor: n(r.prevented) + n(r.billed_after), creditedMinor: n(r.credited), writtenOffMinor: n(r.written_off),
+    confirmedUnderOpenMinor: n(r.cu), confirmedOverOpenMinor: n(r.co), potentialOpenMinor: addMinor(n(r.pu), -n(r.po)), openCount: n(r.open),
+    recoveredMinor: addMinor(n(r.prevented), n(r.billed_after)), creditedMinor: n(r.credited), writtenOffMinor: n(r.written_off),
   };
   const [so] = await tx.query<Signoff>(
     `select s.id, s.kind, u.email, s.signed_by, s.signed_at, s.note, s.snapshot, pu.email as prepared_by_email, ps.signed_at as prepared_at
@@ -259,7 +260,7 @@ export async function closeSummary(tx: Tx, projectId: string, p: PeriodKey, now:
     outcomes: { preventedMinor: n(r.prevented), billedAfterMinor: n(r.billed_after), creditedMinor: n(r.credited), writtenOffMinor: n(r.written_off), unevidencedMinor: n(r.unevidenced), falsePositives: n(r.false_positives) },
     rates: {
       foundBp: basisPoints(n(r.found_under), invoicedMinor),
-      unrecoveredBp: basisPoints(n(r.cu) + n(r.written_off_under), invoicedMinor),
+      unrecoveredBp: basisPoints(addMinor(n(r.cu), n(r.written_off_under)), invoicedMinor),
       overBp: basisPoints(n(r.found_over), invoicedMinor),
     },
     ageing: AGE_BUCKETS.map((b, i) => { const a = ages.find((x) => Number(x.bucket) === i); return { label: b.label, count: a?.count ?? 0, confirmedMinor: n(a?.confirmed) }; }),

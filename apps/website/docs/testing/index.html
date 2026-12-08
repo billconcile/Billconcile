@@ -77,7 +77,8 @@
         <div><dt><code>PUT /__billconcile/clock</code></dt><dd><code>{"now": "&lt;ISO&gt;"}</code>, for tests that fake time.</dd></div>
       </dl>
       <p>A lost response is recorded and then the connection drops, which is the case that double-bills. Anything that is not a usage request gets a 404, so nothing is silently faked.</p>
-      <p>With no period, the whole session is one billing period. The server listens on 127.0.0.1 only, and the command's exit code is your test run's.</p>
+      <p>With no period, the whole session is one billing period. The server listens on 127.0.0.1, and the command's exit code is your test run's.</p>
+      <p>On 127.0.0.1 these endpoints need no sign-in. To listen on another interface (<code>--host 0.0.0.0</code> in a container), <code>record</code> starts only with <code>--control-token &lt;token&gt;</code> (or <code>BILLCONCILE_RECORDER_TOKEN</code>), after which every <code>/__billconcile/*</code> request must send <code>Authorization: Bearer &lt;token&gt;</code>, or with <code>--allow-remote-control</code>, which leaves them open to anyone who can reach the port.</p>
 
       <h3 id="events-file">Assert in the scenario file instead</h3>
       <p>The recording is also written to the <code>-o</code> file, and a scenario reads it with <code>eventsFile: recordings/usage.jsonl</code>. That keeps the expectation away from the test that produced the traffic, so the two must be kept in sync by hand.</p>

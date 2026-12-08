@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { formatMinor, type AssuranceReport, type Confidence, type ExplainInput, explainInputOf } from '@billconcile/core';
-import { globalFetch } from '@billconcile/core';
+import { fetchText, HttpAbortError, HttpResponseTooLargeError, HttpTimeoutError, timeLimit } from '@billconcile/core';
 
 export interface Finding extends ExplainInput {
   /** The amount as Billconcile formats it, e.g. "123.45 USD"; null when not priced. */
@@ -88,7 +88,32 @@ export function reportSource(path: string): FindingSource {
   };
 }
 
-export type HubFetch = (url: string, init: { method: 'GET'; headers: Record<string, string> }) => Promise<{ status: number; text: () => Promise<string> }>;
+export type HubFetch = (url: string, init: { method: 'GET'; headers: Record<string, string>; signal?: AbortSignal }) => Promise<{ status: number; headers?: { get(name: string): string | null }; text: () => Promise<string>; body?: unknown }>;
+
+/** Limits on one request to the hub. An assistant waits on every tool call: a hub that stalls must end in an error, not in silence. */
+export interface HubSourceOptions {
+  /** One request, to the end of its answer (default 30 s; BILLCONCILE_HUB_TIMEOUT_MS). */
+  timeoutMs?: number;
+  /** The largest answer read (default 64 MiB; BILLCONCILE_HUB_MAX_RESPONSE_BYTES). Larger ones are refused, not held in memory. */
+  maxResponseBytes?: number;
+  /** Cancels requests in flight (the server shutting down). */
+  signal?: AbortSignal;
+}
+export const HUB_TIMEOUT_MS = 30_000;
+export const HUB_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+
+/** The limits from the environment: whole positive numbers, or an error that names the variable. */
+export function hubOptionsFromEnv(env: Record<string, string | undefined>): HubSourceOptions {
+  const read = (name: string): number | undefined => {
+    const raw = env[name]?.trim();
+    if (!raw) return undefined;
+    if (!/^\d+$/.test(raw) || Number(raw) <= 0 || !Number.isSafeInteger(Number(raw))) throw new Error(`${name} must be a whole number greater than 0, got "${raw}"`);
+    return Number(raw);
+  };
+  const timeoutMs = read('BILLCONCILE_HUB_TIMEOUT_MS');
+  const maxResponseBytes = read('BILLCONCILE_HUB_MAX_RESPONSE_BYTES');
+  return { ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(maxResponseBytes !== undefined ? { maxResponseBytes } : {}) };
+}
 
 /** The hub address: https only, except a local development hub (the CLI's rule). */
 export function hubAddress(raw: string | undefined): string {
@@ -107,22 +132,29 @@ interface ApiFinding {
 }
 
 /** The hub's read API for one project (the token's). Only GET requests are ever sent. */
-export function hubSource(url: string, token: string, fetchImpl?: HubFetch): FindingSource {
+export function hubSource(url: string, token: string, fetchImpl?: HubFetch, opts: HubSourceOptions = {}): FindingSource {
   if (!/^bck_[0-9A-Za-z]{43}$/.test(token)) throw new Error('BILLCONCILE_HUB_TOKEN must be a hub API token (bck_...)');
   const base = hubAddress(url);
-  const f: HubFetch = fetchImpl ?? globalFetch;
+  const f: HubFetch = fetchImpl ?? ((u, init) => globalThis.fetch(u, init));
+  const timeoutMs = timeLimit(opts.timeoutMs, HUB_TIMEOUT_MS, 'timeoutMs');
+  const maxBytes = timeLimit(opts.maxResponseBytes, HUB_MAX_RESPONSE_BYTES, 'maxResponseBytes');
   const get = async (path: string): Promise<unknown> => {
     let res;
     try {
-      res = await f(`${base}${path}`, { method: 'GET', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      // One limit for the whole request, connecting and reading the answer alike; the answer's size is bounded too.
+      res = await fetchText(f, `${base}${path}`, { method: 'GET' as const, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }, { timeoutMs, maxBytes, ...(opts.signal ? { signal: opts.signal } : {}) });
     } catch (err) {
-      throw new Error(`Could not reach the hub: ${(err as Error).message.split(token).join('[REDACTED]')}`);
+      // These three carry no URL, header or body. Anything else is the transport's own message: the token is taken out.
+      if (err instanceof HttpTimeoutError) throw new Error(err.phase === 'body' ? `The hub started to answer but did not finish within ${timeoutMs} ms` : `The hub did not answer within ${timeoutMs} ms`);
+      if (err instanceof HttpAbortError) throw new Error('The request to the hub was cancelled');
+      if (err instanceof HttpResponseTooLargeError) throw new Error(`The hub's answer is larger than ${maxBytes} bytes: narrow the request (a customer, a category), or raise BILLCONCILE_HUB_MAX_RESPONSE_BYTES`);
+      throw new Error(`Could not reach the hub: ${String((err as Error)?.message ?? err).split(token).join('[REDACTED]')}`);
     }
-    const text = await res.text();
+    const text = res.text;
     let json: unknown;
     try { json = JSON.parse(text); } catch { throw new Error(`The hub answered HTTP ${res.status} without JSON`); }
     if (res.status === 404) return null;
-    if (res.status >= 300) throw new Error(`The hub refused the request (HTTP ${res.status}): ${String((json as { error?: string }).error ?? '').slice(0, 300)}`);
+    if (res.status >= 300) throw new Error(`The hub refused the request (HTTP ${res.status}): ${String((json as { error?: string } | null)?.error ?? '').split(token).join('[REDACTED]').slice(0, 300)}`);
     return json;
   };
   const toFinding = (a: ApiFinding, digits: number): Finding => ({

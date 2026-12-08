@@ -85,4 +85,5 @@ export function createRecorder(opts: RecorderOptions): Recorder {
     get recorded() { return log.recorded; },
   };
 }
-export { createUsageLedger, type UsageLedgerOptions, type UsageRecord } from './usage-ledger.js';
+export { isLoopbackHost, RecorderExposureError } from './server.js';
+export { createUsageLedger, UsageLedgerWriteError, type LedgerFs, type UsageLedgerOptions, type UsageRecord } from './usage-ledger.js';

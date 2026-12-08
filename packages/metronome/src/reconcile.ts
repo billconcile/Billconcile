@@ -148,6 +148,9 @@ export interface MetronomeInvoice {
   status: string;
   type?: string;
   total: number;
+  /** The contract (or plan) the invoice bills, when Metronome names it. */
+  contract_id?: string | null;
+  plan_id?: string | null;
   credit_type: { id: string; name: string };
   start_timestamp?: string;
   end_timestamp?: string;
@@ -172,6 +175,8 @@ export function normalizeMetronomeInvoice(inv: MetronomeInvoice, ledgerCustomer:
   if (currency === null) return { invoice: null, plans: [], warnings: [`Invoice ${inv.id} is in credit type "${inv.credit_type.name}", not a currency in cents; it is not compared.`] };
   const amounts = [inv.total, ...inv.line_items.map((l) => l.total)];
   if (amounts.some((a) => !Number.isInteger(a))) return { invoice: null, plans: [], warnings: [`Invoice ${inv.id} has amounts that are not whole cents; it is not compared.`] };
+  // Whole, but past what a number holds exactly: JSON parsing has already rounded it, so it cannot be compared to the cent.
+  if (amounts.some((a) => !Number.isSafeInteger(a))) return { invoice: null, plans: [], warnings: [`Invoice ${inv.id} has an amount above ${Number.MAX_SAFE_INTEGER} cents, too large to read exactly; it is not compared.`] };
   const plans = new Set<string>();
   const lines: NormalizedInvoiceLine[] = inv.line_items.map((l, i) => {
     const isUsage = l.type === 'usage' || l.product_type === 'UsageProductListItem';
@@ -208,6 +213,7 @@ export function normalizeMetronomeInvoice(inv: MetronomeInvoice, ledgerCustomer:
       period: { start: inv.start_timestamp ?? lines[0]?.period?.start ?? '1970-01-01T00:00:00Z', end: inv.end_timestamp ?? lines[0]?.period?.end ?? '1970-01-01T00:00:00Z' },
       currency,
       status: inv.status.toLowerCase(), // DRAFT, FINALIZED, VOID: lower case like every other provider
+      ...(inv.contract_id ?? inv.plan_id ? { subscription: (inv.contract_id ?? inv.plan_id)! } : {}),
       lines,
       totalMinor: inv.total,
       source: 'metronome',

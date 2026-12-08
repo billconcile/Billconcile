@@ -9,6 +9,7 @@
 import { Decimal } from 'decimal.js';
 import type { PricingModel } from '@billconcile/pricing-engine';
 import { ConfigError } from './config.js';
+import { addMinor } from './minor.js';
 import {
   buildGroups, reconcileRevenue, type AppUsageRecord, type AssuranceInput, type AssuranceReport, type NormalizedInvoice, type SubmittedEvent,
 } from './assurance.js';
@@ -76,7 +77,7 @@ export function reconcileRevenueByDimension(input: DimensionAssuranceInput): Ass
 function mergeReports(parts: { value: string; report: AssuranceReport }[], input: DimensionAssuranceInput, unlabeled: string[]): AssuranceReport {
   const { key, plans } = input.dimension;
   const first = parts[0]?.report;
-  const sum = (f: (r: AssuranceReport) => number) => parts.reduce((s, p) => s + f(p.report), 0);
+  const sum = (f: (r: AssuranceReport) => number) => parts.reduce((s, p) => addMinor(s, f(p.report)), 0);
   const dsum = (f: (r: AssuranceReport) => string | null) => parts.reduce((s, p) => s.plus(f(p.report) ?? '0'), new Decimal(0)).toString();
   const byConfidence = { confirmed: 0, potential: 0, investigate: 0 };
   const byCategory: AssuranceReport['summary']['byCategory'] = {};

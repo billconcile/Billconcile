@@ -50,6 +50,46 @@ describe('billconcile record', () => {
     expect(await main(['record', '--port', '0'], t.io)).toBe(2); // -o is required
   });
 
+  it('refuses a host beyond this machine unless a control token is set or the exposure is accepted', async () => {
+    for (const host of ['0.0.0.0', '::', '192.168.1.20']) {
+      const t = io({ env: {} });
+      expect(await main(['record', '-o', tmp(), '--port', '0', '--host', host, ...node('0')], t.io)).toBe(2);
+      expect(t.err.join('')).toContain(`--host ${host} makes the recording server reachable from other machines`);
+      expect(t.err.join('')).toContain('--control-token');
+      expect(t.out.join('')).toBe(''); // it never listened
+    }
+    const short = io({ env: {} });
+    expect(await main(['record', '-o', tmp(), '--port', '0', '--host', '0.0.0.0', '--control-token', 'short', ...node('0')], short.io)).toBe(2);
+    expect(short.err.join('')).toContain('at least 16 characters');
+  });
+
+  it('with --control-token the command gets the token, and control requests without it are refused', async () => {
+    const script = `(async () => {
+      const u = process.env.BILLCONCILE_RECORDER_URL.replace('0.0.0.0', '127.0.0.1');
+      const reset = (h) => fetch(u + '/__billconcile/reset', { method: 'POST', headers: h }).then((r) => r.status);
+      const got = [await reset({}), await reset({ Authorization: 'Bearer ' + process.env.BILLCONCILE_RECORDER_TOKEN })];
+      process.exit(got[0] === 401 && got[1] === 200 ? 0 : 9);
+    })()`;
+    const flag = io({ env: { PATH: process.env.PATH } });
+    expect(await main(['record', '-o', tmp(), '--port', '0', '--host', '0.0.0.0', '--control-token', 'control-token-for-tests', ...node(script)], flag.io)).toBe(0);
+    expect(flag.err.join('')).toContain('control endpoints need the token');
+    expect(flag.err.join('') + flag.out.join('')).not.toContain('control-token-for-tests');
+    // The same from the environment.
+    const fromEnv = io({ env: { PATH: process.env.PATH, BILLCONCILE_RECORDER_TOKEN: 'another-control-token-for-tests' } });
+    expect(await main(['record', '-o', tmp(), '--port', '0', '--host', '0.0.0.0', ...node(script)], fromEnv.io)).toBe(0);
+    // On this machine only, no token is needed and none is invented.
+    const local = io({ env: { PATH: process.env.PATH } });
+    expect(await main(['record', '-o', tmp(), '--port', '0', ...node("process.exit(process.env.BILLCONCILE_RECORDER_TOKEN === undefined ? 0 : 9)")], local.io)).toBe(0);
+    expect(local.err.join('')).not.toContain('warning');
+  });
+
+  it('--allow-remote-control starts with the control endpoints open, and says so', async () => {
+    const script = `fetch(process.env.BILLCONCILE_RECORDER_URL.replace('0.0.0.0', '127.0.0.1') + '/__billconcile/reset', { method: 'POST' }).then((r) => process.exit(r.status === 200 ? 0 : 9))`;
+    const t = io({ env: { PATH: process.env.PATH } });
+    expect(await main(['record', '-o', tmp(), '--port', '0', '--host', '0.0.0.0', '--allow-remote-control', ...node(script)], t.io)).toBe(0);
+    expect(t.err.join('')).toContain('with the control endpoints open (--allow-remote-control)');
+  });
+
   it('explains a port that is already in use', async () => {
     const busy = createServer().listen(0, '127.0.0.1');
     await new Promise((r) => busy.once('listening', r));

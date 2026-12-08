@@ -235,12 +235,35 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     };
     if (opts.usageFrom) {
       const kind = opts.usageFrom;
-      const link = usageLinkFor(kind, file, dim ? Object.values(dim.plans) : [planName!]);
-      const read = await PROVIDERS[kind].usage(genericClient(kind), link, customers, period, { ...(io.now ? { now: io.now() } : {}), ...(dim ? { dimensionKey: dim.key } : {}) });
-      adapterWarnings.push(...read.warnings);
-      Object.assign(providerUnread, read.unread ?? {});
-      if (dim) dimTotals = read.byValue; else providerTotals = read.totals;
-      providerSource = `${PROVIDERS[kind].label} ${link}${dim ? `, grouped by ${dim.key}` : ''}${(read.note ?? PROVIDERS[kind].usageNote) ? ` (${read.note ?? PROVIDERS[kind].usageNote})` : ''}`;
+      const entry = PROVIDERS[kind];
+      const now = io.now ? { now: io.now() } : {};
+      const note = (n: string | undefined) => ((n ?? entry.usageNote) ? ` (${n ?? entry.usageNote})` : '');
+      // Pricing by dimension: when each value's plan names its own metric (meter, item price), each is read on its
+      // own; otherwise one metric is grouped by the key, which only some providers can do.
+      const perValue = dim ? Object.entries(dim.plans).map(([value, plan]) => ({ value, link: file.plans[plan] ? entry.usageLink(file.plans[plan]!) : undefined })) : [];
+      const ownLinks = perValue.length > 0 && perValue.every((v) => v.link) && new Set(perValue.map((v) => v.link)).size === perValue.length;
+      if (dim && ownLinks) {
+        dimTotals = {};
+        const seen = new Set<string>();
+        let readNote: string | undefined;
+        for (const { value, link } of perValue) {
+          const read = await entry.usage(genericClient(kind), link!, customers, period, now);
+          for (const w of read.warnings) if (!seen.has(w)) { seen.add(w); adapterWarnings.push(w); }
+          Object.assign(providerUnread, read.unread ?? {});
+          dimTotals[value] = read.totals;
+          readNote ??= read.note;
+        }
+        providerSource = `${entry.label} ${perValue.map((v) => v.link).join(', ')}, one per ${dim.key}${note(readNote)}`;
+      } else if (dim && !entry.groupsUsage) {
+        throw new ConfigError(`${entry.label} usage cannot be grouped by ${dim.key}: give each plan in dimension.plans its own ${entry.linkName}, or pass what ${entry.label} counted per ${dim.key} with --provider-usage <file> (a ${dim.key} column)`);
+      } else {
+        const link = usageLinkFor(kind, file, dim ? Object.values(dim.plans) : [planName!]);
+        const read = await entry.usage(genericClient(kind), link, customers, period, { ...now, ...(dim ? { dimensionKey: dim.key } : {}) });
+        adapterWarnings.push(...read.warnings);
+        Object.assign(providerUnread, read.unread ?? {});
+        if (dim) dimTotals = read.byValue; else providerTotals = read.totals;
+        providerSource = `${entry.label} ${link}${dim ? `, grouped by ${dim.key}` : ''}${note(read.note)}`;
+      }
     }
     let invoices = opts.invoices ? parseInvoices(readText(opts.invoices), opts.invoices) : undefined;
     // Reports name their sources by file name only: an uploaded report should not carry local paths.
@@ -366,7 +389,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       rules: (() => {
         const meter = resolveMeter(file);
         // With no meter profile, name the provider the data was read from; Stripe only when nothing else says.
-        const provider = file.meter.profile ?? opts.usageFrom ?? opts.invoicesFrom ?? 'stripe';
+        const provider = runProvider(file, opts);
         return { provider, verified: provider === 'stripe', maxEventAgeDays: meter.maxEventAgeDays, cancelWindowHours: meter.cancelWindowHours, lateArrivalGraceSeconds: meter.lateArrivalGraceSeconds, lateEvents: meter.lateEvents };
       })(),
       ...(file.meter.unit ? { unit: file.meter.unit } : {}),
@@ -512,11 +535,19 @@ function writeEvidence(dir: string, report: AssuranceReport, usage: LedgerRow[],
 }
 
 /**
+ * The provider a run is about, for its rules and the shape of corrections: the meter profile, else where the run
+ * reads from (Chargebee and 3scale have no profile), else Stripe.
+ */
+export function runProvider(file: TestFile, opts: Pick<AssureOptions, 'usageFrom' | 'invoicesFrom' | 'metronomeUsage' | 'metronomeInvoices'>): string {
+  return file.meter.profile ?? opts.usageFrom ?? opts.invoicesFrom ?? (opts.metronomeUsage || opts.metronomeInvoices ? 'metronome' : 'stripe');
+}
+
+/**
  * Writes the corrections pack (see core/corrections.ts) and checks the resend file against the provider's rules as
  * if it were sent now, so a pack that the provider would refuse (too old, past the invoice) says so up front.
  */
 function writeCorrections(dir: string, report: AssuranceReport, file: TestFile, usage: LedgerRow[], customerMap: CustomerMap | undefined, opts: AssureOptions, now: Date): string {
-  const provider = file.meter.profile ?? 'stripe';
+  const provider = runProvider(file, opts);
   const pack = buildCorrections(report, {
     provider, eventName: file.meter.eventName, usage,
     ...(customerMap ? { toProvider: (c: string) => customerMap.toProvider.get(c) } : {}),

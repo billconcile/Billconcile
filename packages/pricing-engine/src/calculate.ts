@@ -28,6 +28,11 @@ function dec(value: DecimalInput, field: string): Dec {
   if (typeof value === 'number' && !Number.isFinite(value)) {
     throw new PricingError(`${field} must be a finite number, got ${value}`);
   }
+  // A whole number past 2^53 - 1 has already lost digits by the time it is a JavaScript number (9007199254740993
+  // arrives as ...992): it cannot be told from its neighbours, so it is refused. A decimal string is exact at any size.
+  if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+    throw new PricingError(`${field} is ${value}, a whole number too large to be exact as a number (above ${Number.MAX_SAFE_INTEGER}): pass the exact value as a decimal string`);
+  }
   if (typeof value === 'string' && !/^-?\d+(\.\d+)?$/.test(value.trim())) {
     throw new PricingError(`${field} must be a plain decimal string like "0.001", got "${value}"`);
   }

@@ -1,6 +1,6 @@
 {
   "name": "@billconcile/recorder",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Record the Stripe and Metronome usage requests your app sends in its tests, for Billconcile scenarios.",
   "license": "MIT",
   "repository": {
@@ -30,7 +30,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@billconcile/core": "0.1.0"
+    "@billconcile/core": "0.2.0"
   },
   "engines": {
     "node": ">=22"

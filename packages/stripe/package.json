@@ -1,6 +1,6 @@
 {
   "name": "@billconcile/stripe",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Stripe test-mode verification for Billconcile: checks Stripe's recorded usage against Billconcile's model.",
   "license": "MIT",
   "repository": {
@@ -30,8 +30,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@billconcile/core": "0.1.0",
-    "@billconcile/pricing-engine": "0.1.0",
+    "@billconcile/core": "0.2.0",
+    "@billconcile/pricing-engine": "0.2.0",
     "decimal.js": "^10.6.0",
     "yaml": "^2.9.0"
   },

@@ -1,9 +1,9 @@
 import { runAction } from './main.js';
-import { globalFetch } from '@billconcile/core';
+import { boundedFetch } from '@billconcile/core';
 
 runAction({
   env: process.env,
-  fetch: globalFetch,
+  fetch: boundedFetch(30_000),
   log: (line) => process.stdout.write(line.endsWith('\n') ? line : `${line}\n`),
   cwd: process.cwd(),
 }).then(

@@ -7,6 +7,7 @@
 import { html, raw, type Raw } from './html.js';
 import { money } from '../money.js';
 import type { TrendRow } from '../queries.js';
+import { exactMinor } from '@billconcile/core';
 
 const W = 480;
 const H = 180;
@@ -38,7 +39,7 @@ function trendTable(data: { label: string; found: number; over: number; recovere
 }
 
 export function trendChart(rows: TrendRow[], digits: number, currency: string | null): Raw {
-  const data = rows.map((r) => ({ label: new Date(r.period_start).toISOString().slice(0, 7), found: Number(r.found), over: Number(r.over ?? 0), recovered: Number(r.recovered), r }));
+  const data = rows.map((r) => ({ label: new Date(r.period_start).toISOString().slice(0, 7), found: exactMinor(r.found), over: exactMinor(r.over ?? 0), recovered: exactMinor(r.recovered), r }));
   if (data.length === 0 || data.every((d) => d.found === 0 && d.over === 0 && d.recovered === 0)) return html``;
   const title = `Found and recovered, per billing period${currency ? `, ${currency.toUpperCase()}` : ''}`;
   // A chart of one or two periods shows no trend: the table says the same, plainly.

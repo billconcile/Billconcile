@@ -14,7 +14,8 @@
  */
 import { Decimal } from 'decimal.js';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@billconcile/core';
-import { ReadOnlyClient, type ClientOptions } from './http.js';
+import { ReadOnlyClient, type ClientOptions, subscriptionOf } from './http.js';
+import { addMinor, exactMinor } from '@billconcile/core';
 
 export const chargebeeClient = (key: string | undefined, site: string | undefined, opts: ClientOptions = {}) => {
   const base = opts.baseUrl ?? (site ? `https://${site}.chargebee.com/api/v2` : undefined);
@@ -75,7 +76,7 @@ interface LineItem {
   id: string; date_from: number; date_to: number; quantity?: number; quantity_in_decimal?: string; amount: number; metered?: boolean;
   discount_amount?: number; item_level_discount_amount?: number; entity_type: string; entity_id?: string; description?: string;
 }
-interface Invoice { id: string; status: string; currency_code: string; line_items?: LineItem[] }
+interface Invoice { id: string; status: string; currency_code: string; subscription_id?: string | null; line_items?: LineItem[] }
 
 export async function fetchChargebeeInvoices(
   client: ReadOnlyClient,
@@ -103,14 +104,14 @@ export async function fetchChargebeeInvoices(
         const plan = l.entity_id ? planOf.get(l.entity_id) : undefined;
         if (plan) {
           customerPlans[customer] ??= plan;
-          lines.push({ id: l.id, kind: 'usage', description: l.description ?? l.entity_id!, quantity: new Decimal(l.quantity_in_decimal ?? String(l.quantity ?? 0)).toString(), amountMinor: l.amount, priceRef: l.entity_id!, ...linePeriod });
+          lines.push({ id: l.id, kind: 'usage', description: l.description ?? l.entity_id!, quantity: new Decimal(l.quantity_in_decimal ?? String(l.quantity ?? 0)).toString(), amountMinor: exactMinor(l.amount, `Chargebee invoice ${inv.id} line ${l.id}`), priceRef: l.entity_id!, ...linePeriod });
         } else {
-          lines.push({ id: l.id, kind: l.entity_type === 'plan_item_price' ? 'base_fee' : 'other', description: l.description ?? l.entity_id ?? l.entity_type, amountMinor: l.amount, ...linePeriod });
+          lines.push({ id: l.id, kind: l.entity_type === 'plan_item_price' ? 'base_fee' : 'other', description: l.description ?? l.entity_id ?? l.entity_type, amountMinor: exactMinor(l.amount, `Chargebee invoice ${inv.id} line ${l.id}`), ...linePeriod });
         }
-        const off = (l.discount_amount ?? 0) + (l.item_level_discount_amount ?? 0);
+        const off = addMinor(exactMinor(l.discount_amount ?? 0, `Chargebee invoice ${inv.id} line ${l.id} discount`), exactMinor(l.item_level_discount_amount ?? 0, `Chargebee invoice ${inv.id} line ${l.id} discount`));
         if (off) lines.push({ id: `${l.id}#discount`, kind: 'discount', description: `${l.description ?? 'line'}: discount`, amountMinor: -off });
       }
-      invoices.push({ id: inv.id, customer, period, currency: inv.currency_code.toLowerCase(), status: inv.status, lines, totalMinor: lines.reduce((s, x) => s + x.amountMinor, 0), source: 'chargebee' });
+      invoices.push({ id: inv.id, customer, period, currency: inv.currency_code.toLowerCase(), status: inv.status, ...subscriptionOf([inv.subscription_id]), lines, totalMinor: lines.reduce((s, x) => addMinor(s, x.amountMinor), 0), source: 'chargebee' });
     }
   }
   return { invoices, customerPlans, warnings };

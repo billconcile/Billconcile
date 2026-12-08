@@ -10,10 +10,8 @@
  * Ask Metronome support for a token scoped to read-only access.
  */
 
-import { withRetries } from '@billconcile/core';
-import { globalFetch } from '@billconcile/core';
+import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, timeLimit, withRetries, type RetryOptions } from '@billconcile/core';
 
-type RetryOptions = Parameters<typeof withRetries>[1];
 export class MetronomeSafetyError extends Error {
   override name = 'MetronomeSafetyError';
 }
@@ -32,7 +30,7 @@ export const READ_ONLY_POSTS = new Set([
   '/v1/contract-pricing/rate-cards/getRates', '/v1/contract-pricing/rate-cards/get', '/v1/contract-pricing/products/get',
 ]);
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   status: number;
   headers?: { get(name: string): string | null };
   text: () => Promise<string>;
@@ -43,9 +41,16 @@ export class MetronomeClient {
   readonly #fetch: FetchLike;
   readonly #retry: RetryOptions;
   readonly #base: string;
+  readonly #timeoutMs: number;
+  readonly #deadlineMs: number;
+  readonly #signal: AbortSignal | undefined;
   requests = 0;
 
-  constructor(token: string | undefined, opts: { fetch?: FetchLike; baseUrl?: string; allowLiveRead?: boolean; retry?: RetryOptions } = {}) {
+  /**
+   * timeoutMs: how long one request may take to answer completely (default 60 s). deadlineMs: how long a call may
+   * take with its retries and waits (default 180 s). signal: cancels this client's requests.
+   */
+  constructor(token: string | undefined, opts: { fetch?: FetchLike; baseUrl?: string; allowLiveRead?: boolean; retry?: RetryOptions; timeoutMs?: number; deadlineMs?: number; signal?: AbortSignal } = {}) {
     const t = token?.trim();
     if (!t) throw new MetronomeSafetyError('No Metronome token. Set METRONOME_API_TOKEN to an API token, ideally one Metronome support has scoped to read-only access.');
     if (!opts.allowLiveRead) {
@@ -55,6 +60,9 @@ export class MetronomeClient {
     this.#fetch = opts.fetch ?? globalFetch;
     this.#retry = opts.retry ?? {};
     this.#base = opts.baseUrl ?? 'https://api.metronome.com';
+    this.#timeoutMs = timeLimit(opts.timeoutMs, DEFAULT_TIMEOUT_MS, 'timeoutMs');
+    this.#deadlineMs = timeLimit(opts.deadlineMs, DEFAULT_DEADLINE_MS, 'deadlineMs');
+    this.#signal = opts.signal;
   }
 
   redact(text: string): string {
@@ -74,11 +82,19 @@ export class MetronomeClient {
     let res;
     try {
       // Every request this client sends is a read (see READ_ONLY_POSTS), so all of them may be retried.
-      res = await withRetries(() => this.#fetch(url, method === 'POST' ? { method, headers, body: JSON.stringify(opts.body ?? {}) } : { method, headers }), this.#retry);
+      const cancel = this.#signal ? { signal: this.#signal } : {};
+      res = await withRetries(
+        ({ remainingMs }) => fetchText(this.#fetch, url, method === 'POST' ? { method, headers, body: JSON.stringify(opts.body ?? {}) } : { method, headers },
+          { timeoutMs: Math.max(1, Math.min(this.#timeoutMs, remainingMs ?? this.#timeoutMs)), ...cancel }),
+        { ...this.#retry, deadlineMs: this.#deadlineMs, ...cancel });
     } catch (err) {
-      throw new Error(this.redact(`Network error calling Metronome ${method} ${route}: ${(err as Error).message}`));
+      if (err instanceof HttpTimeoutError) {
+        throw new HttpTimeoutError(this.redact(`Metronome ${method} ${route} ${err.phase === 'body' ? 'started to answer but did not finish' : 'did not answer'} within ${Math.round(err.timeoutMs / 100) / 10} s.`), err.timeoutMs, err.phase);
+      }
+      if (err instanceof HttpAbortError || this.#signal?.aborted) throw new HttpAbortError(this.redact(`Metronome ${method} ${route} was cancelled.`));
+      throw new Error(this.redact(`Network error calling Metronome ${method} ${route}: ${(err as Error)?.message ?? String(err)}`));
     }
-    const text = await res.text();
+    const text = res.text;
     let json: unknown;
     try {
       json = JSON.parse(text);

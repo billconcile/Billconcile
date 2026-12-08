@@ -7,8 +7,11 @@ import type { CustomerSummary, Evidence, NormalizedInvoice, Period } from '../as
 import { parseTimestamp } from '../meter.js';
 import { D, pushTo, type Draft, type EngineContext } from './context.js';
 import type { Decimal } from 'decimal.js';
+import { addMinor, exactMinor } from '../minor.js';
 
 export type BilledSource = CustomerSummary['billedSource'];
+/** What a duplicate-invoice match rests on: the invoices' own references (subscription, prices), or only their amounts. */
+export type DuplicateBasis = 'identity' | 'amounts';
 
 /** The invoice lines in the period, per customer, and what they invoiced. */
 /** Invoice statuses whose amounts can still change (any provider, any case). */
@@ -33,19 +36,29 @@ export function collectInvoices(ctx: EngineContext, billedSource: BilledSource) 
     }
     pushTo(invoicesFor, inv.customer, { ...inv, lines });
   }
-  // The same finalized invoice twice (same currency and the same lines in the period): one bills the usage, the other
-  // is a duplicate. It is reported on its own and left out of every other comparison, so it is not counted twice.
-  const duplicateInvoices = new Map<string, { inv: NormalizedInvoice; of: NormalizedInvoice }[]>();
+  // The same finalized invoice twice: one bills the usage, the other is a duplicate. It is reported on its own and left
+  // out of every other comparison, so it is not counted twice. "The same" means the same currency, the same
+  // subscription and, line for line, the same kind, price, quantity, amount, period and dimension. Two invoices that
+  // look alike but bill different prices or products (priceRef), or different subscriptions, are separate charges and
+  // both stay. When neither invoice names a subscription and no usage line names its price, the match rests on
+  // amounts and periods alone: it is still set aside (counting both would report the same money twice), but the
+  // finding and a warning say what it rests on, so nothing is dropped without a word.
+  const duplicateInvoices = new Map<string, { inv: NormalizedInvoice; of: NormalizedInvoice; basis: DuplicateBasis }[]>();
   for (const [c, invs] of invoicesFor) {
     const seen = new Map<string, NormalizedInvoice>();
     const keep: NormalizedInvoice[] = [];
     for (const i of invs) {
       const final = !OPEN_STATUSES.has((i.status ?? '').toLowerCase());
       const sig = final && i.lines.some((l) => l.kind === 'usage')
-        ? JSON.stringify([i.currency, ...i.lines.map((l) => JSON.stringify([l.kind, l.quantity === undefined ? null : new D(l.quantity).toString(), l.amountMinor, l.period?.start ?? null, l.period?.end ?? null, l.dimension ?? null])).sort()])
+        ? JSON.stringify([i.currency, i.subscription ?? null, ...i.lines.map((l) => JSON.stringify([l.kind, l.priceRef ?? null, l.quantity === undefined ? null : new D(l.quantity).toString(), exactMinor(l.amountMinor, `Invoice ${i.id} line ${l.id}`), l.period?.start ?? null, l.period?.end ?? null, l.dimension ?? null])).sort()])
         : null;
       const original = sig === null ? undefined : seen.get(sig);
-      if (original) { pushTo(duplicateInvoices, c, { inv: i, of: original }); continue; }
+      if (original) {
+        const identified = i.subscription !== undefined || i.lines.filter((l) => l.kind === 'usage').every((l) => l.priceRef !== undefined);
+        if (!identified) warnings.push(`Invoice ${i.id} is set aside as a possible duplicate of ${original.id} for ${c} on its amounts, quantities and periods alone: neither invoice names a subscription or the price of its usage lines. If they are separate charges, give the invoices a subscription or the lines a priceRef.`);
+        pushTo(duplicateInvoices, c, { inv: i, of: original, basis: identified ? 'identity' : 'amounts' });
+        continue;
+      }
       if (sig !== null) seen.set(sig, i);
       keep.push(i);
     }
@@ -84,14 +97,14 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
     const periodOpen = (parseTimestamp(input.detectedAt) ?? Date.now()) < end;
     let notYetInvoiced = 0;
     for (const c of customers) {
-      for (const { inv: dup, of } of inv.duplicateInvoices.get(c) ?? []) {
-        const total = dup.lines.reduce((t, l) => t + l.amountMinor, 0);
+      for (const { inv: dup, of, basis } of inv.duplicateInvoices.get(c) ?? []) {
+        const total = dup.lines.reduce((t, l) => addMinor(t, l.amountMinor), 0);
         drafts.push({
           category: 'duplicate_invoice', confidence: 'potential', customer: c, key: `duplicate:${dup.id}`,
           cause: 'duplicate_invoice',
           title: `Invoice ${dup.id} repeats invoice ${of.id} for ${c}: the same lines for the same period, ${toMajor(total)} ${dup.currency.toUpperCase()}`,
           expected: '0', actual: String(total), measure: 'amount_minor', amountMinor: -total,
-          method: `the duplicate invoice's lines in the period (${toMajor(total)}); potential until the provider shows both invoices stand (not voided, not two subscriptions billed on purpose)`,
+          method: `the duplicate invoice's lines in the period (${toMajor(total)}); ${basis === 'identity' ? 'matched on subscription, prices, quantities, amounts and periods' : 'matched on quantities, amounts and periods only (the invoices name no subscription or price)'}; potential until the provider shows both invoices stand (not voided, not two subscriptions billed on purpose)`,
           evidence: [of, dup].map((i) => ({ kind: 'invoice', ref: i.id, detail: `${i.status ?? 'finalized'}: ${i.lines.filter((l) => l.kind === 'usage').map((l) => `quantity ${l.quantity ?? '?'}, ${toMajor(l.amountMinor)}`).join('; ')}` })),
         });
       }
@@ -118,7 +131,7 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
         continue;
       }
       // In the run's currency only: amounts in another currency are a different unit, never added in.
-      invoiceTotals.set(c, invs.filter((i) => i.currency === currency).reduce((s, i) => s + i.lines.reduce((t, l) => t + l.amountMinor, 0), 0));
+      invoiceTotals.set(c, invs.filter((i) => i.currency === currency).reduce((s, i) => addMinor(s, i.lines.reduce((t, l) => addMinor(t, l.amountMinor), 0)), 0));
       const lines = invs.flatMap((i) => i.lines.map((l) => ({ ...l, invoice: i })));
       const usageLines = lines.filter((l) => l.kind === 'usage');
       const noQty = quantityUnknown.has(c);
@@ -153,7 +166,7 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
           b = b.minus(lateUnits);
         }
         if (!invQty.minus(b).abs().lessThanOrEqualTo(tol)) {
-          const amount = price(c, b) - price(c, invQty);
+          const amount = addMinor(price(c, b), -price(c, invQty));
           drafts.push({
             category: 'invoice_quantity', confidence: billedSource === 'provider' ? 'confirmed' : 'potential', customer: c, key: 'invoice-quantity',
             cause: 'invoice_quantity',
@@ -168,16 +181,16 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
       // across invoices (threshold invoices): whichever matches better is compared.
       const expected = calculateInvoice(planFor(c).model, { usage: D.max(invQty, 0).toString() });
       const usagePart = (e: ReturnType<typeof calculateInvoice>) => e.lines.filter((l) => l.kind === 'usage' || l.kind === 'tier_flat_fee');
-      const expectedAggMinor = usagePart(expected).reduce((s, l) => s + l.amountMinor, 0);
+      const expectedAggMinor = usagePart(expected).reduce((s, l) => addMinor(s, l.amountMinor), 0);
       const usageInvoices = invs.filter((i) => i.lines.some((l) => l.kind === 'usage'));
       const expectedPerMinor = !noQty && usageInvoices.length > 1
-        ? usageInvoices.reduce((s, i) => s + usagePart(calculateInvoice(planFor(c).model, { usage: D.max(i.lines.filter((l) => l.kind === 'usage').reduce((q, l) => q.plus(l.quantity ?? '0'), new D(0)), 0).toString() })).reduce((t, l) => t + l.amountMinor, 0), 0)
+        ? usageInvoices.reduce((s, i) => addMinor(s, usagePart(calculateInvoice(planFor(c).model, { usage: D.max(i.lines.filter((l) => l.kind === 'usage').reduce((q, l) => q.plus(l.quantity ?? '0'), new D(0)), 0).toString() })).reduce((t, l) => addMinor(t, l.amountMinor), 0)), 0)
         : expectedAggMinor;
-      const actualUsageMinor = usageLines.reduce((s, l) => s + l.amountMinor, 0);
-      const perFits = Math.abs(expectedPerMinor - actualUsageMinor) < Math.abs(expectedAggMinor - actualUsageMinor);
+      const actualUsageMinor = usageLines.reduce((s, l) => addMinor(s, l.amountMinor), 0);
+      const perFits = Math.abs(addMinor(expectedPerMinor, -actualUsageMinor)) < Math.abs(addMinor(expectedAggMinor, -actualUsageMinor));
       const expectedUsageMinor = perFits ? expectedPerMinor : expectedAggMinor;
       if (expectedUsageMinor !== actualUsageMinor) {
-        const diff = expectedUsageMinor - actualUsageMinor;
+        const diff = addMinor(expectedUsageMinor, -actualUsageMinor);
         const overage = actualUsageMinor === 0 && expectedUsageMinor > 0;
         // A minor unit per price line is a rounding convention (per line, per tier, on the total), not a wrong price.
         const rounding = !overage && Math.abs(diff) <= Math.max(1, usagePart(expected).length, usageLines.length);
@@ -199,9 +212,9 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
       }
       if (planFor(c).model.minimumCharge !== undefined) {
         // The minimum true-up the plan calls for at the invoice's own usage, against the invoice's minimum lines.
-        const expectedMin = expected.lines.filter((l) => l.kind === 'minimum_adjustment').reduce((s, l) => s + l.amountMinor, 0);
+        const expectedMin = expected.lines.filter((l) => l.kind === 'minimum_adjustment').reduce((s, l) => addMinor(s, l.amountMinor), 0);
         const minLines = lines.filter((l) => l.kind === 'minimum');
-        const actualMin = minLines.reduce((s, l) => s + l.amountMinor, 0);
+        const actualMin = minLines.reduce((s, l) => addMinor(s, l.amountMinor), 0);
         if (expectedMin !== actualMin) {
           // No minimum line at all may be a provider that charges minimums another way: potential, not confirmed.
           const shown = minLines.length > 0;
@@ -211,7 +224,7 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
             title: shown
               ? `The invoice tops up to the minimum by ${toMajor(actualMin)}; plan ${planFor(c).name} calls for ${toMajor(expectedMin)}`
               : `Plan ${planFor(c).name} calls for a minimum top-up of ${toMajor(expectedMin)} and the invoice has no minimum line`,
-            expected: String(expectedMin), actual: String(actualMin), measure: 'amount_minor', amountMinor: expectedMin - actualMin,
+            expected: String(expectedMin), actual: String(actualMin), measure: 'amount_minor', amountMinor: addMinor(expectedMin, -actualMin),
             method: `plan minimum charge ${planFor(c).model.minimumCharge} minus the charges before it, at the invoice's own quantity; minus the invoice's minimum lines`,
             evidence: minLines.length ? minLines.map((l) => ({ kind: 'invoice', ref: `${l.invoice.id}/${l.id}`, detail: `${l.description ?? 'minimum'}: ${toMajor(l.amountMinor)}` })) : invEvidence,
           });
@@ -220,14 +233,15 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
       if (planFor(c).model.baseFee !== undefined) {
         const baseLines = lines.filter((l) => l.kind === 'base_fee');
         // One base fee per invoice that charges one (two subscriptions bill two).
-        const expectedBase = expected.lines.filter((l) => l.kind === 'base_fee').reduce((s, l) => s + l.amountMinor, 0) * Math.max(1, new Set(baseLines.map((l) => l.invoice.id)).size);
-        const actualBase = baseLines.reduce((s, l) => s + l.amountMinor, 0);
+        // A product of two exact numbers is exact when it is in range, and out of range when the true product is.
+        const expectedBase = exactMinor(expected.lines.filter((l) => l.kind === 'base_fee').reduce((s, l) => addMinor(s, l.amountMinor), 0) * Math.max(1, new Set(baseLines.map((l) => l.invoice.id)).size), 'expected base fees');
+        const actualBase = baseLines.reduce((s, l) => addMinor(s, l.amountMinor), 0);
         if (baseLines.length > 0 && expectedBase !== actualBase) {
           drafts.push({
             category: 'pricing', confidence: 'confirmed', customer: c, key: 'base-fee',
             cause: 'base_fee',
             title: `The invoice charges a base fee of ${toMajor(actualBase)}; plan ${planFor(c).name} says ${toMajor(expectedBase)}`,
-            expected: String(expectedBase), actual: String(actualBase), measure: 'amount_minor', amountMinor: expectedBase - actualBase,
+            expected: String(expectedBase), actual: String(actualBase), measure: 'amount_minor', amountMinor: addMinor(expectedBase, -actualBase),
             method: 'plan base fee minus invoiced base fee lines',
             evidence: baseLines.map((l) => ({ kind: 'invoice', ref: `${l.invoice.id}/${l.id}`, detail: `${l.description ?? 'base fee'}: ${toMajor(l.amountMinor)}` })),
           });
@@ -237,7 +251,7 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
     if (notYetInvoiced) notChecked.push(`Invoices for ${notYetInvoiced} customer${notYetInvoiced === 1 ? '' : 's'}: the period has not ended, so their usage is not invoiced yet.`);
     // Discounts and credits have no model in the plan: say how much they took off, so nobody has to guess.
     const allLines = [...invoicesFor.values()].flat().flatMap((i) => (i.currency === currency ? i.lines : []));
-    const off = (k: string) => allLines.filter((l) => l.kind === k).reduce((s, l) => s + l.amountMinor, 0);
+    const off = (k: string) => allLines.filter((l) => l.kind === k).reduce((s, l) => addMinor(s, l.amountMinor), 0);
     const discounts = off('discount');
     const credits = off('credit');
     // Agreed discounts (customer terms): the discount each invoice should carry, from its own charges. Potential,
@@ -248,24 +262,24 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
       const invs = (invoicesFor.get(c) ?? []).filter((i) => i.currency === currency);
       if (invs.length === 0) continue;
       const lines = invs.flatMap((i) => i.lines.map((l) => ({ ...l, invoice: i })));
-      const charged = lines.filter((l) => l.kind === 'usage' || l.kind === 'base_fee' || l.kind === 'minimum').reduce((s, l) => s + l.amountMinor, 0);
-      const actual = -lines.filter((l) => l.kind === 'discount').reduce((s, l) => s + l.amountMinor, 0);
+      const charged = lines.filter((l) => l.kind === 'usage' || l.kind === 'base_fee' || l.kind === 'minimum').reduce((s, l) => addMinor(s, l.amountMinor), 0);
+      const actual = -lines.filter((l) => l.kind === 'discount').reduce((s, l) => addMinor(s, l.amountMinor), 0);
       const pct = terms[c]?.discountPercent;
       if (pct === undefined) continue;
       discountsChecked++;
-      const expected = new D(charged).times(pct).div(100).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
-      if (Math.abs(expected - actual) <= 1) continue; // a provider may round a discount per line
+      const expected = exactMinor(new D(charged).times(pct).div(100).toDecimalPlaces(0, D.ROUND_HALF_UP).toFixed(), 'expected discount');
+      if (Math.abs(addMinor(expected, -actual)) <= 1) continue; // a provider may round a discount per line
       drafts.push({
         category: 'pricing', confidence: 'potential', customer: c, key: 'discount',
         cause: 'wrong_discount',
         title: actual > expected
           ? `The invoices discount ${toMajor(actual)}; ${c}'s agreed ${pct}% of ${toMajor(charged)} is ${toMajor(expected)}`
           : `The invoices discount ${toMajor(actual)}; ${c}'s agreed ${pct}% of ${toMajor(charged)} is ${toMajor(expected)}: more was billed than agreed`,
-        expected: String(expected), actual: String(actual), measure: 'amount_minor', amountMinor: actual - expected,
+        expected: String(expected), actual: String(actual), measure: 'amount_minor', amountMinor: addMinor(actual, -expected),
         method: `agreed discount (${pct}% of the usage, base fee and minimum lines, rounded half up) minus the invoices' discount lines; potential: the coupon may cover some lines only`,
         evidence: [
           { kind: 'model', ref: input.customerTermsSource ?? 'customer terms', detail: `${c}: ${pct}% discount` },
-          ...invs.map((i) => ({ kind: 'invoice' as const, ref: i.id, detail: `charges ${toMajor(i.lines.filter((l) => l.kind === 'usage' || l.kind === 'base_fee' || l.kind === 'minimum').reduce((s, l) => s + l.amountMinor, 0))}, discount ${toMajor(-i.lines.filter((l) => l.kind === 'discount').reduce((s, l) => s + l.amountMinor, 0))}` })),
+          ...invs.map((i) => ({ kind: 'invoice' as const, ref: i.id, detail: `charges ${toMajor(i.lines.filter((l) => l.kind === 'usage' || l.kind === 'base_fee' || l.kind === 'minimum').reduce((s, l) => addMinor(s, l.amountMinor), 0))}, discount ${toMajor(-i.lines.filter((l) => l.kind === 'discount').reduce((s, l) => addMinor(s, l.amountMinor), 0))}` })),
         ],
       });
     }
@@ -286,14 +300,14 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
         else creditsChecked++; // expired before the period: nothing is available
         if (exp > startMs) continue;
       } else creditsChecked++;
-      const available = exp !== null && exp <= startMs ? 0 : new D(b.balance).times(new D(10).pow(digits)).toDecimalPlaces(0, D.ROUND_HALF_UP).toNumber();
+      const available = exp !== null && exp <= startMs ? 0 : exactMinor(new D(b.balance).times(new D(10).pow(digits)).toDecimalPlaces(0, D.ROUND_HALF_UP).toFixed(), 'credit balance');
       const lines = invs.flatMap((i) => i.lines);
-      const usageCharges = lines.filter((l) => l.kind === 'usage').reduce((s, l) => s + l.amountMinor, 0);
-      const discountsOff = lines.filter((l) => l.kind === 'discount').reduce((s, l) => s + l.amountMinor, 0);
+      const usageCharges = lines.filter((l) => l.kind === 'usage').reduce((s, l) => addMinor(s, l.amountMinor), 0);
+      const discountsOff = lines.filter((l) => l.kind === 'discount').reduce((s, l) => addMinor(s, l.amountMinor), 0);
       const applicable = Math.max(0, usageCharges + discountsOff);
-      const applied = -lines.filter((l) => l.kind === 'credit').reduce((s, l) => s + l.amountMinor, 0);
+      const applied = -lines.filter((l) => l.kind === 'credit').reduce((s, l) => addMinor(s, l.amountMinor), 0);
       const expected = Math.min(available, applicable);
-      if (Math.abs(applied - expected) <= 1) continue;
+      if (Math.abs(addMinor(applied, -expected)) <= 1) continue;
       const over = applied > expected;
       drafts.push({
         category: 'pricing', confidence: 'potential', customer: c, key: 'credit',
@@ -301,11 +315,11 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
         title: over
           ? `The invoices use ${toMajor(applied)} of prepaid credit; ${c} had ${toMajor(available)} for ${toMajor(applicable)} of usage, so at most ${toMajor(expected)} applies`
           : `The invoices use ${toMajor(applied)} of prepaid credit; ${c} had ${toMajor(available)} for ${toMajor(applicable)} of usage, so ${toMajor(expected)} should apply: the customer paid for usage their credit covered`,
-        expected: String(expected), actual: String(applied), measure: 'amount_minor', amountMinor: applied - expected,
+        expected: String(expected), actual: String(applied), measure: 'amount_minor', amountMinor: addMinor(applied, -expected),
         method: `the smaller of the credit balance at the start of the period and the usage charges after discounts, minus the invoices' credit lines; potential: credits granted during the period, or limited to some prices, can explain it`,
         evidence: [
           { kind: 'model', ref: input.creditBalancesSource ?? 'credit balances', detail: `${c}: ${toMajor(available)} ${currency.toUpperCase()} of prepaid credit at the start of the period${b.expiresAt ? `, expiring ${b.expiresAt}` : ''}` },
-          ...invs.map((i) => ({ kind: 'invoice' as const, ref: i.id, detail: `usage ${toMajor(i.lines.filter((l) => l.kind === 'usage').reduce((s, l) => s + l.amountMinor, 0))}, credit applied ${toMajor(-i.lines.filter((l) => l.kind === 'credit').reduce((s, l) => s + l.amountMinor, 0))}` })),
+          ...invs.map((i) => ({ kind: 'invoice' as const, ref: i.id, detail: `usage ${toMajor(i.lines.filter((l) => l.kind === 'usage').reduce((s, l) => addMinor(s, l.amountMinor), 0))}, credit applied ${toMajor(-i.lines.filter((l) => l.kind === 'credit').reduce((s, l) => addMinor(s, l.amountMinor), 0))}` })),
         ],
       });
     }

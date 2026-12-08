@@ -8,7 +8,7 @@ import { EXPLANATION_CAVEATS, explainFinding } from '@billconcile/core';
 import { z } from 'zod';
 import type { FindingSource } from './sources.js';
 
-export { hubAddress, hubSource, reportSource, type Finding, type FindingFilter, type FindingSource, type HubFetch, type Summary } from './sources.js';
+export { hubAddress, hubOptionsFromEnv, hubSource, reportSource, HUB_MAX_RESPONSE_BYTES, HUB_TIMEOUT_MS, type HubSourceOptions, type Finding, type FindingFilter, type FindingSource, type HubFetch, type Summary } from './sources.js';
 
 export const SERVER_INSTRUCTIONS = [
   'Billconcile reconciles usage-based billing: what an app recorded, what reached the billing provider, what the provider counted and what it invoiced.',
@@ -24,7 +24,7 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 const json = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] });
 const notFound = (id: string) => ({ content: [{ type: 'text' as const, text: `No finding ${id} in this source. List findings to see their IDs.` }], isError: true });
 
-export function createServer(source: FindingSource, version = '0.1.0'): McpServer {
+export function createServer(source: FindingSource, version = '0.2.0'): McpServer {
   const server = new McpServer({ name: 'billconcile', version }, { instructions: SERVER_INSTRUCTIONS });
 
   server.registerTool('findings_summary', {

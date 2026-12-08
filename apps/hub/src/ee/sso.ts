@@ -16,13 +16,13 @@ import { signInAs } from '../routes/signin.js';
 import { html } from '../views/html.js';
 import { ssoAllowed, ssoUpsell } from './plans.js';
 import { directoryUser, organizationDomains, portalLink, saveOrganization, ssoAuthorizeUrl, ssoProfile, verifyWebhook, WorkosError, type PortalIntent } from './workos.js';
-import { globalFetch } from '@billconcile/core';
+import { boundedFetch } from '@billconcile/core';
 
 interface OrgRow { id: string; workos_org_id: string; plan: string; sso_addon: boolean }
 
 export function registerSsoRoutes(h: HubContext, { startFlow, takeFlow, fail, limited }: FlowKit): void {
   const { app, cfg, db, log, now, page, requireConfirmed, orgAccess } = h;
-  const workosFetch = cfg.workosFetch ?? globalFetch;
+  const workosFetch = cfg.workosFetch ?? boundedFetch(15_000);
   const origin = new URL(cfg.baseUrl).origin;
   const securityBase = (orgId: string) => `/o/${orgId}/settings#security`;
   const allowed = (o: { plan: string; sso_addon: boolean }) => ssoAllowed({ plan: o.plan, ssoAddon: o.sso_addon }, Boolean(cfg.ssoEveryPlan));

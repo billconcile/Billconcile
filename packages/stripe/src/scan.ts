@@ -18,7 +18,7 @@
  */
 import { Decimal } from 'decimal.js';
 import { calculateInvoice } from '@billconcile/pricing-engine';
-import { stripeDashboardUrl } from '@billconcile/core';
+import { addMinor, exactMinor, stripeDashboardUrl } from '@billconcile/core';
 import type { StripeClient } from './client.js';
 import { stripeMinorDigits, stripeUsagePrice, type StripeMeter, type StripePrice } from './drift.js';
 import { isoFromUnix } from '@billconcile/core';
@@ -86,7 +86,7 @@ export function chargeMinor(price: StripePrice, quantity: string): number | null
   if (typeof usage === 'string') return null;
   const digits = stripeMinorDigits(price.currency);
   const inv = calculateInvoice({ currency: price.currency, minorUnitDigits: digits, usage }, { usage: quantity });
-  return new D(inv.subtotal).times(new D(10).pow(digits)).toDecimalPlaces(0).toNumber();
+  return exactMinor(new D(inv.subtotal).times(new D(10).pow(digits)).toDecimalPlaces(0).toFixed(), 'charge');
 }
 
 /**
@@ -230,7 +230,7 @@ export async function scanStripe(client: StripeClient, opts: { now: Date; days?:
     const diff = counted.minus(g.invoiced);
     if (diff.isZero()) return;
     const priced = g.samePrice ? [chargeMinor(g.price, counted.toString()), chargeMinor(g.price, g.invoiced.toString())] : [null, null];
-    const amountMinor = priced[0] === null || priced[1] === null ? null : priced[0]! - priced[1]!;
+    const amountMinor = priced[0] === null || priced[1] === null ? null : addMinor(priced[0]!, -priced[1]!);
     const under = diff.isPositive();
     findings.push({
       confidence: under && aligned ? 'confirmed' : 'potential',
@@ -256,9 +256,9 @@ export async function scanStripe(client: StripeClient, opts: { now: Date; days?:
   for (const f of findings) {
     const t = (totals[f.currency] ??= { confirmedUnderMinor: 0, potentialUnderMinor: 0, overMinor: 0 });
     const m = f.amountMinor ?? 0;
-    if (m > 0 && f.confidence === 'confirmed') t.confirmedUnderMinor += m;
-    else if (m > 0) t.potentialUnderMinor += m;
-    else t.overMinor -= m;
+    if (m > 0 && f.confidence === 'confirmed') t.confirmedUnderMinor = addMinor(t.confirmedUnderMinor, m);
+    else if (m > 0) t.potentialUnderMinor = addMinor(t.potentialUnderMinor, m);
+    else t.overMinor = addMinor(t.overMinor, -m);
   }
   return { scannedFrom: iso(fromUnix), scannedTo: iso(toUnix), invoices: invoiceCount, lines: lineCount, findings, totals, skipped, requests: client.requests, mode: client.mode };
 }

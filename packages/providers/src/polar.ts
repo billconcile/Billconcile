@@ -19,7 +19,8 @@
  */
 import { Decimal } from 'decimal.js';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@billconcile/core';
-import { ReadOnlyClient, ms, type ClientOptions } from './http.js';
+import { ReadOnlyClient, ms, type ClientOptions, subscriptionOf } from './http.js';
+import { addMinor, exactMinor } from '@billconcile/core';
 
 export const POLAR_SANDBOX = 'https://sandbox-api.polar.sh';
 
@@ -60,7 +61,7 @@ export async function fetchPolarUsage(
 }
 
 interface Item { id: string; label: string; amount: number; proration: boolean; product_price_id: string | null; start_timestamp: string | null; end_timestamp: string | null }
-interface Order { id: string; status: string; currency: string; invoice_number: string | null; billing_reason: string; discount_amount: number; subtotal_amount: number; items: Item[] }
+interface Order { id: string; status: string; currency: string; invoice_number: string | null; billing_reason: string; subscription_id?: string | null; discount_amount: number; subtotal_amount: number; items: Item[] }
 
 export async function fetchPolarInvoices(
   client: ReadOnlyClient,
@@ -88,13 +89,13 @@ export async function fetchPolarInvoices(
           const plan = i.product_price_id ? planOfPrice.get(i.product_price_id) : undefined;
           if (plan) {
             customerPlans[customer] ??= plan;
-            return { id: i.id, kind: 'usage', description: i.label, amountMinor: i.amount, priceRef: i.product_price_id!, ...linePeriod };
+            return { id: i.id, kind: 'usage', description: i.label, amountMinor: exactMinor(i.amount, `Polar order ${o.invoice_number ?? o.id} item ${i.id}`), priceRef: i.product_price_id!, ...linePeriod };
           }
-          return { id: i.id, kind: i.proration ? 'other' : 'base_fee', description: i.label, amountMinor: i.amount, ...linePeriod };
+          return { id: i.id, kind: i.proration ? 'other' : 'base_fee', description: i.label, amountMinor: exactMinor(i.amount, `Polar order ${o.invoice_number ?? o.id} item ${i.id}`), ...linePeriod };
         });
         // Polar discounts are order-wide.
-        if (o.discount_amount) lines.push({ id: `${o.id}#discount`, kind: 'discount', description: 'Discount', amountMinor: -o.discount_amount });
-        invoices.push({ id: o.invoice_number ?? o.id, customer, period, currency: o.currency.toLowerCase(), status: o.status, lines, totalMinor: lines.reduce((s, x) => s + x.amountMinor, 0), source: 'polar' });
+        if (o.discount_amount) lines.push({ id: `${o.id}#discount`, kind: 'discount', description: 'Discount', amountMinor: -exactMinor(o.discount_amount, `Polar order ${o.invoice_number ?? o.id} discount`) });
+        invoices.push({ id: o.invoice_number ?? o.id, customer, period, currency: o.currency.toLowerCase(), status: o.status, ...subscriptionOf([o.subscription_id]), lines, totalMinor: lines.reduce((s, x) => addMinor(s, x.amountMinor), 0), source: 'polar' });
       }
       if (page >= (res.pagination?.max_page ?? 1)) break;
     }

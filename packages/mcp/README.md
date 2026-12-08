@@ -31,7 +31,11 @@ In a client's MCP configuration:
 
 Use a **read-only** token (Settings → API tokens → Access: Read only): the hub then refuses any upload made with it.
 The hub address must use https (plain http only for localhost). The token is sent as a bearer header and never
-printed.
+printed, in errors included.
+
+Each request to the hub has 30 seconds to answer completely, and an answer larger than 64 MiB is refused instead of
+read into memory. Change either with `BILLCONCILE_HUB_TIMEOUT_MS` and `BILLCONCILE_HUB_MAX_RESPONSE_BYTES` (whole
+numbers). A hub that stalls ends the tool call with an error that says so; nothing is retried.
 
 ## Tools
 

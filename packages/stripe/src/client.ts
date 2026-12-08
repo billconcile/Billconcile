@@ -9,12 +9,15 @@
  *     is sent. A live secret key (sk_live_) is always refused: it can do anything.
  *   - The key is never logged: errors and messages are passed through redact().
  *   - The key is read from the environment by the caller and kept only in memory.
+ *
+ * Time limits: every request (GET, POST, DELETE) has `timeoutMs` to answer completely, body included. A read with
+ * its retries and the waits between them has `deadlineMs` in all. A write is sent once: when it times out, whether
+ * Stripe applied it is not known, and the error says so. A request the caller cancels (an AbortSignal) fails with
+ * HttpAbortError, a timeout with HttpTimeoutError: neither is reported as a network error.
  */
 
-import { withRetries } from '@billconcile/core';
-import { globalFetch } from '@billconcile/core';
+import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, timeLimit, withRetries, type RetryOptions } from '@billconcile/core';
 
-type RetryOptions = Parameters<typeof withRetries>[1];
 export class StripeSafetyError extends Error {
   override name = 'StripeSafetyError';
 }
@@ -73,11 +76,33 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
   text: () => Promise<string>;
 }>;
 
+export interface StripeClientOptions {
+  fetch?: FetchLike;
+  baseUrl?: string;
+  allowLiveRead?: boolean;
+  retry?: RetryOptions;
+  oauth?: { livemode: boolean };
+  /** How long one request may take to answer completely, body included. Default 60 s. */
+  timeoutMs?: number;
+  /** How long a read may take with all its retries and the waits between them. Default 180 s. */
+  deadlineMs?: number;
+  /** Cancels every request of this client that is in flight or waiting to retry. */
+  signal?: AbortSignal;
+}
+
+/** Per-request overrides of the client's limits. */
+export interface StripeRequestOptions { timeoutMs?: number; deadlineMs?: number; signal?: AbortSignal }
+
+const seconds = (ms: number) => `${Math.round(ms / 100) / 10} s`;
+
 export class StripeClient {
   readonly #key: string;
   readonly #fetch: FetchLike;
   readonly #retry: RetryOptions;
   readonly #base: string;
+  readonly #timeoutMs: number;
+  readonly #deadlineMs: number;
+  readonly #signal: AbortSignal | undefined;
   requests = 0;
 
   /** 'test': test mode, reads and writes. 'live-read': live mode, GET only. */
@@ -86,7 +111,7 @@ export class StripeClient {
   /** A Stripe Apps OAuth access token: GET only in either mode (the app's permissions are read-only anyway). */
   readonly #getOnly: boolean;
 
-  constructor(key: string | undefined, opts: { fetch?: FetchLike; baseUrl?: string; allowLiveRead?: boolean; retry?: RetryOptions; oauth?: { livemode: boolean } } = {}) {
+  constructor(key: string | undefined, opts: StripeClientOptions = {}) {
     const k = key?.trim();
     this.#getOnly = Boolean(opts.oauth);
     if (opts.oauth) {
@@ -109,9 +134,22 @@ export class StripeClient {
     this.#fetch = opts.fetch ?? globalFetch;
     this.#retry = opts.retry ?? {};
     this.#base = opts.baseUrl ?? 'https://api.stripe.com';
+    this.#timeoutMs = timeLimit(opts.timeoutMs, DEFAULT_TIMEOUT_MS, 'timeoutMs');
+    this.#deadlineMs = timeLimit(opts.deadlineMs, DEFAULT_DEADLINE_MS, 'deadlineMs');
+    this.#signal = opts.signal;
   }
 
-  async request<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'DELETE', path: string, params: Params = {}, extraHeaders: Record<string, string> = {}): Promise<T> {
+  /**
+   * Removes the credential from a message: anything shaped like a Stripe key, and this client's own key or token
+   * whatever its shape (an OAuth access token has no documented format, so no pattern can be relied on to find it).
+   */
+  #redact(text: string): string {
+    // A key of Stripe's own shape is left to redact(), which keeps its prefix (rk_live_[REDACTED]) so a reader can tell
+    // which kind of key was involved; anything else is taken out whole first.
+    return redact(/^(sk|rk|pk)_(test|live)_[A-Za-z0-9]+$/.test(this.#key) ? text : text.split(this.#key).join('[REDACTED]'));
+  }
+
+  async request<T = Record<string, unknown>>(method: 'GET' | 'POST' | 'DELETE', path: string, params: Params = {}, extraHeaders: Record<string, string> = {}, limits: StripeRequestOptions = {}): Promise<T> {
     if ((this.mode === 'live-read' || this.#getOnly) && method !== 'GET') {
       throw new StripeSafetyError(`Refusing ${method} ${path}: Billconcile only reads ${this.#getOnly ? 'through a Stripe connection' : 'live data'}.`);
     }
@@ -123,27 +161,43 @@ export class StripeClient {
       ...extraHeaders,
     };
     if (method !== 'GET') headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    const timeoutMs = timeLimit(limits.timeoutMs, this.#timeoutMs, 'timeoutMs');
+    const deadlineMs = timeLimit(limits.deadlineMs, this.#deadlineMs, 'deadlineMs');
+    const signal = this.#signal && limits.signal ? AbortSignal.any([this.#signal, limits.signal]) : this.#signal ?? limits.signal;
+    const cancel = signal ? { signal } : {};
     this.requests++;
     let res;
     try {
-      // Reads are retried on rate limits and brief outages; a write (test-mode probe) is never sent twice.
+      // Reads are retried on rate limits and brief outages, inside one deadline: an attempt gets what is left of it
+      // when that is less than the per-request limit. A write (test-mode probe) is never sent twice.
       res = method === 'GET'
-        ? await withRetries(() => this.#fetch(url, { method, headers }), this.#retry)
-        : await this.#fetch(url, { method, headers, body });
+        ? await withRetries(
+          ({ remainingMs }) => fetchText(this.#fetch, url, { method, headers }, { timeoutMs: Math.max(1, Math.min(timeoutMs, remainingMs ?? timeoutMs)), ...cancel }),
+          { ...this.#retry, deadlineMs, ...cancel })
+        : await fetchText(this.#fetch, url, { method, headers, body }, { timeoutMs, ...cancel });
     } catch (err) {
-      throw new Error(redact(`Network error calling Stripe ${method} ${path}: ${(err as Error).message}`));
+      // No case passes on the original error or its cause: only a message, with the credential taken out.
+      if (err instanceof HttpTimeoutError) {
+        const what = err.phase === 'body' ? 'started to answer but did not finish' : 'did not answer';
+        const unknown = method === 'GET' ? '' : ' The request was not retried: it may or may not have been applied.';
+        throw new HttpTimeoutError(this.#redact(`Stripe ${method} ${path} ${what} within ${seconds(err.timeoutMs)}.${unknown}`), err.timeoutMs, err.phase);
+      }
+      if (err instanceof HttpAbortError || signal?.aborted) {
+        throw new HttpAbortError(this.#redact(`Stripe ${method} ${path} was cancelled.${method === 'GET' ? '' : ' It may or may not have been applied.'}`));
+      }
+      throw new Error(this.#redact(`Network error calling Stripe ${method} ${path}: ${(err as Error)?.message ?? String(err)}`));
     }
-    const text = await res.text();
+    const text = res.text;
     let json: Record<string, unknown>;
     try {
       json = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      throw new StripeApiError(redact(`Stripe ${method} ${path} returned non-JSON (HTTP ${res.status})`), res.status, undefined, undefined);
+      throw new StripeApiError(this.#redact(`Stripe ${method} ${path} returned non-JSON (HTTP ${res.status})`), res.status, undefined, undefined);
     }
     if (json.livemode === true && this.mode === 'test') throw new StripeSafetyError(`Stripe returned a LIVE-mode object from ${path}; aborting.`);
     if (res.status >= 400 || json.error) {
       const e = (json.error ?? {}) as { message?: string; code?: string; type?: string };
-      throw new StripeApiError(redact(e.message ?? `HTTP ${res.status}`), res.status, e.code, e.type);
+      throw new StripeApiError(this.#redact(typeof e.message === 'string' ? e.message : `HTTP ${res.status}`), res.status, e.code, e.type);
     }
     return json as T;
   }

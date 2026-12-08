@@ -10,6 +10,7 @@ import { type DiscrepancyRow, type RunRow, causes, getDiscrepancy, getRun, listD
 import { causeInfo } from '@billconcile/core';
 import { causeTitle } from '../views/pages.js';
 import { type HubContext, type Env } from './shared.js';
+import { exactMinor } from '@billconcile/core';
 
 export function registerApiRoutes(h: HubContext): void {
   const { app, cfg, db, log, now, notifier, filtersFrom } = h;
@@ -82,10 +83,10 @@ export function registerApiRoutes(h: HubContext): void {
     id: d.id, periodStart: new Date(d.period_start).toISOString(), periodEnd: new Date(d.period_end).toISOString(),
     customer: d.customer, dimension: d.dimension, category: d.category, cause: d.cause, group: d.group_id, confidence: d.confidence,
     severity: d.severity, title: d.title, expected: d.expected, actual: d.actual, measure: d.measure, units: d.units,
-    impactMinor: d.impact_minor === null ? null : Number(d.impact_minor), currency: d.currency, direction: d.direction, method: d.method,
+    impactMinor: d.impact_minor === null ? null : exactMinor(d.impact_minor), currency: d.currency, direction: d.direction, method: d.method,
     evidence: d.evidence, firstDetectedAt: new Date(d.first_detected_at).toISOString(), lastSeenAt: new Date(d.last_seen_at).toISOString(),
     stillDetected: d.still_detected, status: d.status, workflow: workflowOf(d.status, d.resolution), note: d.status_note, resolution: d.resolution,
-    recoveredMinor: d.recovered_minor === null ? null : Number(d.recovered_minor),
+    recoveredMinor: d.recovered_minor === null ? null : exactMinor(d.recovered_minor),
     recoveredRef: d.recovered_ref ?? null,
     // A settling decision proposed and waiting for a second person; status and workflow are unchanged until then.
     awaitingApproval: d.pending ? workflowOf(d.pending.status, d.pending.resolution) : null,
@@ -136,7 +137,7 @@ export function registerApiRoutes(h: HubContext): void {
     const rows = await db.tenant(auth.orgId, (tx) => causes(tx, auth.projectId, filtersFrom(c)));
     return c.json({ data: rows.map((g) => ({
       group: g.group_id, cause: g.cause, title: causeTitle(g), advice: causeInfo(g.cause).advice, findings: g.findings, customers: g.customers,
-      confirmedMinor: Number(g.confirmed), potentialMinor: Number(g.potential), investigateMinor: Number(g.investigate),
+      confirmedMinor: exactMinor(g.confirmed), potentialMinor: exactMinor(g.potential), investigateMinor: exactMinor(g.investigate),
     })) });
   });
 

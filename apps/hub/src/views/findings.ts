@@ -8,6 +8,7 @@ import { RESOLUTION_LABELS, WORKFLOW, WORKFLOW_HELP, WORKFLOW_LABELS, isActiveSt
 import { categoryLabel, causeInfo } from '@billconcile/core';
 import type { EvidenceRow } from '../evidence.js';
 import { day, when, period, printHint, csrfField, impact, chip, confidenceChip, statusChip, isSmall, isSmallCause, smallLine, evidenceLabel, workflowOptions, causeTitle, causeMoney, resolutionFields, customerCell, PATHS, urgency, urgencyTag, exposure, NEXT_STEP, until } from './parts.js';
+import { exactMinor, addMinor } from '@billconcile/core';
 
 
 /** Saved views of the issue list: each a tab, each a plain link (the filters behind it stay visible). */
@@ -127,7 +128,7 @@ ${causesShown.length || smallCauses.length ? html`<h2 class="sr">Open findings b
     ${resolutionFields(`g${g.group_id}`)}
     <input name="note" maxlength="2000" placeholder="Note" aria-label="Note"><button>Apply</button>
   </form><p class="muted">Findings already recovered, accepted or marked false positive are left as they are. Recovered records each finding's own amount.</p></details>` : ''}
-</section>`)}${smallCauses.length && !f.group ? html`<p class="muted folded">${smallLine(smallCauses.length, smallCauses.reduce((t, g) => t + Math.abs(Number(g.confirmed)) + Math.abs(Number(g.potential)), 0), mat, digits, currency, null, 'smaller cause')}</p>` : ''}</div>` : html`<p class="empty-note">No open issues to group.</p>`}`;
+</section>`)}${smallCauses.length && !f.group ? html`<p class="muted folded">${smallLine(smallCauses.length, smallCauses.reduce((t, g) => addMinor(addMinor(t, Math.abs(exactMinor(g.confirmed))), Math.abs(exactMinor(g.potential))), 0), mat, digits, currency, null, 'smaller cause')}</p>` : ''}</div>` : html`<p class="empty-note">No open issues to group.</p>`}`;
   }
 
   const empty = view === 'open' && !chips.length ? 'Nothing is open: every issue found has been settled, or none was found. A clean reconciliation is good news.'
@@ -155,7 +156,7 @@ ${rows.length === 0 ? html`<p class="empty-note">${empty}</p>` : html`
   <td class="state">${statusChip(d.status, d.resolution)}${d.pending ? html`<br>${chip(`${WORKFLOW_LABELS[workflowOf(d.pending.status, d.pending.resolution)]}: waiting for approval`, 'warn')}` : ''}${d.assignee_email ? html`<span class="assignee">${email(d.assignee_email)}</span>` : ''}</td>
   <td class="seen"><time datetime="${new Date(d.last_seen_at).toISOString()}" title="${when(d.last_seen_at)}">${day(d.last_seen_at)}</time></td>
 </tr>`;
-  })}${small.length ? html`<tr class="folded"><td colspan="${extra.canEdit ? 7 : 6}">${smallLine(small.length, small.reduce((t, d) => t + Math.abs(Number(d.impact_minor)), 0), mat, digits, currency, showSmallHref)}</td></tr>` : ''}</tbody></table></div>
+  })}${small.length ? html`<tr class="folded"><td colspan="${extra.canEdit ? 7 : 6}">${smallLine(small.length, small.reduce((t, d) => addMinor(t, Math.abs(exactMinor(d.impact_minor ?? 0))), 0), mat, digits, currency, showSmallHref)}</td></tr>` : ''}</tbody></table></div>
 <div class="list-foot">
   <p class="muted">${total ? `Showing ${first}–${first + total - 1}` : ''}${extra.showSmall && mat === 0 && (extra.materialityMinor ?? 0) > 0 ? html` · <a href="${href({ small: null })}">Fold the small ones</a>` : ''}</p>
   ${pageNo > 1 || extra.hasMore ? html`<nav class="pager" aria-label="Pages">${pageNo > 1 ? html`<a class="btn ghost" href="${href({ page: String(pageNo - 1) })}">Previous page</a>` : ''}${extra.hasMore ? html`<a class="btn ghost" href="${href({ page: String(pageNo + 1) })}">Next page</a>` : ''}</nav>` : ''}
@@ -392,7 +393,7 @@ export function customerPage(base: string, customer: string, x: { periods: Custo
   const d = x.digits;
   const c = x.currency;
   const open = x.findings.filter((f) => isActiveStatus(f.status) && f.still_detected);
-  const sum = (rows: DiscrepancyRow[], pred: (n: number) => boolean) => rows.reduce((t, f) => (f.impact_minor !== null && pred(Number(f.impact_minor)) ? t + Number(f.impact_minor) : t), 0);
+  const sum = (rows: DiscrepancyRow[], pred: (n: number) => boolean) => rows.reduce((t, f) => (f.impact_minor !== null && pred(exactMinor(f.impact_minor)) ? addMinor(t, exactMinor(f.impact_minor)) : t), 0);
   const confirmed = open.filter((f) => f.confidence === 'confirmed');
   const potential = open.filter((f) => f.confidence === 'potential');
   const under = sum(confirmed, (n) => n > 0);
@@ -423,7 +424,7 @@ ${x.periods.length ? html`<div class="scroll"><table><thead><tr><th>Period</th><
 ${x.findings.length ? html`<div class="scroll"><table><thead><tr><th class="num">Impact</th><th>Confidence</th><th>Finding</th><th>Period</th><th>Status</th></tr></thead>
 <tbody>${shown.map((f) => html`<tr class="${f.still_detected ? '' : 'gone'}"><td class="num">${impact(f.impact_minor, d, f.currency)}</td><td>${confidenceChip(f.confidence)}</td>
 <td><a href="${base}/discrepancies/${f.id}">${f.title}</a>${f.recovery_text && isActiveStatus(f.status) ? html`<br><span class="muted">${f.recovery_text}</span>` : ''}</td>
-<td class="nowrap">${period(f.period_start, f.period_end)}</td><td>${statusChip(f.status, f.resolution)}</td></tr>`)}${small.length ? html`<tr class="folded"><td colspan="5">${smallLine(small.length, small.reduce((t, f) => t + Math.abs(Number(f.impact_minor)), 0), mat, d, c, `${self}?small=1`)}</td></tr>` : ''}</tbody></table></div>` : html`<p class="muted">No findings for this customer.</p>`}
+<td class="nowrap">${period(f.period_start, f.period_end)}</td><td>${statusChip(f.status, f.resolution)}</td></tr>`)}${small.length ? html`<tr class="folded"><td colspan="5">${smallLine(small.length, small.reduce((t, f) => addMinor(t, Math.abs(exactMinor(f.impact_minor ?? 0))), 0), mat, d, c, `${self}?small=1`)}</td></tr>` : ''}</tbody></table></div>` : html`<p class="muted">No findings for this customer.</p>`}
 <h2>Evidence packs</h2>
 ${opts.evidence?.length ? html`<div class="scroll"><table><thead><tr><th>Period</th><th>Stored</th><th>Events CSV SHA-256</th><th></th></tr></thead>
 <tbody>${opts.evidence.map((e) => html`<tr><td>${period(e.period_start, e.period_end)}</td><td>${when(e.uploaded_at)}</td><td class="mono hash">${e.events_sha256}</td><td><a href="${base}/evidence/${e.id}">Open</a></td></tr>`)}</tbody></table></div>

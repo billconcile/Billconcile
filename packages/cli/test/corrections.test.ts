@@ -7,12 +7,19 @@ import { main } from '../src/cli.js';
 
 const EX = join(__dirname, '../../../examples/revenue-assurance');
 
-async function cli(args: string[], now: string) {
+async function cli(args: string[], now: string, extra: Record<string, unknown> = {}) {
   let out = '';
   let err = '';
-  const io = { stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, color: false, now: () => new Date(now) };
-  return { code: await main(args, io), out, err };
+  const io = { stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, color: false, now: () => new Date(now), ...extra };
+  return { code: await main(args, io as never), out, err };
 }
+
+/** A provider API with no invoices for anyone (GET only). */
+const noInvoices = async (url: string, init: { method: string }) => {
+  if (init.method !== 'GET') throw new Error(`non-GET request: ${init.method}`);
+  const path = new URL(url).pathname;
+  return { status: 200, text: async () => JSON.stringify(path.includes('/api/v2/') ? { list: [] } : { data: [], pagination_metadata: { has_more: false, next_cursor: null } }) };
+};
 
 /** A February period still open on Feb 10: evt_2 was never sent, evt_1 was (the provider counted 600, confirming it). */
 function openPeriod(profile: string, extraMeter = '') {
@@ -76,6 +83,23 @@ describe('assure --corrections', () => {
     await cli(['assure', '-c', join(lago, 'billconcile.yml')], '2026-02-10T09:00:00Z');
     expect(readFileSync(join(lago, 'out/resend.jsonl'), 'utf8')).toBe('');
     expect(readFileSync(join(lago, 'out/CORRECTIONS.md'), 'utf8')).toMatch(/## By hand: 1[\s\S]*Lago needs the subscription/);
+  });
+
+  it('without a meter profile, shapes corrections for the provider the run reads from, not Stripe', async () => {
+    // Orb: profile removed, invoices read from Orb. The resend line is Orb's ingest shape.
+    const orb = openPeriod('orb');
+    writeFileSync(join(orb, 'billconcile.yml'), readFileSync(join(orb, 'billconcile.yml'), 'utf8').replace(', profile: orb', ''));
+    const r = await cli(['assure', '-c', join(orb, 'billconcile.yml'), '--invoices-from', 'orb', '--allow-live-read'], '2026-02-10T09:00:00Z', { env: { ORB_API_KEY: 'orb_key' }, providerFetch: noInvoices });
+    expect(r.err).toContain('Reading Orb data');
+    expect(JSON.parse(readFileSync(join(orb, 'out/resend.jsonl'), 'utf8'))).toMatchObject({ provider: 'orb', body: { events: [{ idempotency_key: 'evt_2', external_customer_id: 'acme' }] } });
+    expect(readFileSync(join(orb, 'out/CORRECTIONS.md'), 'utf8')).toContain("Checked against orb's rules");
+
+    // Chargebee and 3scale have no profile at all, and take usage per subscription or application: by hand.
+    const cb = openPeriod('stripe');
+    writeFileSync(join(cb, 'billconcile.yml'), readFileSync(join(cb, 'billconcile.yml'), 'utf8').replace(', profile: stripe', ''));
+    await cli(['assure', '-c', join(cb, 'billconcile.yml'), '--invoices-from', 'chargebee'], '2026-02-10T09:00:00Z', { env: { CHARGEBEE_API_KEY: 'cb_key', CHARGEBEE_SITE: 'acme-test' }, providerFetch: noInvoices });
+    expect(readFileSync(join(cb, 'out/resend.jsonl'), 'utf8')).toBe('');
+    expect(readFileSync(join(cb, 'out/CORRECTIONS.md'), 'utf8')).toMatch(/## By hand: 1[\s\S]*Chargebee records usage on a subscription/);
   });
 
   it('on the example: confirmed findings become charges and credits, the predicted duplicate waits for confirmation', async () => {

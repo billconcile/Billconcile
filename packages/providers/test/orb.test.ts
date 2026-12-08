@@ -43,3 +43,34 @@ describe('Orb reader', () => {
     expect(api.calls.every((c) => c.method === 'GET')).toBe(true);
   });
 });
+
+describe('Orb reader: several subscriptions, dimensions and drafts', () => {
+  const series = (value: string | null, q: number) => ({
+    billable_metric: { id: 'bm_tokens', name: 'Tokens' }, view_mode: 'periodic', ...(value ? { metric_group: { property_key: 'model', property_value: value } } : {}),
+    usage: [day('05', q)],
+  });
+  const groupedApi = fakeApi({
+    // Two subscriptions on two pages (one was upcoming: not started, never counted).
+    '/subscriptions': (q) => q.get('cursor') === 'p2'
+      ? { data: [{ id: 'sub_b', status: 'active' }, { id: 'sub_next', status: 'upcoming' }], pagination_metadata: { has_more: false, next_cursor: null } }
+      : { data: [{ id: 'sub_a', status: 'ended' }], pagination_metadata: { has_more: true, next_cursor: 'p2' } },
+    '/subscriptions/sub_a/usage': (q) => ({ data: q.get('group_by') === 'model' ? [series('small', 100), series('large', 10)] : [series(null, 110)] }),
+    '/subscriptions/sub_b/usage': (q) => ({ data: q.get('group_by') === 'model' ? [series('small', 50)] : [series(null, 50)] }),
+    '/subscriptions/sub_next/usage': () => { throw new Error('an upcoming subscription is never read'); },
+    '/invoices': () => ({ data: [{ id: 'inv_d', invoice_number: 'ORB-D', currency: 'USD', status: 'draft', invoice_source: 'subscription', line_items: [line('usage', 'usage_price', '1.00', 100)] }], pagination_metadata: { has_more: false, next_cursor: null } }),
+  }, KEY);
+  const c = () => orbClient(KEY, { fetch: groupedApi.fetch, allowLiveRead: true });
+
+  it('sums every subscription across pages, and splits usage by the dimension\'s value', async () => {
+    expect((await fetchOrbUsage(c(), 'bm_tokens', ['acme'], JAN)).totals).toEqual({ acme: '160' });
+    const grouped = await fetchOrbUsage(c(), 'bm_tokens', ['acme'], JAN, { dimensionKey: 'model' });
+    expect(grouped.byValue).toEqual({ small: { acme: '150' }, large: { acme: '10' } });
+    expect(grouped.totals).toEqual({ acme: '160' });
+  });
+
+  it('holds back a draft invoice until it is issued', async () => {
+    const r = await fetchOrbInvoices(c(), ['acme'], JAN, [{ plan: 'pro', billableMetric: 'bm_tokens' }]);
+    expect(r.invoices).toEqual([]);
+    expect(r.warnings).toEqual(['Orb invoice ORB-D for acme is still a draft; it is not compared until it is issued.']);
+  });
+});

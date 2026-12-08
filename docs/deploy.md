@@ -10,7 +10,9 @@ Two ways to run it. Both use the same container image (`apps/hub/Dockerfile`).
 The hub is a Node 24 process and one Postgres database. There is no separate queue, cache or worker. The scheduled
 jobs (missed-run alerts, the weekly digest, the retention purge, hosted scans) run inside the hub, and each run is
 claimed in the database (`scheduled_jobs`), so you can run more than one instance: each job still runs once per
-period, and a restart neither skips a due run nor repeats one that just finished. To keep the jobs off some
+period, and a restart neither skips a due run nor repeats one that just finished. A claim is a lease with a token only
+its holder knows: a running job renews it, another instance takes the job over only when the lease has run out (the
+instance died or stalled), and an instance that lost its lease can no longer release or change the new holder's. To keep the jobs off some
 instances (web-only), set `HUB_SCHEDULER=0` on them. Migrations run when it starts. If two copies start at once
 (a deploy starts the new one before stopping the old), the second waits and skips migrations that are already done.
 

@@ -115,3 +115,114 @@ describe('Chargebee reader', () => {
     expect(cb.calls.every((x) => x.method === 'GET' && x.auth === basic)).toBe(true);
   });
 });
+
+describe('Chargebee reader: what it does not compare', () => {
+  const basic = `Basic ${Buffer.from('cb_key:').toString('base64')}`;
+  const line = (id: string, from: number, to: number, amount: number) => ({ id, date_from: from, date_to: to, quantity_in_decimal: '10', amount, metered: true, entity_type: 'addon_item_price', entity_id: 'tokens-USD' });
+  const JAN_S = 1767225600;
+  const FEB_S = 1769904000;
+  const cb = api({
+    '/api/v2/subscriptions': (q) => ({ list: q.get('customer_id[is]') === 'ghost' ? [] : [{ subscription: { id: 'sub_1', status: 'active' } }] }),
+    '/api/v2/usages': () => ({ list: [{ usage: { quantity: '10', item_price_id: 'tokens-USD' } }, { usage: { quantity: '99', item_price_id: 'other-USD' } }] }),
+    '/api/v2/invoices': () => ({ list: [
+      { invoice: { id: 'cb_void', status: 'voided', currency_code: 'USD', line_items: [line('v1', JAN_S, FEB_S - 1, 100)] } },
+      { invoice: { id: 'cb_pending', status: 'pending', currency_code: 'USD', line_items: [line('p1', JAN_S, FEB_S - 1, 100)] } },
+      // December's line on a January invoice: outside the period, so the invoice is not this period's.
+      { invoice: { id: 'cb_dec', status: 'paid', currency_code: 'USD', line_items: [line('d1', JAN_S - 31 * 86_400, JAN_S - 1, 100)] } },
+      { invoice: { id: 'cb_jan', status: 'paid', currency_code: 'USD', line_items: [line('j1', JAN_S, FEB_S - 1, 100), line('feb', FEB_S, FEB_S + 86_400, 5)] } },
+    ] }),
+  }, basic);
+  const c = () => chargebeeClient('cb_key', 'acme-test', { fetch: cb.fetch });
+
+  it('a customer with no subscription is unknown, never zero; other item prices are not summed', async () => {
+    const r = await fetchChargebeeUsage(c(), 'tokens-USD', ['acme', 'ghost'], JAN);
+    expect(r.totals).toEqual({ acme: '10' });
+    expect(r.unread).toEqual({ ghost: 'no Chargebee subscription' });
+    expect(r.warnings).toEqual([expect.stringContaining('ghost has no Chargebee subscription')]);
+  });
+
+  it('skips voided invoices, holds back pending ones, and keeps only lines inside the period', async () => {
+    const r = await fetchChargebeeInvoices(c(), ['acme'], JAN, [{ plan: 'pro', itemPrice: 'tokens-USD' }]);
+    expect(r.invoices.map((i) => [i.id, i.lines.map((l) => l.id)])).toEqual([['cb_jan', ['j1']]]);
+    expect(r.warnings).toEqual(['Chargebee invoice cb_pending for acme is still pending; it is not compared until it is closed.']);
+    expect(r.customerPlans).toEqual({ acme: 'pro' });
+  });
+});
+
+describe('Polar reader: what it does not compare', () => {
+  const order = (id: string, status: string, priceId = 'price_metered') => ({ id, status, currency: 'usd', invoice_number: null, billing_reason: 'subscription_cycle', discount_amount: id === 'o_paid2' ? 100 : 0, subtotal_amount: 0, items: [
+    { id: `${id}_i`, label: 'Tokens', amount: 500, proration: false, product_price_id: priceId, start_timestamp: '2026-01-01T00:00:00Z', end_timestamp: '2026-02-01T00:00:00Z' },
+  ] });
+  const pagesRead: string[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const u = new URL(url);
+    if (init.headers.Authorization !== 'Bearer polar_oat') return { status: 401, text: async () => '{}' };
+    if (u.pathname === '/v1/meters/m1/quantities') {
+      return u.searchParams.get('external_customer_id') === 'ghost'
+        ? { status: 404, text: async () => JSON.stringify({ error: 'ResourceNotFound', detail: 'Not found' }) }
+        : { status: 200, text: async () => JSON.stringify({ quantities: [{ timestamp: '2026-01-02T00:00:00Z', quantity: 7 }] }) };
+    }
+    if (u.pathname === '/v1/orders/') {
+      const page = u.searchParams.get('page')!;
+      pagesRead.push(page);
+      const items = page === '1' ? [order('o_void', 'void'), order('o_draft', 'draft')] : [order('o_paid2', 'paid')];
+      return { status: 200, text: async () => JSON.stringify({ items, pagination: { total_count: 3, max_page: 2 } }) };
+    }
+    return { status: 404, text: async () => '{}' };
+  };
+  const c = () => polarClient('polar_oat', { baseUrl: POLAR_SANDBOX, fetch });
+
+  it('a customer Polar does not know is unknown, never zero', async () => {
+    const r = await fetchPolarUsage(c(), 'm1', ['acme', 'ghost'], JAN);
+    expect(r.totals).toEqual({ acme: '7' });
+    expect(r.unread).toEqual({ ghost: 'no such Polar customer' });
+  });
+
+  it('reads every page of orders, skips void ones, holds back drafts, and takes order-wide discounts', async () => {
+    const r = await fetchPolarInvoices(c(), ['acme'], JAN, [{ plan: 'pro', meter: 'm1', price: 'price_metered' }]);
+    expect(pagesRead).toEqual(['1', '2']);
+    expect(r.invoices.map((i) => [i.id, i.lines.map((l) => [l.kind, l.amountMinor])])).toEqual([['o_paid2', [['usage', 500], ['discount', -100]]]]);
+    expect(r.warnings).toEqual(['Polar order o_draft for acme is still a draft; it is not compared.']);
+  });
+
+  it('warns when no plan names its metered price: usage charges cannot be told from other items', async () => {
+    const r = await fetchPolarInvoices(c(), ['acme'], JAN, [{ plan: 'pro', meter: 'm1' }]);
+    expect(r.warnings[0]).toContain('No Polar plan names its metered price');
+    expect(r.invoices[0]!.lines.map((l) => l.kind)).toEqual(['base_fee', 'discount']);
+  });
+});
+
+describe('OpenMeter reader: what it does not compare', () => {
+  const inv = (id: string, status: string) => ({ id, number: id, currency: 'USD', status, lines: [
+    { id: `${id}_l`, name: 'Tokens', type: 'usage_based', featureKey: 'tokens', meteredQuantity: '5', totals: { amount: '0.05' }, period: { from: '2026-01-01T00:00:00Z', to: '2026-02-01T00:00:00Z' } },
+  ] });
+  const invoicePages: string[] = [];
+  const om = api({
+    // The 15 January day is whole; 31 January to 1 February (a period ending mid-day) is not.
+    '/api/v1/meters/tokens/query': () => ({ data: [
+      { value: 3, windowStart: '2026-01-15T00:00:00Z', windowEnd: '2026-01-16T00:00:00Z', subject: 'acme', groupBy: {} },
+      { value: 4, windowStart: '2026-01-31T00:00:00Z', windowEnd: '2026-02-01T00:00:00Z', subject: 'bolt', groupBy: {} },
+    ] }),
+    '/api/v1/customers': (q) => ({ items: [{ id: `c_${q.get('key')}`, key: q.get('key') }] }),
+    '/api/v1/billing/invoices': (q) => {
+      invoicePages.push(q.get('page')!);
+      return q.get('page') === '1'
+        ? { totalCount: 3, page: 1, pageSize: 2, items: [inv('OM-void', 'voided'), inv('OM-draft', 'draft')] }
+        : { totalCount: 3, page: 2, pageSize: 2, items: [inv('OM-1', 'issued')] };
+    },
+  }, 'Bearer om_key');
+  const c = () => openmeterClient('om_key', { fetch: om.fetch, allowLiveRead: true });
+
+  it('a day only partly inside the period makes that customer unknown, not short', async () => {
+    const r = await fetchOpenMeterUsage(c(), 'tokens', ['acme', 'bolt'], { start: '2026-01-01T00:00:00Z', end: '2026-01-31T12:00:00Z' });
+    expect(r.totals).toEqual({ acme: '3' });
+    expect(r.unread.bolt).toContain('whole UTC days');
+  });
+
+  it('reads every page of invoices, skips voided ones and holds back drafts', async () => {
+    const r = await fetchOpenMeterInvoices(c(), ['acme'], JAN, [{ plan: 'pro', meter: 'tokens' }]);
+    expect(invoicePages).toEqual(['1', '2']);
+    expect(r.invoices.map((i) => i.id)).toEqual(['OM-1']);
+    expect(r.warnings).toEqual(['OpenMeter invoice OM-draft for acme is still draft; it is not compared until it is issued.']);
+  });
+});

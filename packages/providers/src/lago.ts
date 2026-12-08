@@ -21,7 +21,8 @@
  */
 import { Decimal } from 'decimal.js';
 import type { NormalizedInvoice, NormalizedInvoiceLine, TestFile } from '@billconcile/core';
-import { ReadOnlyClient, inclusiveEnd, ms, type ClientOptions } from './http.js';
+import { ReadOnlyClient, inclusiveEnd, ms, type ClientOptions, subscriptionOf } from './http.js';
+import { addMinor, exactMinor } from '@billconcile/core';
 
 export const lagoClient = (key: string | undefined, opts: ClientOptions = {}) =>
   new ReadOnlyClient('Lago', key, 'LAGO_API_KEY', 'https://api.getlago.com/api/v1', opts);
@@ -137,6 +138,8 @@ interface LagoInvoice {
   lago_id: string; number: string; issuing_date: string; currency: string; status: string; invoice_type: string;
   coupons_amount_cents: number; credit_notes_amount_cents: number; taxes_amount_cents: number; total_amount_cents: number;
   fees?: LagoFee[];
+  /** The subscriptions this invoice bills (Lago's invoice object lists them). */
+  subscriptions?: { external_id?: string | null }[] | null;
 }
 
 /**
@@ -179,17 +182,17 @@ export async function fetchLagoInvoices(
           customerPlans[customer] ??= planOfMetric.get(f.item.code)!;
           const v = opts.dimensionKey ? f.item.grouped_by?.[opts.dimensionKey] : undefined;
           // Lago serializes units as Ruby BigDecimals ("1200.0", "0.12e4"): normalize them.
-          return { id, kind: 'usage', description, quantity: new Decimal(f.units).toString(), amountMinor: f.amount_cents, priceRef: f.item.code, ...linePeriod, ...(v ? { dimension: v } : {}) };
+          return { id, kind: 'usage', description, quantity: new Decimal(f.units).toString(), amountMinor: exactMinor(f.amount_cents, `Lago invoice ${inv.number || inv.lago_id} fee ${id}`), priceRef: f.item.code, ...linePeriod, ...(v ? { dimension: v } : {}) };
         }
         const kind = f.item.type === 'subscription' ? 'base_fee' : f.item.type === 'commitment' ? 'minimum' : f.item.type === 'credit' ? 'credit' : 'other';
-        return { id, kind, description, amountMinor: f.amount_cents, ...linePeriod };
+        return { id, kind, description, amountMinor: exactMinor(f.amount_cents, `Lago invoice ${inv.number || inv.lago_id} fee ${id}`), ...linePeriod };
       });
       // Coupons and credit notes are invoice-wide in Lago; the share of an invoice that is this period's.
-      if (inv.coupons_amount_cents) lines.push({ id: `${inv.lago_id}#coupons`, kind: 'discount', description: 'Coupons', amountMinor: -inv.coupons_amount_cents });
-      if (inv.credit_notes_amount_cents) lines.push({ id: `${inv.lago_id}#credit_notes`, kind: 'credit', description: 'Credit notes', amountMinor: -inv.credit_notes_amount_cents });
+      if (inv.coupons_amount_cents) lines.push({ id: `${inv.lago_id}#coupons`, kind: 'discount', description: 'Coupons', amountMinor: -exactMinor(inv.coupons_amount_cents, `Lago invoice ${inv.number || inv.lago_id} coupons`) });
+      if (inv.credit_notes_amount_cents) lines.push({ id: `${inv.lago_id}#credit_notes`, kind: 'credit', description: 'Credit notes', amountMinor: -exactMinor(inv.credit_notes_amount_cents, `Lago invoice ${inv.number || inv.lago_id} credit notes`) });
       invoices.push({
-        id: inv.number || inv.lago_id, customer, period, currency: inv.currency.toLowerCase(), status: inv.status, lines,
-        totalMinor: lines.reduce((s, l) => s + l.amountMinor, 0), source: 'lago',
+        id: inv.number || inv.lago_id, customer, period, currency: inv.currency.toLowerCase(), status: inv.status, ...subscriptionOf((inv.subscriptions ?? []).map((s) => s.external_id)), lines,
+        totalMinor: lines.reduce((s, l) => addMinor(s, l.amountMinor), 0), source: 'lago',
       });
     }
   }

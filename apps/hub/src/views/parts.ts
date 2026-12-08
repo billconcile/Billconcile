@@ -6,6 +6,7 @@ import { money } from '../money.js';
 import type { DiscrepancyRow } from '../queries.js';
 import { RESOLUTION_LABELS, WORKFLOW, WORKFLOW_HELP, WORKFLOW_LABELS, isActiveStatus, workflowOf, type CauseRow, type Workflow } from '../queries.js';
 import { causeInfo, type RecoveryPath } from '@billconcile/core';
+import { exactMinor, addMinor } from '@billconcile/core';
 
 export const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 export const when = (d: Date | string | null) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '—');
@@ -26,11 +27,11 @@ export const WORKFLOW_KIND: Record<Workflow, string> = { new: 'fail', acknowledg
 export const statusChip = (s: string, resolution?: string | null) => { const w = workflowOf(s, resolution); return chip(WORKFLOW_LABELS[w], WORKFLOW_KIND[w]); };
 /** Open findings below the project's materiality threshold: folded into one line, never hidden from exports. */
 export const isSmall = (d: Pick<DiscrepancyRow, 'impact_minor' | 'status' | 'still_detected'>, materialityMinor: number) =>
-  materialityMinor > 0 && d.impact_minor !== null && Number(d.impact_minor) !== 0 && Math.abs(Number(d.impact_minor)) < materialityMinor && isActiveStatus(d.status) && d.still_detected;
+  materialityMinor > 0 && d.impact_minor !== null && exactMinor(d.impact_minor) !== 0 && Math.abs(exactMinor(d.impact_minor)) < materialityMinor && isActiveStatus(d.status) && d.still_detected;
 /** A cause whose open money is all below the threshold (and nothing unexplained in it). */
 export const isSmallCause = (g: CauseRow, materialityMinor: number) => {
-  const total = Math.abs(Number(g.confirmed)) + Math.abs(Number(g.potential));
-  return materialityMinor > 0 && Number(g.investigate) === 0 && total > 0 && total < materialityMinor;
+  const total = addMinor(Math.abs(exactMinor(g.confirmed)), Math.abs(exactMinor(g.potential)));
+  return materialityMinor > 0 && exactMinor(g.investigate) === 0 && total > 0 && total < materialityMinor;
 };
 export const smallLine = (count: number, totalMinor: number, materialityMinor: number, digits: number, currency: string | null, href: string | null, what = 'open finding') =>
   html`${count} ${what}${count === 1 ? '' : 's'} under ${money(materialityMinor, digits, currency)} each, ${money(totalMinor, digits, currency)} in all.${href ? html` <a href="${href}">Show ${count === 1 ? 'it' : 'them'}</a>` : ''}`;
@@ -50,9 +51,9 @@ export function causeTitle(g: CauseRow): string {
 
 export function causeMoney(g: CauseRow, digits: number, currency: string | null): Raw {
   const parts: Raw[] = [];
-  if (Number(g.confirmed)) parts.push(html`<span class="${Number(g.confirmed) > 0 ? 'under' : 'over'}">confirmed ${Number(g.confirmed) > 0 ? '+' : ''}${money(g.confirmed, digits, currency)}</span>`);
-  if (Number(g.potential)) parts.push(html`<span>potential ${Number(g.potential) > 0 ? '+' : ''}${money(g.potential, digits, currency)}</span>`);
-  if (Number(g.investigate)) parts.push(html`<span class="muted">to investigate ${money(g.investigate, digits, currency)}</span>`);
+  if (exactMinor(g.confirmed)) parts.push(html`<span class="${exactMinor(g.confirmed) > 0 ? 'under' : 'over'}">confirmed ${exactMinor(g.confirmed) > 0 ? '+' : ''}${money(g.confirmed, digits, currency)}</span>`);
+  if (exactMinor(g.potential)) parts.push(html`<span>potential ${exactMinor(g.potential) > 0 ? '+' : ''}${money(g.potential, digits, currency)}</span>`);
+  if (exactMinor(g.investigate)) parts.push(html`<span class="muted">to investigate ${money(g.investigate, digits, currency)}</span>`);
   return parts.length ? html`${parts.map((p, i) => html`${i ? ' · ' : ''}${p}`)}` : html`<span class="muted">no money impact</span>`;
 }
 
@@ -129,9 +130,9 @@ export function urgency(d: Pick<DiscrepancyRow, 'status' | 'still_detected' | 'c
     return { label: 'Still actionable', kind: 'info', help: 'Can be fixed the normal way before the invoice closes' };
   }
   if (d.confidence !== 'confirmed') return { label: 'Confirm first', kind: 'neutral', help: 'Rests on the provider\'s rules or a heuristic: check with the provider before acting' };
-  if (d.impact_minor === null || Number(d.impact_minor) === 0) return { label: 'No money', kind: 'neutral', help: 'A setup problem with no amount' };
+  if (d.impact_minor === null || exactMinor(d.impact_minor) === 0) return { label: 'No money', kind: 'neutral', help: 'A setup problem with no amount' };
   if (new Date(d.period_end).getTime() > now.getTime()) return { label: 'Period open', kind: 'info', help: 'The billing period has not ended' };
-  return { label: 'After invoice close', kind: 'neutral', help: Number(d.impact_minor) > 0 ? 'Too late to fix the normal way: bill by hand on the next invoice' : 'Too late to fix the normal way: credit the customer' };
+  return { label: 'After invoice close', kind: 'neutral', help: exactMinor(d.impact_minor) > 0 ? 'Too late to fix the normal way: bill by hand on the next invoice' : 'Too late to fix the normal way: credit the customer' };
 }
 export const urgencyTag = (u: Urgency | null) => (u ? html`<span class="tag ${u.kind}" title="${u.help}">${u.label}</span>` : '');
 

@@ -41,6 +41,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerCloseRoutes } from './routes/close.js';
 import { registerDashboardRoutes } from './routes/dashboard.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { MinorUnitRangeError } from '@billconcile/core';
 
 export { safeNext } from './routes/shared.js';
 
@@ -205,6 +206,13 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
     // The message with addresses and URLs taken out (errorText), and where it was thrown: enough to find the bug,
     // without report contents or secrets.
     log.error('unhandled', { id: c.get('requestId'), route: c.req.routePath, error: err.name, message: errorText(err), at: thrownAt(err) });
+    // An amount or a total past what a JSON integer holds exactly (2^53 - 1 minor units): refused, with the reason,
+    // instead of being returned rounded. Reports are checked for this on upload, so only sums across runs get here.
+    if (err instanceof MinorUnitRangeError) {
+      const message = `An amount on this page is larger than ${Number.MAX_SAFE_INTEGER} minor units and cannot be shown exactly, so it is not shown at all. Reference: ${c.get('requestId')}`;
+      if (c.req.path.startsWith('/api/')) return c.json({ error: message, requestId: c.get('requestId') }, 500);
+      return c.html(layout({ title: 'Error' }, errorPage(500, message)), 500);
+    }
     if (c.req.path.startsWith('/api/')) return c.json({ error: 'internal error', requestId: c.get('requestId') }, 500);
     return c.html(layout({ title: 'Error' }, errorPage(500, `Something went wrong. Reference: ${c.get('requestId')}`)), 500);
   });

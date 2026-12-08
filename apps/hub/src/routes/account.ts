@@ -20,7 +20,7 @@ import { authorizeUrl, finishOidc, OidcError, pkcePair, randomToken, type OidcPr
 import { accountPage, confirmPage } from '../views/account.js';
 import { clientAddress, meetsPolicy, safeNext, type Env, type HubContext } from './shared.js';
 import { signInAs } from './signin.js';
-import { globalFetch } from '@billconcile/core';
+import { boundedFetch } from '@billconcile/core';
 
 const FLOW_COOKIE = 'bc_flow';
 const FLOW_MS = 10 * 60_000;
@@ -28,7 +28,7 @@ const FLOW_MS = 10 * 60_000;
 export function registerAccountRoutes(h: HubContext): void {
   const { app, cfg, db, log, now, page, requireUser, requireConfirmed, csrfFor, perIpAuth, perEmail, rp, orgAccess } = h;
   const methods = { google: Boolean(cfg.google), microsoft: Boolean(cfg.microsoft), sso: h.ssoAvailable };
-  const oidcFetch = cfg.oidcFetch ?? globalFetch;
+  const oidcFetch = cfg.oidcFetch ?? boundedFetch(15_000);
   const origin = new URL(cfg.baseUrl).origin;
   const limited = async (c: Context<Env>) => {
     if (!(await perIpAuth.allow(clientAddress(c, Boolean(cfg.trustProxy)), now()))) throw new HubError('Too many sign-in attempts from your network. Wait a few minutes.', 429);

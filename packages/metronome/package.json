@@ -1,6 +1,6 @@
 {
   "name": "@billconcile/metronome",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read-only Metronome adapter for Billconcile revenue assurance: usage totals and invoices.",
   "license": "MIT",
   "repository": {
@@ -30,9 +30,9 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@billconcile/core": "0.1.0",
+    "@billconcile/core": "0.2.0",
     "decimal.js": "^10.6.0",
-    "@billconcile/pricing-engine": "0.1.0"
+    "@billconcile/pricing-engine": "0.2.0"
   },
   "engines": {
     "node": ">=22"

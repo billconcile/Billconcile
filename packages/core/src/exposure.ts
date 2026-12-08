@@ -23,6 +23,7 @@
  * All amounts are integer minor units in one currency; findings in another currency are left out and counted.
  */
 import type { AssuranceReport } from './assurance.js';
+import { addMinor } from './minor.js';
 
 export type RecoveryPath = 'before_close' | 'investigate' | 'manual' | 'credit' | 'other';
 export const RECOVERY_PATHS: RecoveryPath[] = ['before_close', 'investigate', 'manual', 'credit', 'other'];
@@ -107,8 +108,8 @@ const none = (): Outcome => ({ minor: 0, count: 0 });
 const zero = (): Money => ({ underMinor: 0, overMinor: 0, count: 0 });
 function add(m: Money, amount: number | null) {
   m.count++;
-  if (amount !== null && amount > 0) m.underMinor += amount;
-  if (amount !== null && amount < 0) m.overMinor += -amount;
+  if (amount !== null && amount > 0) m.underMinor = addMinor(m.underMinor, amount);
+  if (amount !== null && amount < 0) m.overMinor = addMinor(m.overMinor, -amount);
 }
 
 /** The recovery path of one open finding, at a moment. */
@@ -142,10 +143,10 @@ export function exposureOf(findings: readonly ExposureFinding[], opts: { currenc
       const needsDoc = f.resolution === 'invoiced' || f.resolution === 'credited';
       const amount = f.recoveredMinor && f.recoveredMinor > 0 ? f.recoveredMinor : 0;
       const back = needsDoc && !f.recoveredRef ? 0 : amount;
-      if (needsDoc && !f.recoveredRef) unevidencedMinor += amount;
+      if (needsDoc && !f.recoveredRef) unevidencedMinor = addMinor(unevidencedMinor, amount);
       if (back) {
-        if (f.resolution && RECOVERED.has(f.resolution)) recoveredMinor += back;
-        else if (f.resolution === 'credited') refundedMinor += back;
+        if (f.resolution && RECOVERED.has(f.resolution)) recoveredMinor = addMinor(recoveredMinor, back);
+        else if (f.resolution === 'credited') refundedMinor = addMinor(refundedMinor, back);
       }
       if (f.status === 'ignored') outcomes.ignored++;
       else if (f.status === 'resolved') {
