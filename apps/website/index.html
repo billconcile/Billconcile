@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Usage-based billing reconciliation · Billconcile</title>
-  <meta name="description" content="Billconcile checks the usage your app recorded against what Stripe, Metronome or Lago counted and invoiced, and prices every gap. Free and open source.">
+  <meta name="description" content="Billconcile checks the usage your app recorded against what Stripe, Metronome or Lago counted and invoiced, and prices each gap it finds. Free and open source.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/styles.css">
@@ -38,8 +38,8 @@
       <div class="lace" aria-hidden="true"></div>
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <h1 id="hero-title">Prove every usage charge before the invoice closes.</h1>
-          <p class="lede">Billconcile compares the usage your app recorded with what Stripe, Metronome or Lago billed, and prices every gap.</p>
+          <h1 id="hero-title">Check your usage charges before the invoice closes.</h1>
+          <p class="lede">Billconcile compares the usage your app recorded with what Stripe, Metronome or Lago billed, and shows each gap it finds with the evidence and an amount.</p>
           <div class="actions">
             <a class="btn btn-lg" href="/try/">Try it on sample data</a>
             <a class="text-link" href="/docs/">Read the docs</a>
@@ -111,7 +111,7 @@
           <div class="feature-copy">
             <p class="feature-tag">Free and open source</p>
             <h3>The command-line tool</h3>
-            <p>Point it at last month’s invoices. It lists every gap with its cause, its amount and the fix.</p>
+            <p>Point it at last month’s invoices. It lists each gap it finds, with its likely cause, its amount and what to check.</p>
             <a class="text-link" href="/docs/">Read the docs</a>
           </div>
           <figure class="feature-shot">
@@ -232,8 +232,8 @@ Counted by Stripe but not billed, confirmed:
           </div>
           <div>
             <span class="trio-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="M7 8.5h6M7 11.5h6"/></svg></span>
-            <h3>Exact, never estimated</h3>
-            <p>Amounts are exact decimals. A gap nothing explains carries no amount.</p>
+            <h3>Exact arithmetic, labelled confidence</h3>
+            <p>Amounts are exact decimals. Confirmed, potential and unexplained stay apart, and a gap nothing explains carries no amount.</p>
           </div>
         </div>
         <p class="section-foot"><a class="text-link" href="/trust/">How to check each claim</a></p>
@@ -304,7 +304,7 @@ Counted by Stripe but not billed, confirmed:
           <a href="https://github.com/billconcile/Billconcile">GitHub</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/billconcile/Billconcile/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Billconcile does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

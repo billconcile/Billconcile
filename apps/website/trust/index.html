@@ -68,7 +68,7 @@
 
       <h2 id="hub">What the hosted hub stores</h2>
       <ul>
-        <li><strong>Reports only:</strong> findings with customer IDs, amounts and evidence lines, comments your team writes on them, and run summaries. Never your usage export or raw events.</li>
+        <li><strong>Reports only:</strong> findings with customer IDs, amounts and evidence lines, comments your team writes on them, and run summaries. Never your usage export. Raw usage events only in evidence packs, and only if you upload them with <code>--upload-evidence</code>.</li>
         <li><strong>No provider credentials, unless you choose the hosted scan.</strong> The hosted scan is off unless the hub’s operator enables it, and then an admin connects Stripe for a project. Without it the hub holds no provider credential.
           <ul>
             <li><strong>Live accounts connect through Stripe</strong>, with the Billconcile Stripe App (OAuth). Stripe shows you what it may read: invoices, prices, billing meters and their usage totals. All four are <em>read</em> permissions, so Stripe itself refuses any write from it, whatever happens on our side. You can revoke it any time by uninstalling the app in your Stripe Dashboard.</li>
@@ -129,7 +129,7 @@
           <a href="https://github.com/billconcile/Billconcile">GitHub</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/billconcile/Billconcile/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Billconcile does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

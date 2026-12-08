@@ -73,7 +73,7 @@ describe('Close page', () => {
 
   it('downloads a CSV per customer with a total row, potential split by direction', async () => {
     const p = periodOf((await b.get(`${org.base}/close`)).text);
-    const res = await b.get(`${org.base}/close.csv?period=${encodeURIComponent(p)}`);
+    const res = await b.get(`${org.base}/close.csv?period=${encodeURIComponent(p)}&preamble=0`);
     expect(res.res.headers.get('content-type')).toContain('text/csv');
     const lines = res.text.trim().split('\n');
     expect(lines[0]).toBe('period_start,period_end,currency,customer,customer_name,expected,invoiced,invoiced_minus_expected,open_findings,confirmed_not_billed_open,confirmed_over_billed_open,potential_not_billed_open,potential_over_billed_open');
@@ -178,7 +178,7 @@ describe('materiality', () => {
   });
 
   it('never folds them out of exports', async () => {
-    const csv = (await b.get(`${org.base}/discrepancies.csv`)).text.trim().split('\n');
+    const csv = (await b.get(`${org.base}/discrepancies.csv?preamble=0`)).text.trim().split('\n');
     expect(csv.length - 1).toBe(4);
   });
 

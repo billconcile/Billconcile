@@ -3,7 +3,7 @@
 **Find the revenue your usage billing is losing, and test your integration so it stops.**
 
 Billconcile compares the usage your app recorded with what Stripe, Metronome, Lago, Orb, OpenMeter, Polar or
-Chargebee counted and invoiced, customer by customer, and prices every gap: usage that was never sent, dropped,
+Chargebee counted and invoiced, customer by customer, and puts an amount on each gap it finds: usage that was never sent, dropped,
 counted twice, or invoiced at the wrong price. It only reads (GET only; live data needs a restricted key and
 `--allow-live-read`), never sends fixes, and runs where your data is. Money is exact decimal arithmetic.
 
@@ -324,7 +324,7 @@ is a dependency-free handler that passes every check; `NAIVE=1` shows the mistak
 > reference, running it daily, the production send log and troubleshooting are on the website under `/guides/`
 > (source: `apps/website/guides/`).
 
-`assure` reconciles four layers of the same usage for one billing period and lists every discrepancy with a
+`assure` reconciles four layers of the same usage for one billing period and lists each discrepancy it finds with a
 stable ID, a confidence, a priced impact and its evidence:
 
 1. **usage**: your ledger (`--ledger`, as above, plus optional `id` and `billable` columns)

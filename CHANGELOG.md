@@ -3,6 +3,27 @@
 Changes that matter to someone using Billconcile: the CLI, the packages, the report format and the hub. Versions
 follow [semantic versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
+## Unreleased
+
+### Changed
+
+- **Every report and export says what it is.** Markdown reports and the corrections summary end with a short notice:
+  findings are differences between records, not a determination of what a customer owes
+  (`DIAGNOSTIC_NOTICE` in `@billconcile/core`). The hub's CSV exports (findings, charges to bill, close) start with
+  `#` lines giving when they were made, the organization, project, scope and that notice; add `?preamble=0` for the
+  bare table. The organization's JSON export carries the notice and what each confidence level means.
+- **Hub logs never carry a credential.** Error text in logs has Stripe keys and refresh tokens, webhook secrets, hub
+  API tokens, session secrets and bearer tokens taken out, as emails and URLs already were. Failure messages a run
+  uploads are redacted on receipt. `redact()` in `@billconcile/stripe` also covers `rt_` and `whsec_` values.
+
+### Added
+
+- **Delete your own hub account** (Account → Delete your account): your sign-in, sessions, passkeys, linked accounts
+  and security history go; what you did in organizations stays without your name. Refused while you are an
+  organization's only owner. Migration `035_account_deletion.sql`.
+- The hub's retention purge also removes failed-run messages and unusual-usage alerts past the organization's
+  retention.
+
 ## 0.2.0
 
 ### Fixed

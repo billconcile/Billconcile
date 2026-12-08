@@ -12,13 +12,13 @@ import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { createConfirmToken, normalizeEmail, recentlyConfirmed, SESSION_IDLE_MS, userForEmail, type SignInPolicy } from '../auth.js';
-import { endSessionById, identityOwner, IdentityTakenError, linkIdentity, listIdentities, listSessions, securityEvent, securityHistory, unlinkIdentity } from '../account.js';
+import { deleteAccount, endSessionById, identityOwner, SoleOwnerError, IdentityTakenError, linkIdentity, listIdentities, listSessions, securityEvent, securityHistory, unlinkIdentity } from '../account.js';
 import { hashSecret, sha256 } from '../crypto.js';
 import { audit, HubError } from '../orgs.js';
 import { authenticationOptions, finishAuthentication, finishRegistration, listPasskeys, registrationOptions, removePasskey } from '../passkeys.js';
 import { authorizeUrl, finishOidc, OidcError, pkcePair, randomToken, type OidcProviderName } from '../oidc.js';
 import { accountPage, confirmPage } from '../views/account.js';
-import { clientAddress, meetsPolicy, safeNext, type Env, type HubContext } from './shared.js';
+import { clientAddress, meetsPolicy, safeNext, SESSION_COOKIE, type Env, type HubContext } from './shared.js';
 import { signInAs } from './signin.js';
 import { boundedFetch } from '@billconcile/core';
 
@@ -79,6 +79,24 @@ export function registerAccountRoutes(h: HubContext): void {
     const subject = String((await c.req.parseBody()).subject ?? '');
     if (await unlinkIdentity(db, user.userId, provider, subject)) await securityEvent(db, user.userId, 'identity_unlinked', { provider }, now());
     return c.redirect('/account', 303);
+  });
+
+  // Deleting your own account (erasure on request, without writing to anyone). Needs a confirmation in the last
+  // 10 minutes and the email typed out, like deleting an organization needs its name.
+  app.post('/account/delete', async (c) => {
+    const user = requireUser(c);
+    requireConfirmed(c, '/account');
+    const typed = String((await c.req.parseBody()).confirm ?? '').trim().toLowerCase();
+    if (typed !== user.email) return renderAccount(c, { error: 'Type your email address exactly to delete your account.' });
+    try {
+      await deleteAccount(db, user.userId);
+    } catch (err) {
+      if (err instanceof SoleOwnerError) return renderAccount(c, { error: err.message });
+      throw err;
+    }
+    log.info('account deleted', { id: c.get('requestId') });
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
+    return c.redirect('/login?deleted=1', 303);
   });
 
   // ---------------------------------------------------------------- confirming it is you

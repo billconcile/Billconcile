@@ -6,6 +6,7 @@ import { pendingCount } from '../queries.js';
 import { approvePeriod, closeCsv, closePeriods, closeSummary, parsePeriod, signOffPeriod, type PeriodKey } from '../close.js';
 import { closePage } from '../views/close.js';
 import { type HubContext, type Env } from './shared.js';
+import { csvWithPreamble } from '../exports.js';
 
 export function registerCloseRoutes(h: HubContext): void {
   const { app, db, now, csrfFor, page, projectAccess, materialityOf } = h;
@@ -36,7 +37,10 @@ export function registerCloseRoutes(h: HubContext): void {
     if (!s) throw new HubError('No run for this period', 404);
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="close-${a.project.slug}-${p.start.toISOString().slice(0, 10)}.csv"`);
-    return c.body(closeCsv(s));
+    return c.body(csvWithPreamble(c, closeCsv(s), { orgId: a.m.orgId, project: a.project, generatedAt: now(), scope: [
+      `Billing period ${p.start.toISOString()} to ${p.end.toISOString()}; amounts in ${s.currency.toUpperCase()}`,
+      'expected = what your records priced; invoiced = what the provider invoiced, as of the latest run for the period',
+    ] }));
   });
 
   app.post('/o/:org/p/:project/close/sign-off', async (c) => {

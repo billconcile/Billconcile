@@ -75,6 +75,8 @@ describe('key safety', () => {
 
   it('error messages never contain the key', () => {
     expect(redact(`bad key ${KEY} and rk_live_zzz`)).toBe('bad key sk_test_[REDACTED] and rk_live_[REDACTED]');
+    // Connect Stripe's refresh token and a webhook signing secret are credentials too.
+    expect(redact('refresh rt_' + 'AbCdEf1234567890xyz failed; whsec_' + '0123456789abcdef')).toBe('refresh rt_[REDACTED] failed; whsec_[REDACTED]');
   });
 
   it('aborts if Stripe ever returns a live-mode object', async () => {

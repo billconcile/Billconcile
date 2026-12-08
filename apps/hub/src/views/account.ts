@@ -109,6 +109,13 @@ ${o.sessions.map((s) => html`<tr><td>${describeAgent(s.user_agent)}${s.current ?
 <td>${s.current ? '' : f(`sessions/${s.id}/end`, html`<button class="link danger">Sign out</button>`)}</td></tr>`)}</tbody></table></div>
 <form method="post" action="/logout-all" class="inline">${csrfField(o.csrf)}<button class="danger">Sign out everywhere</button></form>
 
+<h2>Delete your account</h2>
+<details><summary class="danger-text">Delete your account</summary>
+<p>Deletes your sign-in, sessions, passkeys, linked accounts and security history, for good, and takes you out of every organization. What you did there stays without your name on it: statuses, comments and sign-offs keep their text, and audit log entries keep only your account's random id. If you are the only owner of an organization, make someone else an owner or delete the organization first.</p>
+${o.canAddPasskey ? html`<form method="post" action="/account/delete" class="inline">${csrfField(o.csrf)}<label for="confirm-delete">Type <b>${o.email}</b> to confirm</label><input id="confirm-delete" name="confirm" required autocomplete="off"><button class="danger">Delete my account</button></form>`
+    : html`<p><a class="btn" href="/confirm?next=/account">Confirm it is you</a> <span class="muted">Deleting your account needs a confirmation first.</span></p>`}
+</details>
+
 <h2>Recent activity</h2>
 <div class="scroll"><table><thead><tr><th>When</th><th>What</th><th>Details</th></tr></thead><tbody>
 ${o.history.map((e) => html`<tr><td>${when(e.at)}</td><td>${EVENT_LABEL[e.action] ?? e.action}</td><td class="muted">${[

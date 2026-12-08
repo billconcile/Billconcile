@@ -1,4 +1,5 @@
 /** Organization settings: projects, tokens, members, alerts, materiality, approvals, the audit log, hosted scans, export and deletion. */
+import { CONFIDENCE_MEANING, DIAGNOSTIC_NOTICE } from '@billconcile/core';
 import { type Context } from 'hono';
 import { membershipsOf, normalizeEmail, ROLE_RANK, type Role } from '../auth.js';
 import { addMember, addSlackChannel, audit, deleteOrganization, listChannels, listProjectMonitoring, removeChannel, setExpectedInterval, createProject, createToken, HubError, listMembers, listProjects, listTokens, revokeToken, parseAccessUntil, setMateriality, setRetention, updateMember, checkAuditChain, parseAlertRule, setChannelRule, setMemberAlertRule } from '../orgs.js';
@@ -296,6 +297,10 @@ export function registerSettingsRoutes(h: HubContext): void {
     requireConfirmed(c, `/o/${a.m.orgId}/settings/export`);
     const data = await db.tenant(a.m.orgId, async (tx) => ({
       exportedAt: now().toISOString(),
+      generatedBy: 'Billconcile hub',
+      scope: 'Everything this organization holds in the hub, except evidence pack files (listed by hash) and secrets (never exported)',
+      notice: DIAGNOSTIC_NOTICE,
+      confidenceMeaning: CONFIDENCE_MEANING,
       organization: (await tx.query('select id, name, plan, retention_days, created_at from organizations'))[0],
       members: await tx.query('select u.email, m.role, m.access_until, m.alerts, m.alert_min_amount, m.alert_min_confidence, m.created_at from memberships m join users u on u.id = m.user_id order by u.email'),
       projects: await tx.query('select id, name, slug, expected_every_hours, materiality_minor, auto_accept_small, last_upload_at, created_at from projects order by created_at'),

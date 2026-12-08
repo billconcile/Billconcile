@@ -5,7 +5,7 @@ import type { CustomerPeriod } from '../queries.js';
 import { money } from '../money.js';
 import type { CustomerRow, DiscrepancyRow, Filters, RunRow } from '../queries.js';
 import { RESOLUTION_LABELS, WORKFLOW, WORKFLOW_HELP, WORKFLOW_LABELS, isActiveStatus, workflowOf, type CauseRow } from '../queries.js';
-import { categoryLabel, causeInfo } from '@billconcile/core';
+import { categoryLabel, causeInfo, CONFIDENCE_MEANING } from '@billconcile/core';
 import type { EvidenceRow } from '../evidence.js';
 import { day, when, period, printHint, csrfField, impact, chip, confidenceChip, statusChip, isSmall, isSmallCause, smallLine, evidenceLabel, workflowOptions, causeTitle, causeMoney, resolutionFields, customerCell, PATHS, urgency, urgencyTag, exposure, NEXT_STEP, until } from './parts.js';
 import { exactMinor, addMinor } from '@billconcile/core';
@@ -96,7 +96,7 @@ export function discrepanciesPage(base: string, rows: DiscrepancyRow[], f: Filte
   const head = html`<header class="page-head with-actions">
   <div><h1>Issues</h1>
   <p class="sub">Every billing difference Billconcile found, with what it is worth and what to do. ${view === 'close' ? 'These can still be fixed the normal way: soonest deadline first.' : view === 'confirm' ? 'These rest on the provider\'s rules or a heuristic: confirm with the provider before acting, or you may bill twice.' : view === 'pending' ? 'Decisions a member proposed, waiting for a second person to approve.' : ''}</p></div>
-  <div class="toolbar"><a class="btn ghost" href="${base}/discrepancies.csv${query ? `?${query}` : ''}">Export these (CSV)</a><a class="btn ghost" href="${base}/charges.csv${f.period ? `?period=${encodeURIComponent(f.period)}` : ''}" title="Open, confirmed findings to bill or credit by hand">Charges to bill (CSV)</a></div>
+  <div class="toolbar"><a class="btn ghost" href="${base}/discrepancies.csv${query ? `?${query}` : ''}">Export these (CSV)</a><a class="btn ghost" href="${base}/charges.csv${f.period ? `?period=${encodeURIComponent(f.period)}` : ''}" title="Open, confirmed findings, proposed to bill or credit by hand after checking each against the contract">Charges to bill (CSV)</a></div>
 </header>
 <nav class="tabs" aria-label="Issue views"><ul>${tabs.map((t) => html`<li><a href="${t.href}"${t.key === view ? raw(' aria-current="page"') : ''}>${t.label}${t.count ? html` <span class="tab-count">${t.count}</span>` : ''}</a></li>`)}</ul></nav>
 <form class="search" method="get" role="search" aria-label="Search and filter issues">
@@ -297,7 +297,8 @@ export function discrepancyPage(base: string, d: DiscrepancyRow, history: { run_
   ${d.recovery_text ? html`<section aria-labelledby="next-h"><h2 id="next-h">Recommended action</h2>
     <div class="recover"><p>${d.recovery_text}</p>
     ${deadlineOpen ? html`<p class="deadline-line">${urgencyTag(u)} Deadline <b>${when(d.recovery_deadline!)}</b>, ${until(new Date(d.recovery_deadline!).toISOString(), now)}. After it, this can only be billed or credited by hand.</p>` : u?.label === 'After invoice close' ? html`<p class="deadline-line">The invoice for this period is past the point where usage can be corrected the normal way.</p>` : ''}
-    <p class="muted small">Billconcile never changes anything at your billing provider: each step is yours to take there. Record what you did with the decision on this page.</p></div>
+    <p class="muted small">Billconcile never changes anything at your billing provider: each step is yours to take there. Record what you did with the decision on this page.</p>
+    <p class="muted small" data-verify-note><b>Before billing or crediting anyone:</b> check the evidence below and the customer's contract. ${CONFIDENCE_MEANING[d.confidence as keyof typeof CONFIDENCE_MEANING] ?? ''} Billconcile does not decide what a customer owes.</p></div>
   </section>` : ''}
   <section aria-labelledby="calc-h"><h2 id="calc-h">How the amount was worked out</h2>
     <table class="calc"><tbody>

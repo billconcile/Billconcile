@@ -113,3 +113,37 @@ export class IdentityTakenError extends Error {
 export async function unlinkIdentity(db: Db, userId: string, provider: IdentityProvider, subject: string): Promise<boolean> {
   return (await db.system((tx) => tx.query('delete from user_identities where user_id = $1 and provider = $2 and subject = $3 returning 1', [userId, provider, subject]))).length > 0;
 }
+
+/** Deleting an account would leave an organization without an owner: it must be deleted, or get another owner, first. */
+export class SoleOwnerError extends Error {
+  constructor(readonly orgNames: string[]) {
+    super(`You are the only owner of ${orgNames.join(', ')}. Make someone else an owner there, or delete the organization, before deleting your account.`);
+  }
+}
+
+/**
+ * Deletes a person's account for good (a data-subject erasure request they can make themselves): their user row
+ * and, with it, their memberships, sessions, passkeys, linked identities, known devices and security history; and
+ * any sign-in links still addressed to their email. What they did inside organizations stays, without them: statuses,
+ * comments and sign-offs keep their text with the author cleared, and the audit log keeps its entries (it is
+ * append-only and hash-chained) under the account's random id, which no longer leads to an email address.
+ * Refused while they are the only owner of an organization (SoleOwnerError).
+ */
+export async function deleteAccount(db: Db, userId: string): Promise<{ organizationsLeft: number }> {
+  const memberships = await membershipsOf(db, userId);
+  const soleOwned = await db.system((tx) => tx.query<{ name: string }>(
+    `select o.name from memberships m join organizations o on o.id = m.org_id
+      where m.user_id = $1 and m.role = 'owner'
+        and not exists (select 1 from memberships x where x.org_id = m.org_id and x.role = 'owner' and x.user_id <> $1)
+      order by o.name`, [userId]));
+  if (soleOwned.length) throw new SoleOwnerError(soleOwned.map((r) => r.name));
+  // Each organization records that the member left, before the row that names them goes.
+  await auditEveryOrg(db, userId, 'member.account_deleted');
+  await db.system(async (tx) => {
+    const [u] = await tx.query<{ email: string }>('select email from users where id = $1', [userId]);
+    if (!u) return;
+    await tx.query('delete from login_tokens where email = $1', [u.email]);
+    await tx.query('delete from users where id = $1', [userId]);
+  });
+  return { organizationsLeft: memberships.length };
+}

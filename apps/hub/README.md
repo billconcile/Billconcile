@@ -3,8 +3,10 @@
 The hosted half of Billconcile: history, a dashboard and alerts for the revenue assurance reports that
 `billconcile assure --upload` sends. Everything self-run stays free; the hub is what the paid plans will sell.
 
-**What it stores:** reports only. Each report holds findings, customer IDs, amounts and the evidence lines
-behind them. It never sees provider keys (Stripe, Metronome) or raw usage. Those stay where the CLI runs.
+**What it stores:** reports. Each report holds findings, customer IDs, amounts and the evidence lines behind them.
+Uploads never carry provider keys (Stripe, Metronome) or your usage export; those stay where the CLI runs. Two
+opt-ins change that, and only when used: evidence packs (`--upload-evidence`) hold the usage events behind a
+finding, and the hosted Stripe scan stores one encrypted Stripe credential per project.
 
 ## How it works
 

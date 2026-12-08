@@ -13,6 +13,7 @@
  * Only confirmed, open findings become corrections. Potential findings are listed to confirm first: acting on a
  * prediction can bill twice (a resend of an event the provider did count under another identifier).
  */
+import { DIAGNOSTIC_NOTICE } from './notice.js';
 import { parseTimestamp } from './meter.js';
 import type { AssuranceReport, Discrepancy } from './assurance.js';
 import type { LedgerRow } from './reconcile.js';
@@ -173,6 +174,7 @@ export function correctionsSummary(pack: CorrectionsPack, report: AssuranceRepor
   const digits = report.minorUnitDigits;
   const out: string[] = [`# Corrections for ${report.period.start.slice(0, 10)} to ${report.period.end.slice(0, 10)}`, ''];
   out.push('Billconcile wrote these files and sent nothing. Review them, then send or bill them yourself.', '');
+  out.push(`> ${DIAGNOSTIC_NOTICE}`, '');
   const byFinding = <T extends { finding: string; deadline?: string }>(xs: T[]) => [...new Map(xs.map((x) => [x.finding, x])).values()];
   const earliest = (xs: { deadline?: string }[]) => xs.map((x) => x.deadline).filter(Boolean).sort()[0];
   const resendFindings = byFinding(pack.resend);

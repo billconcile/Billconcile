@@ -123,7 +123,7 @@ export function reportsPage(base: string, o: Overview, extra: { exposure: Exposu
   return html`<header class="page-head"><h1>Reports</h1><p class="sub">Revenue exposure, recovery and trends across billing periods, as of the latest reconciliation (${period(o.lastRun.period_start, o.lastRun.period_end)}). Amounts in ${(c ?? '').toUpperCase()}.</p></header>
 <div class="toolbar no-print"><span class="muted">Download:</span>
   <a class="btn ghost" href="${base}/discrepancies.csv">All findings (CSV)</a>
-  <a class="btn ghost" href="${base}/charges.csv" title="Open, confirmed findings to bill or credit by hand">Charges to bill (CSV)</a>
+  <a class="btn ghost" href="${base}/charges.csv" title="Open, confirmed findings, proposed to bill or credit by hand after checking each against the contract">Charges to bill (CSV)</a>
   <a class="btn ghost" href="${base}/close">Month-end close</a>
   ${extra.auditHref ? html`<a class="btn ghost" href="${extra.auditHref}">Audit log</a>` : ''}
 </div>

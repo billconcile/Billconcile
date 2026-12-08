@@ -105,7 +105,7 @@ describe('the issue list', () => {
     expect(two).toContain('Showing 51–60');
     expect(two).toContain('Event e60 was never sent');
     // The export is every match, whatever the page.
-    expect((await b.get(`${base}/discrepancies.csv?active=1&page=2`)).text.trim().split('\n')).toHaveLength(61);
+    expect((await b.get(`${base}/discrepancies.csv?active=1&page=2&preamble=0`)).text.trim().split('\n')).toHaveLength(61);
   });
 
   it('has views as tabs, with counts', async () => {

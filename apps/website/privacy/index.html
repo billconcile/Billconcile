@@ -41,34 +41,41 @@
 
       <h2 id="collect">What we collect</h2>
       <ul>
-        <li><strong>Your account:</strong> your email address, the organizations you belong to and your role. We use it to sign you in (by emailed link; there are no passwords) and to send the alerts and digests you choose.</li>
-        <li><strong>Reports you upload:</strong> findings with your customers’ IDs as they appear in your billing provider, amounts, invoice and meter IDs, evidence lines, run summaries, and comments your team writes. Never your usage export or raw events.</li>
-        <li><strong>If you connect Stripe</strong> (the optional hosted scan): the Billconcile Stripe App reads invoices, prices, billing meters and their usage totals, with read-only permissions you approve in Stripe. It reads them to find usage that was counted but not billed, and stores only the findings, as above. It stores no invoices, customer names, emails or payment details. It keeps one credential, a Stripe refresh token, encrypted.</li>
+        <li><strong>Your account:</strong> your email address, the organizations you belong to and your role. We use it to sign you in (by emailed link, passkey, Google, Microsoft or your organization's single sign-on; there are no passwords) and to send the alerts and digests you choose. If you link Google, Microsoft or single sign-on, we keep that provider's identifier for you and the email address it gave.</li>
+        <li><strong>Sign-in security:</strong> for each session, how you signed in, when, and a short description of the browser (for example "Firefox on Windows", from its user agent); a random device identifier, kept as a hash, so we can email you about a sign-in from a new device; your recent security history (sign-ins, passkeys added or removed), kept 400 days. A passkey's public key only: the private key never leaves your device.</li>
+        <li><strong>Reports you upload:</strong> findings with your customers' IDs as they appear in your billing provider (and their names, if your report includes them), amounts, invoice and meter IDs, evidence lines, run summaries, failed-run messages, and comments your team writes. Not your usage export.</li>
+        <li><strong>Evidence packs, only if you upload them</strong> (<code>--upload-evidence</code>): the usage events behind a finding, for that customer and period. These are raw usage records; nothing is uploaded unless you add that option.</li>
+        <li><strong>If you connect Stripe</strong> (the optional hosted scan): the Billconcile Stripe App reads invoices, prices, billing meters and their usage totals, with read-only permissions you approve in Stripe. It reads them to find usage that was counted but not billed, and stores only the findings, as above. It stores no invoices, customer emails or payment details. It keeps one credential, a Stripe refresh token, encrypted.</li>
         <li><strong>Settings you enter:</strong> Slack webhook URLs (encrypted), alert rules, schedules.</li>
-        <li><strong>Operational logs:</strong> request IDs, routes, status codes and durations. No email addresses, secrets or report contents. IP addresses are held in memory for up to 15 minutes to limit sign-in attempts, and not stored.</li>
+        <li><strong>Sign-in limits:</strong> to slow down abuse, we record sign-in attempts per email address and per IP address, kept only as one-way hashes and deleted within two days.</li>
+        <li><strong>Operational logs:</strong> request IDs, routes, status codes and durations. No email addresses, secrets or report contents.</li>
+        <li><strong>Early-access requests</strong> from this website: the email address you enter and what you are interested in, to reply to you.</li>
       </ul>
 
       <h2 id="use">How we use it</h2>
-      <p>Only to provide the hub to you: show your findings, send your alerts, run the scans you schedule, and keep the service secure. We do not sell your data, use it for advertising, or share it with anyone except the services below. The website has no analytics or tracking cookies; the hub sets one cookie, to keep you signed in.</p>
+      <p>Only to provide the hub to you: show your findings, send your alerts, run the scans you schedule, and keep the service secure. We do not sell your data, use it for advertising, or share it with anyone except the services below. The website has no analytics or tracking cookies. The hub sets three cookies, all needed for signing in: your session, a device identifier (so a sign-in from a new device can be flagged), and, for ten minutes while you sign in with Google, Microsoft or single sign-on, that sign-in's state.</p>
 
       <h2 id="processors">Services that process data for us</h2>
+      <p>The current list, with what each receives, is kept in the <a href="https://github.com/billconcile/Billconcile/blob/main/docs/legal/SUBPROCESSORS.md">subprocessor register</a>. In short:</p>
       <ul>
         <li>Render: runs the hub (United States).</li>
-        <li>Neon: holds the hub’s Postgres database (United States).</li>
+        <li>Neon: holds the hub's Postgres database (United States).</li>
         <li>Cloudflare: serves this website.</li>
-        <li>Resend: sends sign-in links and alert emails (your email address and the email’s contents).</li>
+        <li>Resend: sends sign-in links and alert emails (your email address and the email's contents).</li>
+        <li>Google, Microsoft: only if you sign in with them.</li>
+        <li>WorkOS: only if your organization uses single sign-on or directory sync.</li>
         <li>Stripe: only if you connect it, to read your account as described above.</li>
         <li>Slack: only if you add a webhook, to post your alerts.</li>
       </ul>
 
       <h2 id="retention">How long we keep it</h2>
-      <p>Reports and findings are deleted after the retention period your organization sets (30 days to 10 years; 400 days by default). Disconnecting Stripe deletes the stored token at once; you can also uninstall the app in your Stripe Dashboard. An owner can export all of the organization’s data as JSON, or delete the organization and everything it holds, at any time from Settings.</p>
+      <p>Reports, findings, evidence packs, failed-run messages and unusual-usage alerts are deleted after the retention period your organization sets (30 days to 10 years; 400 days by default). The audit log stays as long as the organization: it is append-only, so a person who deletes their account appears in it only as a random account id. Disconnecting Stripe deletes the stored token at once; you can also uninstall the app in your Stripe Dashboard. An owner can export all of the organization's data as JSON, or delete the organization and everything it holds, at any time from Settings. Database backups kept by our hosting provider expire on that provider's schedule, after which deleted data is gone from them too.</p>
 
       <h2 id="security">Security</h2>
-      <p>Each organization’s data is separated by row-level security in Postgres. Credentials are encrypted with AES-256-GCM under a key kept outside the database; sign-in links, sessions and API tokens are stored only as hashes. The <a href="/trust/">trust model</a> explains each point and how to check it.</p>
+      <p>Each organization's data is separated by row-level security in Postgres. Credentials are encrypted with AES-256-GCM under a key kept outside the database; sign-in links, sessions and API tokens are stored only as hashes. No system is perfectly secure; the <a href="/trust/">trust model</a> explains each control and how to check it.</p>
 
       <h2 id="rights">Your rights</h2>
-      <p>You can see, export, correct or delete your data from the hub, or ask us to at <a href="mailto:support@billconcile.com">support@billconcile.com</a>. We answer within 30 days.</p>
+      <p>You can see, export, correct or delete your data from the hub: an owner exports or deletes an organization from Settings, and anyone can delete their own account from Account. Or ask us at <a href="mailto:support@billconcile.com">support@billconcile.com</a>. We aim to answer within 30 days, or sooner where the law that applies to you requires. Your customers' data in reports is your organization's to manage: we act on your instructions for it.</p>
 
       <h2 id="changes">Changes</h2>
       <p>If this policy changes in a way that affects what we collect or who sees it, we will email organization owners before it takes effect.</p>
@@ -109,7 +116,7 @@
           <a href="https://github.com/billconcile/Billconcile">GitHub</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/billconcile/Billconcile/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Billconcile does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

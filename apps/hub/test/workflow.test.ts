@@ -60,7 +60,7 @@ describe('finding workflow', () => {
     const list = (await b.get(`${org.base}/discrepancies?status=accepted_risk`)).text;
     expect(list).toContain('Accepted risk');
     expect(list).not.toContain('Event evt_3 was never sent');
-    const csv = (await b.get(`${org.base}/discrepancies.csv`)).text;
+    const csv = (await b.get(`${org.base}/discrepancies.csv?preamble=0`)).text;
     expect(csv.split('\n')[0]).toMatch(/,workflow$/);
     expect(csv).toMatch(/,false_positive\r?$/m);
   });

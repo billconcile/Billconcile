@@ -42,7 +42,7 @@
 
       <h2 id="cli-reconcile">Reconcile</h2>
       <dl class="defs cli">
-        <div><dt><code><b>billconcile assure</b> [-c config] [--period …] [--corrections dir] [--upload] [--fail-on confidence]</code></dt><dd>Revenue assurance: every discrepancy with confidence, priced impact, evidence, how to recover it and a stable ID, plus when the invoice closes. Sources, period and options come from the config's <code>assure:</code> section; every setting has a flag that overrides it (<code>--ledger</code>, <code>--recording</code>, <code>--stripe-usage</code>, <code>--usage-from lago</code>, <code>--invoices-from orb</code>, <code>--customer-map</code>, <code>--allow-live-read</code>, <code>-o</code>, <code>--markdown</code>, …). See the <a href="/guides/config-reference/#assure">config reference</a> and <code>billconcile assure --help</code>.</dd></div>
+        <div><dt><code><b>billconcile assure</b> [-c config] [--period …] [--corrections dir] [--upload] [--fail-on confidence]</code></dt><dd>Revenue assurance: each discrepancy it finds, with confidence, priced impact, evidence, how to recover it and a stable ID, plus when the invoice closes. Sources, period and options come from the config's <code>assure:</code> section; every setting has a flag that overrides it (<code>--ledger</code>, <code>--recording</code>, <code>--stripe-usage</code>, <code>--usage-from lago</code>, <code>--invoices-from orb</code>, <code>--customer-map</code>, <code>--allow-live-read</code>, <code>-o</code>, <code>--markdown</code>, …). See the <a href="/guides/config-reference/#assure">config reference</a> and <code>billconcile assure --help</code>.</dd></div>
         <div><dt><code><b>billconcile scan</b> [--days n] [--allow-live-read] [--json] [--upload]</code></dt><dd><p>No config, no export. It reads Stripe (GET only) and compares every metered line on invoices finalized in the last year with what its meter counted, including the line Stripe bills before a mid-period price change.</p>
           <ul>
             <li>It finds usage counted but not billed (for example, events that arrived after the invoice was finalized), priced with the line’s own Stripe price.</li>
@@ -143,7 +143,7 @@
           <a href="https://github.com/billconcile/Billconcile">GitHub</a>
         </div>
       </nav>
-      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a></span></p>
+      <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/billconcile/Billconcile/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Billconcile does not guarantee that every discrepancy is detected.</span></p>
     </div>
   </footer>
 </body>

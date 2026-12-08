@@ -5,6 +5,7 @@ import { uuid } from './crypto.js';
 import { money } from './money.js';
 import type { AlertConfidence, AlertWeight, Notifier } from './notify.js';
 import { audit } from './orgs.js';
+import { redactSecrets } from './log.js';
 import type { IngestResult } from './reports.js';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -150,7 +151,7 @@ export async function recordFailure(
   const id = uuid();
   const { project, alert } = await db.tenant(auth.orgId, async (tx) => {
     await tx.query('insert into run_failures (id, org_id, project_id, period_start, period_end, message, cli_version, reported_at) values ($1,$2,$3,$4,$5,$6,$7,$8)', [
-      id, auth.orgId, auth.projectId, failure.period?.start ?? null, failure.period?.end ?? null, failure.message.slice(0, 1000), failure.cliVersion?.slice(0, 40) ?? null, now,
+      id, auth.orgId, auth.projectId, failure.period?.start ?? null, failure.period?.end ?? null, redactSecrets(failure.message).slice(0, 1000), failure.cliVersion?.slice(0, 40) ?? null, now,
     ]);
     const [p] = await tx.query<{ name: string; slug: string; failure_alerted_at: Date | null }>(
       'update projects set last_failure_at = $2 where id = $1 returning name, slug, failure_alerted_at', [auth.projectId, now],
@@ -166,7 +167,7 @@ export async function recordFailure(
       text: [
         `A billconcile assure run for ${project.name} failed before it could upload a report${failure.period ? ` (period ${failure.period.start} to ${failure.period.end})` : ''}.`,
         '',
-        failure.message.slice(0, 500),
+        redactSecrets(failure.message).slice(0, 500),
         '',
         'Until it runs again, new discrepancies in this project are not being detected.',
       ].join('\n'),

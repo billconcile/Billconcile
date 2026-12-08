@@ -1,0 +1,88 @@
+# Data inventory
+
+What Billconcile collects, where it goes, why, and how long it stays. Written from the code (December 2026); the
+source of truth for each row is the file named. Keep it current: rule 11 of
+[DEVELOPMENT_SAFETY_RULES.md](DEVELOPMENT_SAFETY_RULES.md).
+
+## Two products, two data flows
+
+| | Self-run (CLI, GitHub Action, MCP server, self-hosted hub) | Hosted hub (operated by Simply Technical) |
+|---|---|---|
+| Where it runs | The customer's machine, CI or servers | Render (hub) and Neon (Postgres), United States |
+| Who holds the data | The customer only. Nothing is sent to Billconcile's operator. | The operator, as the customer's processor or service provider for report data |
+| Provider credentials | Environment variables on the customer's side, in memory only | Never uploaded; only the optional hosted Stripe scan stores one, encrypted |
+
+The rest of this document is about the hosted hub unless it says otherwise.
+
+## Self-run: what the CLI reads and writes
+
+| Data | Source | Where it goes | Notes |
+|---|---|---|---|
+| Usage ledger (customer IDs, quantities, timestamps, event IDs) | Customer's export file or database query | Memory; report files the customer writes | Never sent anywhere unless the customer uploads a report or evidence pack |
+| Provider data (invoices, prices, meters, usage totals, customers for ID mapping) | Stripe, Metronome, Lago, Orb and others, with the customer's key | Memory; report files | GET only for live data (`packages/stripe/src/client.ts`, `packages/metronome/src/client.ts`) |
+| Provider keys | Environment | Memory only | Redacted from every error message (`redact()`) |
+| Reports, corrections packs, evidence packs | Generated | Customer's disk; the hub only with `--upload` / `--upload-evidence` | Corrections are files for a person to review; nothing is sent to a provider |
+
+## Hosted hub: data stores
+
+Retention column: "org retention" is the organization's setting, 30 to 3,650 days, default 400
+(`organizations.retention_days`), applied daily by `purgeExpired` (`apps/hub/src/orgs.ts`).
+
+| Data | Table (migration) | Personal data? | Purpose | Retention | Deleted with org? | Deleted with account? |
+|---|---|---|---|---|---|---|
+| Email address | `users` (001) | Yes | Sign-in, alerts | Until the person deletes their account | No (a person may belong to several orgs) | Yes |
+| Memberships, role, alert preferences | `memberships` (001) | Yes (linked to the person) | Access control, alerts | Life of membership | Yes | Yes |
+| Sessions: token hash, sign-in method, times, browser description (≤200 chars of user agent), device hash | `sessions` (001, 030) | Yes | Keep people signed in; show and end sessions | Until expiry: 7 days idle, 30 days max | – | Yes |
+| Sign-in links: token hash, email, expiry | `login_tokens` (001) | Yes | Email sign-in | 15 minutes; removed on next issue and on account deletion | – | Yes |
+| Linked identities: provider subject id, email | `user_identities` (030) | Yes | Google, Microsoft, single sign-on | Until unlinked | – | Yes |
+| Passkeys: public key, counter, name | `passkeys` (030) | Yes (pseudonymous) | Passkey sign-in | Until removed | – | Yes |
+| Known devices: device hash | `known_devices` (030) | Yes (pseudonymous) | New-device emails | Until account deletion | – | Yes |
+| Security history: sign-ins, passkey changes | `security_events` (030) | Yes | Shown to the person | 400 days | – | Yes |
+| Sign-in rate limits: SHA-256 of `email:` or `ip:` + value | `rate_limit_hits` (026) | Pseudonymous (an unsalted hash of an IPv4 address can be reversed by brute force) | Abuse prevention | Deleted after 24 h, daily (so up to about 2 days) | – | Not linked to an account |
+| OAuth / WebAuthn flows in progress | `auth_flows` (030) | Yes | Sign-in | 10 minutes | Yes | Yes |
+| Organizations, projects, settings | `organizations`, `projects` | No | Service | Until deleted | Yes | – |
+| API tokens: hash, prefix, name | `api_tokens` (001) | No | CLI upload and read API | Until revoked or org deleted | Yes | Creator reference cleared |
+| Runs: period, plan, summary, sources (file names), customer totals, warnings | `runs` (001) | May include the customer's customers' IDs and names | Reconciliation history | Org retention | Yes | – |
+| Findings: customer ID, amounts, evidence lines, status, notes | `discrepancies`, `run_findings` (001+) | The customer's customers' IDs (individuals if the customer bills individuals); notes by members | Core product | Org retention (by last seen) | Yes | Author references cleared, text kept |
+| Comments on findings | `finding_comments` (013) | Yes (author, free text) | Collaboration | With the finding | Yes | Author cleared, text kept |
+| Evidence packs: usage events for one customer and period, Markdown | `evidence_packs` (021) | The customer's customers' usage | Proof behind a finding; **only with `--upload-evidence`** | With its run (org retention) | Yes | – |
+| Failed-run messages | `run_failures` (002) | Possibly (error text); credential shapes removed on receipt | Alert on failed runs | Org retention | Yes | – |
+| Unusual-usage alerts | `usage_anomalies` (005) | The customer's customers' IDs | Alert on usage drops | Org retention | Yes | Reviewer cleared |
+| Period sign-offs | `period_signoffs` (017) | Signer reference | Month-end close | Life of org | Yes | Signer cleared |
+| Audit log (hash-chained, append-only) | `audit_log`, `audit_checkpoints` (001, 025) | Actor's random user id; no email | Accountability | Life of org | Yes | Kept; the id no longer resolves to a person |
+| Slack webhook URL | `notification_channels.target_encrypted` (002) | No | Alerts | Until removed | Yes | – |
+| Hosted scan: Stripe test key or Stripe refresh token | `projects.stripe_key_encrypted`, `stripe_refresh_encrypted` (014, 015) | No | Hosted Stripe scan | Until removed or disconnected | Yes | – |
+| Stripe connect state | `stripe_oauth_states` (015) | Links a user to a flow | Connect Stripe | Single use, short-lived | Yes | Yes |
+| WorkOS webhook event ids | `webhook_events` (030) | No | Replay protection | 30 days | – | – |
+| Scheduled job claims | `scheduled_jobs` (028) | No | Scheduler | Operational | – | – |
+
+## Hosted hub: data that leaves it
+
+| Recipient | What | When |
+|---|---|---|
+| Resend | Recipient email; sign-in links; alert and digest text (customer IDs, amounts, finding titles) | Every email |
+| Slack | Alert text (customer IDs, amounts) | Only to a webhook an admin added |
+| Stripe | The hub's Stripe App credentials and the customer's refresh token; GET requests | Only with the hosted scan |
+| Google, Microsoft, WorkOS | OAuth / OIDC requests | Only when that sign-in method is used |
+| Customer's own browser | Exports (JSON, CSV), evidence packs | On request, by role |
+
+Logs (Render): request id, method, route, status, duration; error name, error text with credentials, emails and URLs
+removed (`errorText`), and the code location. No request bodies, report contents or IP addresses are logged by the
+hub (the hosting platform may keep its own access logs: see [SUBPROCESSORS.md](SUBPROCESSORS.md)).
+
+## Website
+
+Static pages on Cloudflare Pages. No analytics, no cookies. The early-access form posts the email address and interest
+to the endpoint configured at build time (`VITE_SIGNUP_ENDPOINT`); with none configured it says so and sends nothing.
+
+## What Billconcile does not collect
+
+Payment card numbers, bank details, passwords, government identifiers, or provider invoices and customer records
+beyond the findings derived from them. The Stripe App's permissions do not include customers or payment methods.
+
+## Backups
+
+Neon keeps point-in-time restore history for its plan's window; deleted rows remain in that history until it ages out.
+Operators may keep their own `pg_dump` backups (`docs/deploy.md`); their retention is the operator's to set and must
+be stated in the DPA. Encrypted credentials in a backup cannot be read without `HUB_ENCRYPTION_KEY`, which is not in
+the database.

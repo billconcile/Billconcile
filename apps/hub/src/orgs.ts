@@ -323,11 +323,14 @@ export async function setRetention(db: Db, orgId: string, actorId: string, days:
   }, actorId);
 }
 
-/** Deletes runs and findings older than each organization's retention. Run daily. */
+/** Deletes runs, findings, failed-run messages and unusual-usage rows older than each organization's retention. Run daily. */
 export async function purgeExpired(db: Db, now = new Date()): Promise<{ runs: number; discrepancies: number; sessions: number }> {
   return db.system(async (tx) => {
     const runs = await tx.query(`delete from runs r using organizations o where r.org_id = o.id and r.uploaded_at < $1::timestamptz - make_interval(days => o.retention_days) returning r.id`, [now]);
     const d = await tx.query(`delete from discrepancies d using organizations o where d.org_id = o.id and d.last_seen_at < $1::timestamptz - make_interval(days => o.retention_days) returning d.id`, [now]);
+    // Failed-run messages and unusual-usage rows name customers too: they follow the same retention as runs.
+    await tx.query(`delete from run_failures f using organizations o where f.org_id = o.id and f.reported_at < $1::timestamptz - make_interval(days => o.retention_days)`, [now]);
+    await tx.query(`delete from usage_anomalies a using organizations o where a.org_id = o.id and a.detected_at < $1::timestamptz - make_interval(days => o.retention_days)`, [now]);
     // Sessions past their end or a week idle can no longer sign anyone in (auth.ts): remove them.
     const s = await tx.query('delete from sessions where expires_at <= $1 or last_seen_at <= $2 returning 1', [now, new Date(now.getTime() - SESSION_IDLE_MS)]);
     // Sign-ins in progress past their 10 minutes; a person's security history after 400 days; webhook ids after 30.

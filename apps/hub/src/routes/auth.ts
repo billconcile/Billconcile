@@ -32,7 +32,8 @@ export function registerAuthRoutes(h: HubContext): void {
   // put words of its own on this page.
   app.get('/login', (c) => {
     const failed = SIGNIN_FAILURES[c.req.query('failed') ?? ''];
-    return login(c, { next: safeNext(c.req.query('next')), ...(failed ? { error: failed } : {}) });
+    const deleted = c.req.query('deleted') === '1' ? 'Your account was deleted.' : undefined;
+    return login(c, { next: safeNext(c.req.query('next')), ...(failed ? { error: failed } : {}), ...(deleted ? { notice: deleted } : {}) });
   });
 
   app.post('/login', async (c) => {

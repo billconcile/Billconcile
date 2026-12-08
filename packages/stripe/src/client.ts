@@ -45,9 +45,15 @@ export function assertTestKey(key: string | undefined): asserts key is string {
   if (!TEST_KEY.test(k)) throw new StripeSafetyError('Unrecognized Stripe key format. Expected sk_test_... or rk_test_....');
 }
 
-/** Removes anything that looks like a Stripe key from a string. */
+/**
+ * Removes anything that looks like a Stripe credential from a string: secret, restricted and publishable keys (their
+ * prefix kept, so a reader can tell which kind it was), OAuth refresh tokens (rt_, from Connect Stripe) and webhook
+ * signing secrets (whsec_).
+ */
 export function redact(text: string): string {
-  return text.replace(/\b(sk|rk|pk)_(test|live)_[A-Za-z0-9]+/g, '$1_$2_[REDACTED]');
+  return text
+    .replace(/\b(sk|rk|pk)_(test|live)_[A-Za-z0-9]+/g, '$1_$2_[REDACTED]')
+    .replace(/\b(rt|whsec)_[A-Za-z0-9_]{8,}/g, '$1_[REDACTED]');
 }
 
 export interface Params {

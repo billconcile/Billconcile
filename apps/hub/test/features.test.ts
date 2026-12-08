@@ -299,7 +299,7 @@ describe('charges to bill', () => {
     const org = await b.setUp('Charges Co');
     await hub.assure(org.token);
     expect((await b.get(`${org.base}/discrepancies`)).text).toContain('Charges to bill (CSV)');
-    const { res, text } = await b.get(`${org.base}/charges.csv`);
+    const { res, text } = await b.get(`${org.base}/charges.csv?preamble=0`);
     expect(res.headers.get('content-disposition')).toBe('attachment; filename="charges-production-billing.csv"');
     const rows = text.trim().split('\n');
     expect(rows[0]).toBe('finding,customer,provider_customer,customer_name,kind,amount,currency,reason,period');

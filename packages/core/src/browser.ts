@@ -27,3 +27,4 @@ export * from './exposure.js';
 export * from './coverage.js';
 export * from './meter-errors.js';
 export * from './providers-matrix.js';
+export * from './notice.js';

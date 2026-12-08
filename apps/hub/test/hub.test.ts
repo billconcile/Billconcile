@@ -251,7 +251,7 @@ describe('reports: upload, history, statuses and alerts', () => {
   });
 
   it('exports CSV with exact amounts and no spreadsheet formulas', async () => {
-    const { res, text } = await owner.get(`${org.base}/discrepancies.csv`);
+    const { res, text } = await owner.get(`${org.base}/discrepancies.csv?preamble=0`);
     expect(res.headers.get('content-type')).toContain('text/csv');
     expect(text.split('\n')[0]).toContain('id,period_start,period_end,customer,dimension,cause,category,confidence');
     expect(text).toContain(',100.00,usd,');

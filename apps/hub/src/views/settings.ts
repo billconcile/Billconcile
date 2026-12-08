@@ -91,7 +91,7 @@ ${admin ? f('second-approval', html`<input type="hidden" name="on" value="${ctx.
 
 ${ctx.hostedScan ? html`<h2>Hosted Stripe scan</h2>
 <p class="muted">The hub reads Stripe for you and finds usage the meters counted but invoices did not bill. It sends GET requests only. It cannot see usage your app never sent: for that, run <code>billconcile assure</code> with your usage export.</p>
-${ctx.stripeConnect ? html`<p class="muted"><b>Connect Stripe</b> installs the Billconcile app in your Stripe account. Stripe shows you what it may read (billing meters and their usage totals, invoices, prices: read only) and you approve it there. Stripe refuses any write from it, and you can revoke it any time under Settings, Installed apps, in Stripe. The hub keeps only an encrypted refresh token.</p>` : ''}
+${ctx.stripeConnect ? html`<p class="muted"><b>Connect Stripe</b> installs the Billconcile app in your Stripe account. Stripe shows you what it may read (billing meters and their usage totals, invoices, prices: read only) and you approve it there. Stripe refuses any write from it, and you can revoke it any time under Settings, Installed apps, in Stripe. The hub keeps only an encrypted refresh token. Connect only an account your organization is authorized to give Billconcile read access to; findings from a live account are diagnostic and need checking before anyone is billed or credited.</p>` : ''}
 <p class="muted">To try it on test data, you can instead paste a restricted <b>test</b> key (rk_test_...) with Read access to Billing Meters, Invoices and Prices. It is stored encrypted and shown only as a hint. Live keys are not accepted: live accounts connect through Stripe${ctx.stripeConnect ? '' : ', which this hub has not set up'}.</p>
 <div class="scroll"><table><thead><tr><th>Project</th><th>Stripe</th><th>Scan every</th><th>Last scan</th><th></th></tr></thead>
 <tbody>${ctx.monitoring.map((p) => { const ready = p.stripe_connected || Boolean(p.stripe_key_hint); return html`<tr><td>${p.name}</td>
@@ -117,7 +117,7 @@ ${admin ? html`${f('channels', html`<label for="sname">Name</label><input id="sn
 ${f('channels/test', html`<button class="btn ghost">Send a test alert</button>`, 'inline')}` : ''}` : html`<p class="muted">Slack alerts need an encryption key on this hub (HUB_ENCRYPTION_KEY) to store webhook URLs safely.</p>`}
 
 <h2>Data retention</h2>
-<p class="muted">Runs and findings older than this are deleted daily. The hub stores reports only: never your provider keys or raw usage.</p>
+<p class="muted">Runs, findings, evidence packs, failed-run messages and unusual-usage alerts older than this are deleted daily. The hub stores reports, not your usage exports; it holds raw usage events only in evidence packs you upload, and a provider credential only if an admin connects a hosted scan (encrypted).</p>
 ${admin ? f('retention', html`<label for="ret">Days</label><input id="ret" name="days" type="number" min="30" max="3650" value="${ctx.retentionDays}"><button>Save</button>`, 'inline') : html`<p>${ctx.retentionDays} days</p>`}
 
 ${ctx.role === 'owner' ? html`<h2>Your data</h2>

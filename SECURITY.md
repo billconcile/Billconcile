@@ -19,6 +19,26 @@ Especially:
 
 You will get an answer within a week, and credit in the fix's release notes if you want it.
 
+### What happens next
+
+1. We confirm we received it and ask anything we need to reproduce it.
+2. We assess severity and tell you our assessment and plan. Fixes for anything that could expose a customer's data
+   or credentials, or write to a billing account, come before other work.
+3. We fix it, release, and tell affected hosted customers where the law or our agreements require it.
+4. We agree a disclosure date with you, normally once a fix is released; we ask you to wait until then.
+
+### Testing in good faith
+
+Research within these limits is welcome, and we will not pursue legal action against it or ask others to:
+- test against your own installation, or your own organization on the hosted hub, never another customer's data;
+- do not degrade the service (no load or denial-of-service testing), and do not use social engineering;
+- if you reach data that is not yours, stop, do not keep or share it, and tell us.
+
+This is our commitment as the project; it cannot authorize testing of third parties' systems (Stripe, Render, Neon
+and others), and it does not override laws that apply to you. **(Wording to be confirmed by counsel.)**
+
+The customer-facing summary of security controls is [docs/legal/SECURITY_OVERVIEW.md](docs/legal/SECURITY_OVERVIEW.md).
+
 ## How the code is checked
 
 Free, open-source tools, run in the maintainers' GitLab CI (`ci/security.gitlab-ci.yml`; the public GitHub repository is

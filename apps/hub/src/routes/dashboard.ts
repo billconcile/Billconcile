@@ -11,6 +11,7 @@ import { sampleReport } from '../sample.js';
 import { ANOMALY_COLUMNS, type AnomalyRow, type FailureRow, connectPage, customerPage, customersPage, evidencePage, discrepanciesPage, discrepancyPage, onboardingPage, homePage, reportsPage, runPage, runsPage } from '../views/pages.js';
 import { type HubContext, type Env, PAGE_SIZE } from './shared.js';
 import { errorText } from '../log.js';
+import { csvWithPreamble } from '../exports.js';
 import { issueEvents, priorityIssues, recentActivity } from '../workspace.js';
 
 export function registerDashboardRoutes(h: HubContext): void {
@@ -128,9 +129,13 @@ export function registerDashboardRoutes(h: HubContext): void {
     // Every match, whatever page the list was on.
     const { offset: _page, ...f } = filtersFrom(c);
     const csv = await db.tenant(a.m.orgId, async (tx) => discrepanciesCsv(await listDiscrepancies(tx, a.project.id, f, 50_000), (await overview(tx, a.project.id)).minorUnitDigits), a.user.userId);
+    const filters = Object.entries(f).filter(([, v]) => v !== undefined && v !== '' && v !== false).map(([k, v]) => `${k}=${String(v)}`);
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="discrepancies-${a.project.slug}.csv"`);
-    return c.body(csv);
+    return c.body(csvWithPreamble(c, csv, { orgId: a.m.orgId, project: a.project, generatedAt: now(), scope: [
+      `Filters: ${filters.length ? filters.join(', ') : 'none (every finding)'}`,
+      'Confidence: confirmed = the records disagree; potential = depends on a provider rule (an estimate); investigate = unexplained, no amount claimed',
+    ] }));
   });
 
   // Confirmed findings to bill or credit by hand, for finance (the period filter applies; the rest is fixed).
@@ -143,7 +148,10 @@ export function registerDashboardRoutes(h: HubContext): void {
     ), a.user.userId);
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="charges-${a.project.slug}.csv"`);
-    return c.body(csv);
+    return c.body(csvWithPreamble(c, csv, { orgId: a.m.orgId, project: a.project, generatedAt: now(), scope: [
+      `Open, confirmed findings still detected${f.period ? `, period ${String(f.period)}` : ''}; potential and unexplained differences are left out`,
+      'A proposed charge or credit, not an invoice: check each against the customer\'s contract before billing or crediting anyone',
+    ] }));
   });
 
   // Evidence packs: a page, and the two files as stored. Every read is audited.

@@ -21,6 +21,7 @@
  *                provider's own totals do not (yet) confirm it.
  *   investigate  a difference nothing explains. Priced so its size is visible, never counted as exposure.
  */
+import { DIAGNOSTIC_NOTICE } from './notice.js';
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
 import type { PricingModel } from '@billconcile/pricing-engine';
@@ -893,5 +894,6 @@ export function formatAssuranceMarkdown(r: AssuranceReport, opts: { maxRows?: nu
   if (r.coverage) out.push('', ...formatCoverage(r.coverage, true));
   out.push('', '<details><summary>Not checked</summary>', '', ...r.notChecked.map((n) => `- ${cell(n)}`), '', '</details>');
   if (r.audit) out.push('', formatAuditMarkdown(r.audit));
+  out.push('', `<sub>${DIAGNOSTIC_NOTICE}</sub>`);
   return `${out.join('\n')}\n`;
 }
