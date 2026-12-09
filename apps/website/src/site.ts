@@ -149,9 +149,58 @@ function initNavToggle(): void {
   });
 }
 
+/**
+ * Tabs over panels ([data-tabs]): the tab list is hidden in the page and shown here, so without the script every panel
+ * is visible in turn. Arrow keys, Home and End move between tabs, as the WAI-ARIA tabs pattern describes.
+ */
+function initTabs(): void {
+  document.querySelectorAll<HTMLElement>('[data-tabs]').forEach((root) => {
+    const list = root.querySelector<HTMLElement>('[role="tablist"]');
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    if (!list || !tabs.length) return;
+    const select = (i: number, focus: boolean) => {
+      tabs.forEach((tab, j) => {
+        const on = i === j;
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        const panel = document.getElementById(tab.getAttribute('aria-controls')!);
+        if (panel) panel.hidden = !on;
+      });
+      if (focus) tabs[i]!.focus();
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(i, false));
+      tab.addEventListener('keydown', (e) => {
+        const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        select((next + tabs.length) % tabs.length, true);
+      });
+    });
+    list.hidden = false;
+    root.classList.add('tabs-ready');
+    select(0, false);
+  });
+}
+
 followMovedDocsLink();
 initNavToggle();
 initSignupForms();
 initCopyButtons();
 initDocsNav();
 initDetails();
+initTabs();
+
+/** The hub recording plays muted on a loop, unless the reader asked for less motion: then it waits, with controls. */
+function initHubVideo(): void {
+  const video = document.querySelector<HTMLVideoElement>('video[data-hub-video]');
+  if (!video) return;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const apply = () => {
+    if (still.matches) { video.pause(); video.removeAttribute('autoplay'); video.controls = true; }
+    else { video.controls = false; void video.play().catch(() => { video.controls = true; }); }
+  };
+  apply();
+  still.addEventListener('change', apply);
+}
+initHubVideo();

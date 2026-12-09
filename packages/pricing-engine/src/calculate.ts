@@ -9,6 +9,7 @@ import type {
   RoundingMode,
   Tier,
 } from './types.js';
+import { defaultMinorUnitDigits } from './currency.js';
 
 /**
  * Isolated Decimal constructor so global Decimal configuration elsewhere in a host
@@ -95,9 +96,25 @@ function roundingConst(mode: RoundingMode): DecimalBase.Rounding {
   return mode === 'half_even' ? D.ROUND_HALF_EVEN : D.ROUND_HALF_UP;
 }
 
+/**
+ * A decimal in plain notation, never exponent notation ("0.0000000000000000000000000000001", not "1e-31"), so every
+ * quantity, price and amount the engine writes can be read and re-entered as it is.
+ */
+const plain = (d: Dec): string => d.toFixed();
+
+/**
+ * The units a tier covers, in words that hold for fractional quantities. A tier covers (lower, upTo]: more than the
+ * previous tier's bound, up to and including its own. Written as "101–500" it would misdescribe 100.5 units, which
+ * fall in that tier, and "1–0.5" for a tier ending below one unit.
+ */
 function fmtRange(lowerExclusive: Dec, upTo: Dec | null): string {
-  const from = lowerExclusive.plus(1).toString();
-  return upTo === null ? `${from}+` : `${from}–${upTo.toString()}`;
+  if (lowerExclusive.isZero()) return upTo === null ? 'all units' : `up to ${plain(upTo)}`;
+  return upTo === null ? `over ${plain(lowerExclusive)}` : `over ${plain(lowerExclusive)}, up to ${plain(upTo)}`;
+}
+
+/** A broken invariant is a bug in this engine, never a property of the input: fail rather than report a wrong amount. */
+function invariant(ok: boolean, what: string): void {
+  if (!ok) throw new PricingError(`Pricing invariant broken: ${what}. This is a bug in the pricing engine; report it with the plan and the usage.`);
 }
 
 /**
@@ -113,7 +130,7 @@ function fmtRange(lowerExclusive: Dec, upTo: Dec | null): string {
  *  7. Apply credits (never below zero).
  */
 export function calculateInvoice(model: PricingModel, input: CalculationInput): Invoice {
-  const digits = model.minorUnitDigits ?? 2;
+  const digits = model.minorUnitDigits ?? defaultMinorUnitDigits(model.currency);
   if (!Number.isInteger(digits) || digits < 0 || digits > 6) {
     throw new PricingError(`minorUnitDigits must be an integer 0–6, got ${digits}`);
   }
@@ -155,10 +172,10 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
       description,
       amount: minor.dividedBy(minorFactor).toFixed(digits),
       amountMinor: minor.toNumber(),
-      exactAmount: exact.toString(),
+      exactAmount: plain(exact),
     };
-    if (extra.quantity !== undefined) line.quantity = extra.quantity.toString();
-    if (extra.unitPrice !== undefined) line.unitPrice = extra.unitPrice.toString();
+    if (extra.quantity !== undefined) line.quantity = plain(extra.quantity);
+    if (extra.unitPrice !== undefined) line.unitPrice = plain(extra.unitPrice);
     if (extra.tier !== undefined) line.tier = extra.tier;
     lines.push(line);
   };
@@ -171,7 +188,7 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
   switch (usage.type) {
     case 'per_unit': {
       const price = nonNegative(usage.unitPrice, 'usage.unitPrice');
-      addLine('usage', `${billable.toString()} units × ${price.toString()}`, billable.times(price), {
+      addLine('usage', `${plain(billable)} units × ${plain(price)}`, billable.times(price), {
         quantity: billable,
         unitPrice: price,
       });
@@ -185,7 +202,7 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
       const packages = usage.round === 'up' ? raw.ceil() : raw.floor();
       addLine(
         'usage',
-        `${packages.toString()} package(s) of ${size.toString()} units (${billable.toString()} units, rounded ${usage.round}) × ${price.toString()}`,
+        `${plain(packages)} package(s) of ${plain(size)} units (${plain(billable)} units, rounded ${usage.round}) × ${plain(price)}`,
         packages.times(price),
         { quantity: packages, unitPrice: price },
       );
@@ -200,7 +217,7 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
         if (units.greaterThan(0)) {
           addLine(
             'usage',
-            `Tier ${i + 1} (${fmtRange(lower, t.upTo)}): ${units.toString()} units × ${t.unitPrice.toString()}`,
+            `Tier ${i + 1} (${fmtRange(lower, t.upTo)}): ${plain(units)} units × ${plain(t.unitPrice)}`,
             units.times(t.unitPrice),
             { quantity: units, unitPrice: t.unitPrice, tier: i + 1 },
           );
@@ -217,7 +234,7 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
       const lowerBound = idx === 0 ? new D(0) : tiers[idx - 1]!.upTo!;
       addLine(
         'usage',
-        `Volume tier ${idx + 1} (${fmtRange(lowerBound, t.upTo)}) applied to all ${billable.toString()} units × ${t.unitPrice.toString()}`,
+        `Volume tier ${idx + 1} (${fmtRange(lowerBound, t.upTo)}) applied to all ${plain(billable)} units × ${plain(t.unitPrice)}`,
         billable.times(t.unitPrice),
         { quantity: billable, unitPrice: t.unitPrice, tier: idx + 1 },
       );
@@ -243,7 +260,8 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
   }
   const subtotalMinor = sumMinor(lines);
 
-  // 7. Credits
+  // 7. Credits. The balance is rounded DOWN to whole minor units: an invoice cannot apply a fraction of a cent, and
+  // rounding up (or to nearest) could apply more credit than the customer holds (0.005 USD would become 0.01).
   const creditsMinor = credits.times(minorFactor).toDecimalPlaces(0, D.ROUND_DOWN);
   const appliedMinor = D.min(creditsMinor, subtotalMinor);
   if (appliedMinor.greaterThan(0)) {
@@ -253,22 +271,37 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
   assertSafeMinor(subtotalMinor, 'Invoice subtotal');
 
   const toMajor = (minor: Dec): string => minor.dividedBy(minorFactor).toFixed(digits);
+  const creditsRemaining = credits.minus(appliedMinor.dividedBy(minorFactor));
+
+  // Invariants, checked on every invoice (docs/pricing-engine.md, "Invariants"). Amounts are compared in minor units,
+  // the unit every line is rounded to.
+  invariant(lines.every((l) => Number.isInteger(l.amountMinor)), 'every line is a whole number of minor units');
+  invariant(sumMinor(lines).equals(totalMinor), 'total equals the sum of the lines (credit included)');
+  invariant(sumMinor(lines.filter((l) => l.kind !== 'credit')).equals(subtotalMinor), 'subtotal equals the sum of the lines before credit');
+  invariant(lines.every((l) => (l.kind === 'credit' ? l.amountMinor < 0 : l.amountMinor >= 0)), 'only the credit line is negative');
+  invariant(!totalMinor.isNegative(), 'total is never negative');
+  invariant(appliedMinor.dividedBy(minorFactor).lessThanOrEqualTo(credits) && !creditsRemaining.isNegative(), 'credit applied never exceeds the credit available');
+  invariant(capped.lessThanOrEqualTo(totalUsage) && !overLimit.isNegative(), 'cappedUsage ≤ totalUsage');
+  invariant(billable.lessThanOrEqualTo(capped) && includedUsed.lessThanOrEqualTo(included), 'billableUnits ≤ cappedUsage, and the allowance used ≤ the allowance');
+  invariant(billable.plus(includedUsed).plus(overLimit).equals(totalUsage), 'billable + allowance used + over the cap = total usage');
 
   return {
     currency: model.currency,
-    totalUsage: totalUsage.toString(),
-    cappedUsage: capped.toString(),
-    unitsOverLimit: overLimit.toString(),
-    includedUnitsUsed: includedUsed.toString(),
-    billableUnits: billable.toString(),
+    totalUsage: plain(totalUsage),
+    cappedUsage: plain(capped),
+    unitsOverLimit: plain(overLimit),
+    includedUnitsUsed: plain(includedUsed),
+    billableUnits: plain(billable),
     lines,
     subtotal: toMajor(subtotalMinor),
     creditsApplied: toMajor(appliedMinor),
-    creditsRemaining: credits.minus(appliedMinor.dividedBy(minorFactor)).toString(),
+    creditsRemaining: plain(creditsRemaining),
     total: toMajor(totalMinor),
     totalMinor: totalMinor.toNumber(),
+    // Usage charges per unit CONSUMED (totalUsage), not per unit charged: see the Invoice type and
+    // docs/pricing-engine.md, "Effective unit price".
     effectiveUnitPrice: totalUsage.isZero()
       ? null
-      : usageMinor.dividedBy(minorFactor).dividedBy(totalUsage).toDecimalPlaces(10).toString(),
+      : plain(usageMinor.dividedBy(minorFactor).dividedBy(totalUsage).toDecimalPlaces(10, D.ROUND_HALF_UP)),
   };
 }

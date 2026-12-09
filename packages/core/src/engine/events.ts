@@ -145,7 +145,11 @@ export function matchEvents(ctx: EngineContext, ledgerRows: AppUsageRecord[]) {
     if (counted.length === 0) notCounted(m, r, subs);
     else if (right.length > 0) countedForOwner(m, rows, right);
   }
-  unknownToLedger(m, usageEvents, withId, groups);
+  // Events the ledger holds but marks as not billable (a failed job, internal traffic): billing one is a finding of its
+  // own, not usage "missing from your records".
+  const nonBillable = new Map<string, AppUsageRecord>();
+  for (const r of input.usage) if (r.billable === false && r.id && !groups.has(r.id) && !nonBillable.has(r.id)) nonBillable.set(r.id, r);
+  unknownToLedger(m, usageEvents, withId, groups, nonBillable);
 
   if (m.billedNext > 0) {
     const n = m.billedNext;
@@ -430,7 +434,7 @@ function countedForOwner(m: Matching, rows: AppUsageRecord[], right: SubmittedEv
 }
 
 /** Counted events the ledger does not know: retries under a new identifier, or usage the ledger missed. */
-function unknownToLedger(m: Matching, usageEvents: SubmittedEvent[], withId: AppUsageRecord[], ledgerIds: Map<string, AppUsageRecord[]>): void {
+function unknownToLedger(m: Matching, usageEvents: SubmittedEvent[], withId: AppUsageRecord[], ledgerIds: Map<string, AppUsageRecord[]>, nonBillable: Map<string, AppUsageRecord>): void {
   const { drafts, units, fmt } = m.ctx;
   const ledgerKey = new Map<string, string>(); // customer|quantity|time → ledger id
   for (const r of withId) {
@@ -443,7 +447,17 @@ function unknownToLedger(m: Matching, usageEvents: SubmittedEvent[], withId: App
     const q = units(e.quantity);
     const twin = ledgerKey.get(fieldKey(e.customer, e.quantity, parseTimestamp(e.timestamp)));
     const ev: Evidence = { kind: 'submitted', ref: e.ref ?? e.id, detail: `${e.customer}: ${e.quantity} at ${e.timestamp}, identifier ${e.id} → counted` };
-    if (twin !== undefined) {
+    const free = nonBillable.get(e.id);
+    if (free) {
+      // Provable from the inputs: the ledger holds this identifier with billable = false, and it was sent and counted.
+      drafts.push({
+        category: 'non_billable_usage', confidence: 'confirmed', customer: e.customer, key: e.id,
+        cause: 'billed_non_billable',
+        title: `Event ${e.id} was billed, but your records mark it as not billable`,
+        expected: '0', actual: fmt(q), measure: 'units', units: q.neg(),
+        evidence: [{ kind: 'ledger', ref: free.id!, detail: `${free.customer}: ${free.quantity}${free.timestamp ? ` at ${free.timestamp}` : ''}, billable = false` }, ev],
+      });
+    } else if (twin !== undefined) {
       drafts.push({
         category: 'duplicate_usage', confidence: 'potential', customer: e.customer, key: e.id,
         cause: 'retry_new_identifier',

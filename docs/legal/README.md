@@ -10,7 +10,7 @@ agreements are not in effect until counsel has reviewed them and they are publis
 
 | Document | For | What |
 |---|---|---|
-| [DEVELOPMENT_SAFETY_RULES.md](DEVELOPMENT_SAFETY_RULES.md) | Contributors, AI agents | The 13 mandatory rules and how each is enforced |
+| [DEVELOPMENT_SAFETY_RULES.md](DEVELOPMENT_SAFETY_RULES.md) | Contributors, AI agents | The mandatory rules and how each is enforced |
 | [DATA_INVENTORY.md](DATA_INVENTORY.md) | Everyone | What is collected, where it goes, why, and for how long |
 | [SUBPROCESSORS.md](SUBPROCESSORS.md) | Customers | Third parties that process data for the hosted hub |
 | [SECURITY_OVERVIEW.md](SECURITY_OVERVIEW.md) | Customers | Implemented and tested security controls, and known limits |

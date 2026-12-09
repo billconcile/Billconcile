@@ -29,6 +29,9 @@ being subtracted, and the basic-usage baseline was updated for it.
 
 **Still unverified for Stripe:**
 - The **length** of the identifier window (documented as at least 24 hours; testing it needs two runs a day apart).
+- Identifiers **across meters**: the probe uses one meter. Billconcile's `stripe` profile assumes an identifier is
+  unique across all of the account's meters (`identifiersAcrossMeters`); a case sending one identifier to two meters
+  would settle it.
 - Late-arrival behavior relative to invoice finalization.
 - Invoice-level rounding.
 

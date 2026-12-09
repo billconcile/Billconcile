@@ -1,10 +1,15 @@
 /**
- * Encryption for credentials the hub must keep (Slack webhook URLs): AES-256-GCM with a key from the environment
+ * Encryption for credentials the hub must keep (Slack webhook URLs, Stripe keys and refresh tokens): AES-256-GCM with a key from the environment
  * (HUB_ENCRYPTION_KEY, 32 bytes, base64). The database only ever holds ciphertext; a database leak alone does
  * not reveal them. Format: "v1:" + base64(iv[12] | tag[16] | ciphertext).
  *
  * "v2:" is the same with associated data (the row it belongs to, e.g. "project:<id>:stripe"): a ciphertext copied
- * onto another project's row will not decrypt there. Stripe credentials use v2.
+ * onto another project's row will not decrypt there. Stripe credentials and Slack webhooks use v2 (Slack since the
+December 2026 remediation; older v1 webhooks still decrypt, and rotation rewrites them as v2).
+
+Keys come from the environment and are held in this process's memory: this is not a key management service, and
+anyone who can read the hub's environment can decrypt. docs/security/KEY_MANAGEMENT.md covers loss, rotation and
+customer-managed secret stores.
  *
  * Key rotation: HUB_ENCRYPTION_KEYS_PREVIOUS holds earlier keys (comma-separated, base64), used only to decrypt.
  * New ciphertext always uses the current key, and `npm run rotate-keys -w @billconcile/hub` re-encrypts everything
@@ -12,10 +17,20 @@
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
+/**
+ * A key that is obviously not random (32 copies of one byte, a short pattern repeated): 32 random bytes almost
+ * never have fewer than 16 distinct values (the chance is below 1 in 10^12). Refused, so a placeholder or a typed
+ * phrase cannot become the key. The message never quotes the key.
+ */
+function weak(key: Buffer): boolean {
+  return new Set(key).size < 16;
+}
+
 export function parseEncryptionKey(b64: string | undefined): Buffer | undefined {
   if (!b64) return undefined;
   const key = Buffer.from(b64, 'base64');
   if (key.length !== 32) throw new Error('HUB_ENCRYPTION_KEY must be 32 bytes, base64-encoded (openssl rand -base64 32)');
+  if (weak(key)) throw new Error('HUB_ENCRYPTION_KEY is not random enough: generate one with openssl rand -base64 32');
   return key;
 }
 
@@ -31,6 +46,7 @@ export function parseKeyring(currentB64: string | undefined, previousB64: string
   const previous = (previousB64 ?? '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
     const k = Buffer.from(x, 'base64');
     if (k.length !== 32) throw new Error('HUB_ENCRYPTION_KEYS_PREVIOUS must list 32-byte keys, base64-encoded, separated by commas');
+    if (weak(k)) throw new Error('HUB_ENCRYPTION_KEYS_PREVIOUS lists a key that is not random enough');
     return k;
   });
   if (!current) {

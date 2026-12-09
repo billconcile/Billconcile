@@ -1,5 +1,6 @@
 export * from './browser.js';
 export * from './node.js';
+export * from './provenance.js';
 export * from './price-drift.js';
 export { mergePlans } from './merge-plans.js';
 export { formatCustomerSuggestion, suggestCustomerMapping, type CustomerSuggestion, type FieldMatch, type ProviderCustomer } from './customer-suggest.js';

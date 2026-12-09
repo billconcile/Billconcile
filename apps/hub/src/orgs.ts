@@ -290,6 +290,45 @@ export async function updateMember(db: Db, orgId: string, actorId: string, userI
   }, actorId);
 }
 
+/**
+ * Makes another member the organization's owner; the current owner becomes an admin. One transaction, with the
+ * organization row locked, so it cannot cross the new owner deleting their account. The new owner must be a member
+ * (not a viewer or an auditor: an owner works on the organization) whose access has not ended.
+ */
+export async function transferOwnership(db: Db, orgId: string, ownerId: string, toUserId: string): Promise<void> {
+  if (ownerId === toUserId) throw new HubError('You are already the owner');
+  await db.system(async (tx) => {
+    const [org] = await tx.query<{ id: string }>('select id from organizations where id = $1 for update', [orgId]);
+    if (!org) throw new HubError('No such organization', 404);
+    // Locked: a member deleting their account at the same time either finishes first (their row is then gone) or
+    // waits for this transfer and sees they are the owner.
+    const rows = await tx.query<{ user_id: string; role: Role; access_until: Date | null }>('select user_id, role, access_until from memberships where org_id = $1 and user_id in ($2, $3) order by user_id for update', [orgId, ownerId, toUserId]);
+    if (rows.find((r) => r.user_id === ownerId)?.role !== 'owner') throw new HubError('Only the owner can transfer ownership', 403);
+    const to = rows.find((r) => r.user_id === toUserId);
+    if (!to) throw new HubError('Unknown member', 404);
+    if (to.role !== 'admin' && to.role !== 'member') throw new HubError('Ownership goes to an admin or a member: change their role first');
+    // Demote first: the database allows one owner per organization (migration 037).
+    await tx.query("update memberships set role = 'admin', access_until = null where org_id = $1 and user_id = $2", [orgId, ownerId]);
+    const promoted = await tx.query("update memberships set role = 'owner', access_until = null where org_id = $1 and user_id = $2 returning 1", [orgId, toUserId]);
+    // Never leave the organization without an owner: if the new owner's row is gone, roll the demotion back too.
+    if (promoted.length !== 1) throw new HubError('Unknown member', 404);
+    await audit(tx, orgId, { type: 'user', id: ownerId }, 'organization.ownership_transferred', toUserId, { from: ownerId });
+  });
+}
+
+/**
+ * Takes a comment's text out (an admin, for personal information included by mistake). The comment stays, marked
+ * as removed, so the finding's history still shows it was there; the audit log records who removed it, not the text.
+ */
+export async function redactComment(db: Db, orgId: string, actorId: string, projectId: string, findingId: string, commentId: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/.test(commentId)) throw new HubError('No such comment', 404);
+  await db.tenant(orgId, async (tx) => {
+    const rows = await tx.query("update finding_comments set body = '[Comment removed by an admin.]', redacted_at = now(), redacted_by = $4 where id = $1 and project_id = $2 and discrepancy_id = $3 and redacted_at is null returning id", [commentId, projectId, findingId, actorId]);
+    if (rows.length === 0) throw new HubError('No such comment', 404);
+    await audit(tx, orgId, { type: 'user', id: actorId }, 'comment.redacted', commentId, { finding: findingId });
+  }, actorId);
+}
+
 /** An alert rule from a form: a minimum amount in major units (empty = 0) and a minimum confidence. */
 export function parseAlertRule(minAmount: string, minConfidence: string): { minAmount: string; minConfidence: string } {
   const amount = minAmount.trim() === '' ? '0' : minAmount.trim();
@@ -335,6 +374,10 @@ export async function purgeExpired(db: Db, now = new Date()): Promise<{ runs: nu
     const s = await tx.query('delete from sessions where expires_at <= $1 or last_seen_at <= $2 returning 1', [now, new Date(now.getTime() - SESSION_IDLE_MS)]);
     // Sign-ins in progress past their 10 minutes; a person's security history after 400 days; webhook ids after 30.
     await tx.query('delete from auth_flows where expires_at <= $1', [now]);
+    // Sign-in links name an email address: gone once they can no longer be used, even if nobody signs in again
+    // (creating a link also clears old ones, auth.ts). The same for Stripe connections started and not finished.
+    await tx.query('delete from login_tokens where expires_at <= $1', [now]);
+    await tx.query('delete from stripe_oauth_states where expires_at <= $1', [now]);
     await tx.query("delete from security_events where at < $1::timestamptz - interval '400 days'", [now]);
     await tx.query("delete from webhook_events where received_at < $1::timestamptz - interval '30 days'", [now]);
     return { runs: runs.length, discrepancies: d.length, sessions: s.length };
@@ -363,11 +406,14 @@ export async function addSlackChannel(db: Db, orgId: string, actorId: string, na
     if (count >= 10) throw new HubError('At most 10 Slack channels per organization', 403);
     const id = uuid();
     await tx.query('insert into notification_channels (id, org_id, kind, name, target_encrypted, target_hint, created_by) values ($1, $2, $3, $4, $5, $6, $7)', [
-      id, orgId, 'slack', n, encrypt(key, u), `…${u.slice(-4)}`, actorId,
+      id, orgId, 'slack', n, encrypt(key, u, channelAad(id)), `…${u.slice(-4)}`, actorId,
     ]);
     await audit(tx, orgId, { type: 'user', id: actorId }, 'channel.added', id, { kind: 'slack', name: n });
   }, actorId);
 }
+
+/** A Slack webhook's ciphertext is bound to its channel row: copied onto another channel, it does not decrypt. */
+export const channelAad = (channelId: string) => `channel:${channelId}:slack`;
 
 export async function removeChannel(db: Db, orgId: string, actorId: string, id: string): Promise<void> {
   await db.tenant(orgId, async (tx) => {

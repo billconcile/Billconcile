@@ -226,3 +226,19 @@ describe('OpenMeter reader: what it does not compare', () => {
     expect(r.warnings).toEqual(['OpenMeter invoice OM-draft for acme is still draft; it is not compared until it is issued.']);
   });
 });
+
+describe('OpenMeter reader: manual lines', () => {
+  it('reads a manual flat-fee line as a one-off charge, not the plan\'s base fee; subscription lines keep their kind', async () => {
+    const om = api({
+      '/api/v1/customers': () => ({ items: [{ id: '01HCUST', key: 'acme' }] }),
+      '/api/v1/billing/invoices': () => ({ totalCount: 1, page: 1, pageSize: 100, items: [{ id: '01HINV', number: 'OM-2', currency: 'USD', status: 'paid', lines: [
+        { id: 'l1', name: 'Tokens', type: 'usage_based', featureKey: 'tokens', meteredQuantity: '10', totals: { amount: '1.00' }, period: { from: JAN.start, to: JAN.end }, managedBy: 'subscription' },
+        { id: 'l2', name: 'Platform fee', type: 'flat_fee', totals: { amount: '49.00' }, period: { from: JAN.start, to: JAN.end }, managedBy: 'subscription' },
+        { id: 'l3', name: 'Priority support', type: 'flat_fee', totals: { amount: '25.00' }, period: { from: JAN.start, to: JAN.end }, managedBy: 'manual' },
+        { id: 'l4', name: 'Older line', type: 'flat_fee', totals: { amount: '1.00' }, period: { from: JAN.start, to: JAN.end } },
+      ] }] }),
+    }, 'Bearer om_key');
+    const r = await fetchOpenMeterInvoices(openmeterClient('om_key', { fetch: om.fetch, allowLiveRead: true }), ['acme'], JAN, [{ plan: 'pro', meter: 'tokens' }]);
+    expect(r.invoices[0]!.lines.map((l) => [l.id, l.kind, l.origin])).toEqual([['l1', 'usage', 'subscription'], ['l2', 'base_fee', 'subscription'], ['l3', 'other', 'one_off'], ['l4', 'base_fee', undefined]]);
+  });
+});

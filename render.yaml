@@ -41,6 +41,8 @@ services:
         sync: false
       - key: HUB_TRUST_PROXY        # Render's proxy is in front; see docs/deploy.md, "Client addresses"
         value: "1"
+      - key: HUB_REMOTE_ACCESS      # served to the internet: Render terminates TLS (docs/deploy.md, "Remote access")
+        value: "1"
       - key: HUB_HOSTED_SCAN        # off until the Stripe App is published (decision D7)
         value: "0"
       # Optional sign-in methods (apps/hub/README.md, "Signing in"). Leave a pair empty to keep that method off.

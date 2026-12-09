@@ -1,5 +1,5 @@
 /** The overview, runs and run pages, with their sections. */
-import { html, raw, type Raw } from './html.js';
+import { html, type Raw } from './html.js';
 import { trendChart } from './chart.js';
 import type { TrendRow } from '../queries.js';
 import { money } from '../money.js';
@@ -15,7 +15,7 @@ import { day, when, period, impact, csrfField, PATHS, until, COVERAGE_MARK, PROV
 export function riskSection(base: string, e: Exposure, digits: number, now: Date): Raw {
   const c = e.currency;
   const m = (minor: number) => money(minor, digits, c);
-  const link = (q: string, label: string | Raw) => html`<a href="${base}/discrepancies?active=1${raw(q ? `&amp;${q}` : '')}">${label}</a>`;
+  const link = (q: string, label: string | Raw) => html`<a href="${base}/discrepancies?active=1${q ? `&${q}` : ''}">${label}</a>`;
   const both = (x: { underMinor: number; overMinor: number }) => html`${x.underMinor ? html`<span class="under">${m(x.underMinor)}</span> not billed` : ''}${x.underMinor && x.overMinor ? ', ' : ''}${x.overMinor ? html`<span class="over">${m(x.overMinor)}</span> over-billed` : ''}${!x.underMinor && !x.overMinor ? html`<span class="muted">no money</span>` : ''}`;
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
   return html`<section class="risk" aria-labelledby="risk-title">

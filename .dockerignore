@@ -16,3 +16,5 @@ research_notes
 .stryker-tmp
 examples
 **/.DS_Store
+# The integration suite runs against the image; it is not part of it.
+integration

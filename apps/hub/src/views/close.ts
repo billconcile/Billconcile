@@ -33,7 +33,7 @@ export function closePage(base: string, s: CloseSummary | null, periods: PeriodR
   <h1>Month-end close: ${period(s.period.start, s.period.end)}</h1>
   <form method="get" class="inline no-print" aria-label="Choose a period">
     <label for="period" class="sr">Billing period</label>
-    <select id="period" name="period">${periods.map((p) => html`<option value="${periodParam({ start: p.period_start, end: p.period_end })}"${day(p.period_start) === day(s.period.start) && day(p.period_end) === day(s.period.end) ? raw(' selected') : ''}>${period(p.period_start, p.period_end)}</option>`)}</select>
+    <select id="period" name="period">${periods.map((p) => html`<option value="${periodParam({ start: p.period_start, end: p.period_end })}"${day(p.period_start) === day(s.period.start) && day(p.period_end) === day(s.period.end) ? raw` selected` : ''}>${period(p.period_start, p.period_end)}</option>`)}</select>
     <button class="btn ghost">Show</button>
     <a class="btn ghost" href="${base}/close.csv?period=${q}">Download CSV</a>
   </form>

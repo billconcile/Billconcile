@@ -21,3 +21,7 @@ __pycache__/
 packages/cli/README.md
 # Release check reports and security review working files (gitlab-only/scripts).
 .release/
+# Container logs from failed integration runs (integration/run.mjs).
+reports/integration/
+# Reports and per-run files of the reference-workload suite (integration/reference/run.mjs).
+reports/reference/

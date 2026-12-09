@@ -134,6 +134,20 @@ export function checkInvoices(ctx: EngineContext, customers: string[], ledger: M
       invoiceTotals.set(c, invs.filter((i) => i.currency === currency).reduce((s, i) => addMinor(s, i.lines.reduce((t, l) => addMinor(t, l.amountMinor), 0)), 0));
       const lines = invs.flatMap((i) => i.lines.map((l) => ({ ...l, invoice: i })));
       const usageLines = lines.filter((l) => l.kind === 'usage');
+      // A one-off charge (a Stripe invoice item, an OpenMeter manual line) on an invoice that bills this plan's usage:
+      // no plan prices it, so nothing else compares it. It may have been agreed (a setup fee, services), so it is shown
+      // to investigate, with its size, and never counted as exposure.
+      for (const l of lines) {
+        if (l.origin !== 'one_off' || l.kind !== 'other' || l.amountMinor <= 0 || !l.invoice.lines.some((x) => x.kind === 'usage')) continue;
+        drafts.push({
+          category: 'unexpected_charge', confidence: 'investigate', customer: c, key: `one-off:${l.invoice.id}:${l.id}`,
+          cause: 'one_off_charge',
+          title: `Invoice ${l.invoice.id} carries a one-off charge of ${toMajor(l.amountMinor)} ${l.invoice.currency.toUpperCase()}${l.description ? ` ("${l.description}")` : ''} that no plan describes`,
+          expected: '0', actual: String(l.amountMinor), measure: 'amount_minor', amountMinor: -l.amountMinor,
+          method: 'the line\'s own amount: a charge added outside the subscription, which no plan prices',
+          evidence: [{ kind: 'invoice', ref: `${l.invoice.id}/${l.id}`, detail: `${l.description ?? 'one-off charge'}: ${toMajor(l.amountMinor)} ${l.invoice.currency.toUpperCase()}, not from the subscription` }],
+        });
+      }
       const noQty = quantityUnknown.has(c);
       if (noQty && (billedSource === 'invoice' || !billedSource || unread.has(c))) continue;
       const invQty = noQty ? (billed.get(c) ?? new D(0)) : (invoicedUsage.get(c) ?? new D(0));

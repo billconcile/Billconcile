@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { keyAad, refreshAad, saveStripeKey } from '../src/hosted-scan.js';
-import { addSlackChannel } from '../src/orgs.js';
+import { addSlackChannel, channelAad } from '../src/orgs.js';
 import { rotateStoredSecrets } from '../src/rotate.js';
 import { decrypt, decryptWithIndex, encrypt, parseKeyring } from '../src/secrets.js';
 import { startHub } from './helpers.js';
@@ -53,12 +53,12 @@ describe('rotating stored credentials', () => {
 
     const ring = { current: k2, previous: [k1] };
     const first = await rotateStoredSecrets(hub.db, ring);
-    expect(first).toEqual({ checked: 4, rotated: 3, current: 0, failed: [`projects ${strangerProject} stripe_key_encrypted`] });
+    expect(first).toEqual({ checked: 4, rotated: 3, current: 0, upgraded: 0, failed: [`projects ${strangerProject} stripe_key_encrypted`] });
     const [p] = await hub.db.system((tx) => tx.query<{ stripe_key_encrypted: string; stripe_refresh_encrypted: string }>('select stripe_key_encrypted, stripe_refresh_encrypted from projects where id = $1', [projectId]));
-    const [ch] = await hub.db.system((tx) => tx.query<{ target_encrypted: string }>('select target_encrypted from notification_channels where org_id = $1', [org.orgId]));
+    const [ch] = await hub.db.system((tx) => tx.query<{ id: string; target_encrypted: string }>('select id, target_encrypted from notification_channels where org_id = $1', [org.orgId]));
     expect(decrypt(k2, p!.stripe_key_encrypted, keyAad(projectId))).toBe(`rk_test_${'a'.repeat(30)}`);
     expect(decrypt(k2, p!.stripe_refresh_encrypted, refreshAad(projectId))).toBe('rt_refresh');
-    expect(decrypt(k2, ch!.target_encrypted)).toBe('https://hooks.slack.com/services/T000/B000/XXXX');
+    expect(decrypt(k2, ch!.target_encrypted, channelAad(ch!.id))).toBe('https://hooks.slack.com/services/T000/B000/XXXX');
     const entries = await hub.db.tenant(org.orgId, (tx) => tx.query<{ action: string; actor_type: string; detail: Record<string, unknown> }>("select action, actor_type, detail from audit_log where action = 'encryption.rotated'"));
     expect(entries).toEqual([{ action: 'encryption.rotated', actor_type: 'system', detail: { credentials: 3 } }]);
 

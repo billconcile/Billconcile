@@ -194,11 +194,14 @@ One Node 22 process and one Postgres database: no queue, no cache, no separate w
 | Variable | |
 |---|---|
 | `DATABASE_URL` | Postgres connection string (Neon, Supabase, RDS, ...). Migrations run at start-up. |
-| `HUB_BASE_URL` | Public `https://` address. With https, the hub refuses to start without the three variables below and the email ones. |
+| `HUB_BASE_URL` | Public `https://` address. With https, the hub refuses to start without the three variables below and the email ones. An address not on this machine also needs `HUB_REMOTE_ACCESS=1`. |
+| `HUB_REMOTE_ACCESS` | `1`: the hub is meant to be reached from other machines. Needs an https `HUB_BASE_URL` behind a TLS-terminating proxy. Without it the hub serves this machine only ([docs/deploy.md](../../docs/deploy.md), "Remote access"). |
+| `HUB_HOST` | Address to listen on. Default `127.0.0.1`; anything else needs `HUB_REMOTE_ACCESS=1` (or `HUB_IN_CONTAINER=1`, which the image sets, with the port published on `127.0.0.1`). |
+| `HUB_RATE_LIMIT_<NAME>` | Overrides one request limit as `max/seconds` (for example `HUB_RATE_LIMIT_API_READ=1200/60`). Names and defaults: `RATE_LIMIT_DEFAULTS` in `src/ratelimit.ts`. Limits are kept in Postgres and shared by every hub process; they cannot be turned off. |
 | `RESEND_API_KEY`, `HUB_EMAIL_FROM` | Email through Resend: sign-in links, invitations, alerts. |
 | `HUB_ENCRYPTION_KEY` | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts stored credentials (Slack webhook URLs, Stripe keys and refresh tokens) with AES-256-GCM. Required with https. Keep it outside the database. |
 | `HUB_ENCRYPTION_KEYS_PREVIOUS` | Earlier keys, comma-separated, base64: used only to decrypt, during a key rotation (below). |
-| `HUB_TRUST_PROXY` | `1` when exactly one reverse proxy (a load balancer, Cloudflare) appends to `X-Forwarded-For`. The per-address sign-in limit then uses the last address in it, the one the proxy added; otherwise the header is ignored, because a client could set it to dodge the limit. |
+| `HUB_TRUST_PROXY` | `1` when exactly one reverse proxy (a load balancer, Cloudflare) appends to `X-Forwarded-For`. The per-address sign-in and API limits then use the last address in it, the one the proxy added; otherwise the header is ignored, because a client could set it to dodge the limit. |
 | `HUB_HOSTED_SCAN` | `1` turns on the hosted Stripe scan (off by default). Needs `HUB_ENCRYPTION_KEY`. |
 | `HUB_STRIPE_APP_CLIENT_ID`, `HUB_STRIPE_APP_KEY` | The Billconcile Stripe App's client id, and your own restricted key with Write on Connect OAuth (for the token exchange only). Offers **Connect Stripe**, the only way to scan a live account. Allow `<HUB_BASE_URL>/stripe/connected` as a redirect. See [apps/stripe-app](../stripe-app/README.md). |
 | `HUB_STRIPE_APP_AUTHORIZE_URL` | Optional: a test install link, before the app is published. |

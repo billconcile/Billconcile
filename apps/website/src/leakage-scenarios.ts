@@ -14,9 +14,9 @@ export const LEAKAGE_GROUPS: { id: string; title: string; where: string; causes:
   },
   {
     id: 'counted-wrongly', title: 'Usage counted wrongly', where: 'what the provider counted',
-    causes: ['retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'wrong_customer', 'not_in_ledger', 'provider_shortfall', 'unexplained', 'identifier_mismatch', 'ledger_duplicate', 'provider_unread'],
+    causes: ['retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'wrong_customer', 'not_in_ledger', 'billed_non_billable', 'provider_shortfall', 'unexplained', 'identifier_mismatch', 'ledger_duplicate', 'provider_unread'],
   },
-  { id: 'invoiced-wrongly', title: 'Usage invoiced wrongly', where: 'the invoice', causes: ['missing_invoice', 'late_not_invoiced', 'invoice_quantity', 'usage_price', 'unbilled_overage', 'minimum', 'base_fee', 'wrong_discount', 'credit_overapplied', 'credit_not_applied', 'currency', 'rounding', 'duplicate_invoice'] },
+  { id: 'invoiced-wrongly', title: 'Usage invoiced wrongly', where: 'the invoice', causes: ['missing_invoice', 'late_not_invoiced', 'invoice_quantity', 'usage_price', 'unbilled_overage', 'minimum', 'base_fee', 'wrong_discount', 'credit_overapplied', 'credit_not_applied', 'currency', 'rounding', 'duplicate_invoice', 'one_off_charge'] },
 ];
 
 export const causeFor = (key: string): CauseInfo => (key.startsWith('dropped:') ? DROPPED_CAUSES[key.slice('dropped:'.length)]! : CAUSES[key]!);

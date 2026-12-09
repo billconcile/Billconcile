@@ -71,6 +71,8 @@ describe('tenant isolation, route by route', () => {
     const posts: [string, Record<string, string>][] = [
       [`${A.base}/discrepancies/${findingId}/status`, { status: 'ignored', note: 'x' }],
       [`${A.base}/discrepancies/${findingId}/comments`, { body: 'x' }],
+      [`${A.base}/discrepancies/${findingId}/comments/00000000-0000-4000-8000-000000000000/redact`, {}],
+      [`/o/${A.orgId}/settings/transfer-ownership`, { user: 'x', confirm: 'Tenant A' }],
       [`${A.base}/discrepancies/bulk`, { id: findingId, status: 'ignored' }],
       [`${A.base}/connect/token`, { name: 'stolen' }],
       [`/o/${A.orgId}/settings/tokens`, { name: 'stolen', project: projectId }],
@@ -167,7 +169,7 @@ describe('credentials', () => {
 describe('deleting your own account', () => {
   it('is refused while you are an organization\'s only owner', async () => {
     const { text } = await owner.post('/account/delete', { confirm: 'owner@tenant-a.test' });
-    expect(text).toContain('You are the only owner of Tenant A');
+    expect(text).toContain('You are the owner of Tenant A. Transfer ownership to another member');
     expect(await hub.db.system((tx) => tx.query<{ n: number }>("select count(*)::int as n from users where email = 'owner@tenant-a.test'"))).toEqual([{ n: 1 }]);
   });
 

@@ -63,6 +63,7 @@ export function recoveryFor(cause: string, ctx: RecoveryContext): Recovery {
   if (cause === 'identifier_mismatch') return { action: 'none', text: 'Nothing to recover: it was billed. Fix how retries build identifiers, so the next lost response does not bill twice.' };
   if (cause === 'missing_invoice') return { action: 'fix_setup', text: `Check the subscription of ${ctx.customer} in ${P}: if the invoice should exist, issue it.` };
   if (cause === 'duplicate_invoice') return { action: 'credit', text: `Void or credit the duplicate invoice for ${ctx.customer} (${(ctx.amount ?? 'the amount').replace(/^[−-]/, '')}), and find what issued it twice.` };
+  if (cause === 'one_off_charge') return { action: 'investigate', text: `Check that ${ctx.customer} agreed to this charge (${(ctx.amount ?? 'the amount').replace(/^[−-]/, '')}). If not, credit it and find what added it; if it was agreed, nothing to do.` };
   if (cause === 'currency') return { action: 'fix_setup', text: 'Align the plan\'s currency with the customer\'s price, then reconcile again.' };
   if (cause === 'unexplained' || cause === 'not_in_ledger' || cause === 'ledger_duplicate' || cause === 'provider_unread' || cause === 'rounding') return { action: 'investigate', text: 'Investigate before acting: find out whether your records or the provider are right, then credit or bill the difference.' };
   if (ctx.amountMinor === 0) return { action: 'none', text: 'No money to recover: these units fall within the customer\'s allowance or minimum charge. Fix the cause so it does not happen on a paid tier.' };
@@ -70,10 +71,10 @@ export function recoveryFor(cause: string, ctx: RecoveryContext): Recovery {
   const over = ctx.amountMinor !== null && ctx.amountMinor < 0;
   if (over) {
     const r = ctx.rules;
-    if ((cause === 'retry_new_identifier' || cause === 'resent_after_window') && r?.cancelWindowHours && ctx.receivedAt !== undefined) {
+    if ((cause === 'retry_new_identifier' || cause === 'resent_after_window' || cause === 'billed_non_billable') && r?.cancelWindowHours && ctx.receivedAt !== undefined) {
       const deadline = Math.min(ctx.receivedAt + r.cancelWindowHours * 3_600_000, ctx.periodEnd + r.lateArrivalGraceSeconds * 1000);
       if (ctx.now < deadline) {
-        return { action: 'cancel', deadline: iso(deadline), ...(ctx.identifier ? { identifier: ctx.identifier } : {}), text: `Cancel the duplicate event${ctx.identifier ? ` (identifier ${ctx.identifier})` : ''} before ${day(deadline)}: ${P} then leaves it off the invoice.` };
+        return { action: 'cancel', deadline: iso(deadline), ...(ctx.identifier ? { identifier: ctx.identifier } : {}), text: `Cancel the ${cause === 'billed_non_billable' ? '' : 'duplicate '}event${ctx.identifier ? ` (identifier ${ctx.identifier})` : ''} before ${day(deadline)}: ${P} then leaves it off the invoice.` };
       }
     }
     const open = ctx.now < ctx.periodEnd && !ctx.invoiceClosed;
@@ -115,11 +116,13 @@ export const CATEGORY_LABELS: Record<string, string> = {
   identifier_mismatch: 'Identifier mismatch',
   unmapped_customer: 'No billing customer',
   not_in_ledger: 'Billed, not in your records',
+  non_billable_usage: 'Billed, marked not billable',
   unexplained_difference: 'Unexplained difference',
   invoice_quantity: 'Invoice quantity',
   pricing: 'Wrong price',
   unbilled_overage: 'Unbilled overage',
   missing_invoice: 'Missing invoice',
   duplicate_invoice: 'Invoiced twice',
+  unexpected_charge: 'Unexpected charge',
 };
 export const categoryLabel = (c: string) => CATEGORY_LABELS[c] ?? c;

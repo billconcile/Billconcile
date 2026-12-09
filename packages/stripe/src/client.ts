@@ -16,7 +16,7 @@
  * HttpAbortError, a timeout with HttpTimeoutError: neither is reported as a network error.
  */
 
-import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, timeLimit, withRetries, type RetryOptions } from '@billconcile/core';
+import { apiBase, DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, timeLimit, withRetries, type RetryOptions } from '@billconcile/core';
 
 export class StripeSafetyError extends Error {
   override name = 'StripeSafetyError';
@@ -35,6 +35,7 @@ export class StripeApiError extends Error {
 }
 
 const TEST_KEY = /^(sk|rk)_test_[A-Za-z0-9]+$/;
+
 
 /** Throws unless `key` is a Stripe test-mode secret or restricted key. Never echoes the key. */
 export function assertTestKey(key: string | undefined): asserts key is string {
@@ -139,7 +140,7 @@ export class StripeClient {
     this.#key = k!;
     this.#fetch = opts.fetch ?? globalFetch;
     this.#retry = opts.retry ?? {};
-    this.#base = opts.baseUrl ?? 'https://api.stripe.com';
+    this.#base = apiBase('Stripe', opts.baseUrl ?? 'https://api.stripe.com', (m) => new StripeSafetyError(m));
     this.#timeoutMs = timeLimit(opts.timeoutMs, DEFAULT_TIMEOUT_MS, 'timeoutMs');
     this.#deadlineMs = timeLimit(opts.deadlineMs, DEFAULT_DEADLINE_MS, 'deadlineMs');
     this.#signal = opts.signal;

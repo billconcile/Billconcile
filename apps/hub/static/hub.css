@@ -33,7 +33,7 @@
 
 :root {
   /* Paper and ink */
-  --paper: #f6f7fa; --surface: #ffffff; --sunken: #eef0f6;
+  --paper: #f7f8fb; --surface: #ffffff; --sunken: #eef0f6; --side-bg: #f0f2f7;
   --ink: #0b1224; --ink-2: #394260; --muted: #5b6480; --faint: #7a839e;
   --rule: #e2e6ef; --rule-strong: #ccd3e1;
   /* Carbon blue: --carbon for text and marks, --carbon-fill for filled controls */
@@ -47,7 +47,7 @@
   --warn: #8d5a00; --warn-soft: #faf0dc; --warn-line: #ead9ae;
   --code-bg: var(--sunken);
   /* Depth, tinted with the ink's blue so shadows sit in the paper */
-  --shadow-1: 0 1px 1px rgba(15, 23, 66, 0.03);
+  --shadow-1: 0 1px 2px rgba(15, 23, 66, 0.045);
   --shadow-2: 0 1px 2px rgba(15, 23, 66, 0.05), 0 8px 24px -8px rgba(15, 23, 66, 0.14);
   --shadow-3: 0 2px 4px rgba(15, 23, 66, 0.05), 0 18px 40px -14px rgba(15, 23, 66, 0.22), 0 48px 80px -40px rgba(43, 63, 212, 0.28);
   --ring: 0 0 0 3px color-mix(in srgb, var(--carbon) 28%, transparent);
@@ -57,13 +57,13 @@
   --info: var(--carbon); --info-soft: var(--carbon-soft); --info-line: var(--carbon-line);
   --font: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --radius: 8px; --radius-lg: 12px;
-  --side: 248px;
+  --radius: 7px; --radius-lg: 12px;
+  --side: 244px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #0b0e17; --surface: #131726; --sunken: #0e111c;
+    --paper: #0d1019; --surface: #141826; --sunken: #0f121d; --side-bg: #090c14;
     --ink: #e9ebf5; --ink-2: #c5cade; --muted: #9aa2bd; --faint: #6f7896;
     --rule: #232941; --rule-strong: #353c5a;
     --carbon: #a3aeff; --carbon-fill: #4254e8; --carbon-fill-2: #394ad6; --carbon-deep: #c3caff;
@@ -784,6 +784,139 @@ details.recovered-fields[open] { display: flex; flex-direction: column; gap: 6px
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+}
+
+/* ==========================================================================================================
+   Visual refresh (2026-12-09). The structure above is unchanged; this layer sets the look: a tinted sidebar the
+   content sits beside, quieter surfaces with one border and a hairline shadow, small-caps labels over tables and
+   figures, compact controls, and two-line issue titles so a list scans. Desktop rules sit in a min-width query so
+   the narrow-screen bar above keeps its own; narrow-screen refinements follow at the end.
+   ========================================================================================================== */
+
+/* ---- Shell ---- */
+/* The sidebar's colour is painted on the page as well, so its column never ends before the content does. */
+@media (min-width: 901px) {
+  body.app { background: linear-gradient(90deg, var(--side-bg) var(--side), var(--paper) var(--side)); }
+  body.app > .top { background: var(--side-bg); padding: 16px 12px 12px; border-right-color: color-mix(in srgb, var(--rule) 80%, transparent); }
+  .app .brand { padding: 2px 8px; font-size: 1rem; }
+  .app .crumbs {
+    display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 10px; align-items: center;
+    margin: 18px 0 16px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: var(--shadow-1);
+  }
+  .app .crumbs .avatar { grid-row: 1 / span 2; }
+  .app .crumbs .org { font-size: 0.8438rem; line-height: 1.3; }
+  .app .crumbs .project { font-size: 0.75rem; line-height: 1.3; }
+  .app .crumbs .projects { grid-column: 1 / -1; }
+  nav.main { gap: 1px; }
+  .nav-label { padding: 12px 10px 4px; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  .nav-label:first-child { padding-top: 0; }
+  .nav-rule { display: none; }
+  .nav-item { padding: 6px 10px; font-size: 0.8438rem; border-radius: 7px; }
+  .nav-item:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  .nav-item.current { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--rule), var(--shadow-1); }
+  .nav-item.current svg { color: var(--carbon); }
+  .app .who { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; row-gap: 0; align-items: center; padding: 12px 8px 2px; border-top-color: color-mix(in srgb, var(--rule) 80%, transparent); }
+  .app .who .avatar { grid-row: 1 / span 2; }
+  .app .who a { grid-column: 2; margin: 0; font-size: 0.8125rem; }
+  .app .who button.link { grid-column: 2; justify-self: start; font-size: 0.75rem; }
+  .app .who button.link + button.link { display: none; }
+  main.wrap { padding: 28px 44px 88px; max-width: 1280px; }
+}
+.avatar {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 8px;
+  background: linear-gradient(135deg, var(--carbon-fill), color-mix(in srgb, var(--carbon-fill) 55%, #7c3aed));
+  color: #fff; font-size: 0.8125rem; font-weight: 600; line-height: 1;
+}
+.avatar.round { width: 28px; height: 28px; border-radius: 50%; background: var(--sunken); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--rule-strong); }
+/* The plain bar (sign-in, set-up, Account): the same avatar, smaller. */
+.plain .who { align-items: center; }
+.plain .who .avatar { width: 24px; height: 24px; font-size: 0.75rem; }
+.plain .top { min-height: 56px; background: color-mix(in srgb, var(--surface) 86%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 10; }
+
+/* ---- Type ---- */
+h1 { font-size: 1.5rem; font-weight: 640; letter-spacing: -0.022em; }
+h2 { font-size: 0.9688rem; letter-spacing: -0.008em; }
+.page-head { margin-bottom: 22px; }
+.page-head .sub, .issue-head + * .sub { font-size: 0.8438rem; }
+
+/* ---- Surfaces: one border, a hairline shadow ---- */
+.scroll, .tile, .path, .panel, .choice, .cause, .bulk, .filters, .trend, .filter-grid,
+dl.facts, dl.figures, ol.priority, ul.health, ol.activity, ol.causes, ol.checklist, ul.evidence, .timeline, .coverage li {
+  border-color: var(--rule); border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+}
+.panel { padding: 18px; }
+.issue-side .panel > h2 { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+
+/* ---- Labels over data: small caps, quiet ---- */
+th, thead th, table.calc th { font-size: 0.7188rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); }
+thead th { background: color-mix(in srgb, var(--sunken) 40%, var(--surface)); padding-block: 10px; }
+tbody th { text-transform: none; letter-spacing: 0; font-size: 0.8438rem; color: var(--ink-2); }
+tfoot th { text-transform: none; letter-spacing: 0; font-size: inherit; }
+table.calc th { text-transform: none; letter-spacing: 0; font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
+td { padding: 11px 14px; }
+tbody tr { transition: background-color 0.12s; }
+tbody tr:hover td { background: color-mix(in srgb, var(--carbon-soft) 28%, transparent); }
+dl.figures dt, .tile .label, dl.head-facts dt, .timeline li .label {
+  font-size: 0.7188rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint);
+}
+.timeline li .label { text-transform: none; letter-spacing: 0; font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
+dl.figures .figure { padding: 16px 20px 18px; }
+.figure-value { font-size: 1.625rem; font-weight: 620; letter-spacing: -0.025em; }
+dl.figures dd { gap: 6px; }
+.tile strong { font-size: 1.75rem; font-weight: 620; letter-spacing: -0.025em; }
+
+/* ---- Messages ---- */
+.status-line { padding: 13px 18px 13px 46px; border-radius: var(--radius-lg); font-size: 0.875rem; }
+.status-line::before { left: 16px; top: 13px; }
+.flash { border-radius: var(--radius-lg); padding: 12px 16px; }
+
+/* ---- Controls ---- */
+button, .btn { min-height: 32px; padding: 0 13px; font-size: 0.8438rem; border-radius: var(--radius); box-shadow: 0 1px 1px rgba(15, 23, 66, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.btn.ghost, .btn.secondary, button.secondary { box-shadow: 0 1px 1px rgba(15, 23, 66, 0.05); }
+.btn.ghost:hover, .btn.secondary:hover, button.secondary:hover { background: color-mix(in srgb, var(--sunken) 55%, var(--surface)); }
+button.link { box-shadow: none; font-size: inherit; }
+input, select, textarea { min-height: 32px; border-radius: var(--radius); }
+textarea { min-height: 76px; }
+.plain main > section.narrow .stack > button, .plain main > section.narrow .stack > .btn { min-height: 38px; }
+form.search details.more > summary { min-height: 32px; border-radius: var(--radius); box-shadow: 0 1px 1px rgba(15, 23, 66, 0.05); }
+
+/* ---- Tags and chips: one shape ---- */
+.tag, .chip { border-radius: 6px; font-size: 0.7188rem; padding: 1px 7px; }
+.chip { border-radius: 999px; padding: 1px 8px; }
+.tag.fail { box-shadow: none; }
+
+/* ---- Tabs: an underline row with counts ---- */
+nav.tabs ul { gap: 4px; margin-bottom: 18px; }
+nav.tabs a { padding: 8px 10px; font-size: 0.8438rem; }
+nav.tabs a:hover { background: none; color: var(--ink); }
+
+/* ---- Lists of issues: a title scans in two lines; the issue's page has it whole ---- */
+td.issue > a, a.pr-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.pr-title { font-size: 0.875rem; }
+ol.priority li { padding: 14px 20px; transition: background-color 0.12s; }
+ol.priority li:hover { background: color-mix(in srgb, var(--carbon-soft) 24%, transparent); }
+
+/* ---- One issue ---- */
+.issue-head { padding-bottom: 22px; }
+dl.head-facts { gap: 14px 40px; }
+dl.head-facts dd { margin-top: 4px; }
+.recover { border-radius: var(--radius-lg); padding: 14px 18px; }
+
+/* ---- Sign-in ---- */
+.plain main > section.narrow { border-radius: 16px; padding: 34px 34px 30px; }
+
+/* ---- Narrow screens: the bar keeps the avatar small and the account to one line ---- */
+@media (max-width: 900px) {
+  body.app > .top { background: var(--surface); }
+  .app .crumbs .avatar { display: none; }
+  .app .who .avatar { width: 24px; height: 24px; font-size: 0.6875rem; }
+  .app .who { align-items: center; }
+  .nav-label { display: none; }
+  .avatar.round + a { margin-left: -6px; }
+}
+@media (max-width: 640px) {
+  .figure-value { font-size: 1.375rem; }
+  td { padding: 10px 12px; }
 }
 
 /* ---------- Paper: pages people file print without navigation, forms or buttons ---------- */

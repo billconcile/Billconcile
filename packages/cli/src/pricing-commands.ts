@@ -6,10 +6,10 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import type { Command } from 'commander';
 import { ConfigError, formatDrift, providerName, loadTestFile, mergePlans, type DriftResult } from '@billconcile/core';
-import { checkMetronomeDrift, importMetronomePlan, MetronomeClient } from '@billconcile/metronome';
+import { checkMetronomeDrift, importMetronomePlan } from '@billconcile/metronome';
 import { checkLagoDrift, importLagoPlan } from '@billconcile/providers';
 import { checkStripeDrift } from '@billconcile/stripe';
-import { makeStripeClient } from './assure.js';
+import { makeMetronomeClient, makeStripeClient } from './assure.js';
 import { PROVIDERS } from './providers.js';
 import { EXIT, type Io, nowOf } from './io.js';
 
@@ -22,10 +22,7 @@ function providerOf(from: string | undefined, file: { meter: { profile?: string 
   return p as PriceProvider;
 }
 
-const metronome = (io: Io, allowLiveRead: boolean) => {
-  const env = io.env ?? process.env;
-  return new MetronomeClient(env.METRONOME_API_TOKEN ?? env.METRONOME_BEARER_TOKEN, { ...(io.metronomeFetch ? { fetch: io.metronomeFetch } : {}), allowLiveRead });
-};
+const metronome = (io: Io, allowLiveRead: boolean) => makeMetronomeClient(io, allowLiveRead);
 const lago = (io: Io, allowLiveRead: boolean) => PROVIDERS.lago.client(io.env ?? process.env, { ...(io.providerFetch ? { fetch: io.providerFetch } : {}), allowLiveRead });
 
 export function registerPricingCommands(program: Command, io: Io, defaultConfig: string, setCode: (c: number) => void): void {

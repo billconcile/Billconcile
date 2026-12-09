@@ -45,7 +45,9 @@ describe('the scale of a Stripe amount, by currency', () => {
 
   it('a plan on another scale than Stripe\'s is named, with the factor and the fix', () => {
     expect(stripeScaleWarnings({ a: { currency: 'usd' }, b: { currency: 'jpy', minorUnitDigits: 0 }, c: { currency: 'kwd', minorUnitDigits: 3 }, d: { currency: 'ugx' } })).toEqual([]);
-    expect(stripeScaleWarnings({ yen: { currency: 'jpy' }, dinar: { currency: 'kwd' }, shilling: { currency: 'UGX', minorUnitDigits: 0 } })).toEqual([
+    // A plan without minorUnitDigits takes the engine's default, which is Stripe's scale: nothing to warn about.
+    expect(stripeScaleWarnings({ yen: { currency: 'jpy' }, dinar: { currency: 'kwd' }, krona: { currency: 'isk' } })).toEqual([]);
+    expect(stripeScaleWarnings({ yen: { currency: 'jpy', minorUnitDigits: 2 }, dinar: { currency: 'kwd', minorUnitDigits: 2 }, shilling: { currency: 'UGX', minorUnitDigits: 0 } })).toEqual([
       'Plan yen: Stripe counts JPY amounts with 0 decimals, the plan says 2 (minorUnitDigits). Amounts read from Stripe would be out by a factor of 100: set minorUnitDigits: 0.',
       'Plan dinar: Stripe counts KWD amounts with 3 decimals, the plan says 2 (minorUnitDigits). Amounts read from Stripe would be out by a factor of 10: set minorUnitDigits: 3.',
       'Plan shilling: Stripe counts UGX amounts with 2 decimals, the plan says 0 (minorUnitDigits). Amounts read from Stripe would be out by a factor of 100: set minorUnitDigits: 2.',
@@ -59,8 +61,11 @@ describe('stripe drift', () => {
     const right = await check(`currency: kwd\nminorUnitDigits: 3\nusage: { type: per_unit, unitPrice: "5.12" }\nstripe: { price: price_usage }`, [kwd]);
     expect(right.plans[0]!.findings).toEqual([]);
     expect(right.plans[0]!.samples.find((s) => s.quantity === '1')).toMatchObject({ file: '5.120', stripe: '5.120', match: true });
-    // The reading this replaces (two decimals) no longer matches, and a plan left on two decimals is told why.
-    const wrong = await check(`currency: kwd\nusage: { type: per_unit, unitPrice: "51.20" }\nstripe: { price: price_usage }`, [kwd]);
+    // Without minorUnitDigits the plan is on Stripe's three decimals by default, and matches.
+    const byDefault = await check(`currency: kwd\nusage: { type: per_unit, unitPrice: "5.12" }\nstripe: { price: price_usage }`, [kwd]);
+    expect(byDefault.plans[0]!.findings).toEqual([]);
+    // The reading this replaces (two decimals) no longer matches, and a plan set to two decimals is told why.
+    const wrong = await check(`currency: kwd\nminorUnitDigits: 2\nusage: { type: per_unit, unitPrice: "51.20" }\nstripe: { price: price_usage }`, [kwd]);
     expect(wrong.ok).toBe(false);
     expect(wrong.plans[0]!.findings.map((f) => f.message).join('\n')).toMatch(/Stripe counts KWD amounts with 3 decimals, the plan says 2/);
   });

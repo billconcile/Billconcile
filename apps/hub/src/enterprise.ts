@@ -14,6 +14,8 @@ import type { Env, HubContext } from './routes/shared.js';
 
 /** WorkOS credentials (HUB_WORKOS_*). Only the shape lives here; the client is in src/ee/workos.ts. */
 export interface WorkosConfig { apiKey: string; clientId: string; webhookSecret?: string; apiBase?: string }
+/** WorkOS's API, where single sign-on starts unless apiBase says otherwise (the same as WORKOS_API in ee/workos.ts). */
+export const WORKOS_API_DEFAULT = 'https://api.workos.com';
 export type WorkosFetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ status: number; json(): Promise<unknown> }>;
 
 export type FlowKind = OidcProviderName | 'sso';

@@ -10,7 +10,7 @@
  * Ask Metronome support for a token scoped to read-only access.
  */
 
-import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, timeLimit, withRetries, type RetryOptions } from '@billconcile/core';
+import { apiBase, DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS, fetchText, globalFetch, HttpAbortError, HttpTimeoutError, timeLimit, withRetries, type RetryOptions } from '@billconcile/core';
 
 export class MetronomeSafetyError extends Error {
   override name = 'MetronomeSafetyError';
@@ -59,7 +59,7 @@ export class MetronomeClient {
     this.#token = t;
     this.#fetch = opts.fetch ?? globalFetch;
     this.#retry = opts.retry ?? {};
-    this.#base = opts.baseUrl ?? 'https://api.metronome.com';
+    this.#base = apiBase('Metronome', opts.baseUrl ?? 'https://api.metronome.com', (m) => new MetronomeSafetyError(m));
     this.#timeoutMs = timeLimit(opts.timeoutMs, DEFAULT_TIMEOUT_MS, 'timeoutMs');
     this.#deadlineMs = timeLimit(opts.deadlineMs, DEFAULT_DEADLINE_MS, 'deadlineMs');
     this.#signal = opts.signal;

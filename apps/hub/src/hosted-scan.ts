@@ -15,7 +15,7 @@
  *   - The scan sends GET requests only. Connecting, saving and removing are admin actions in the audit log.
  *   - A scan reads Stripe only. It cannot see your own records, so the report says what it could not check.
  */
-import { exchangeStripeOAuth, scanStripe, scanToReports, StripeClient, StripeOAuthError, stripeAuthorizeUrl, redact, type FetchLike } from '@billconcile/stripe';
+import { exchangeStripeOAuth, scanStripe, scanToReports, StripeApiError, StripeClient, StripeOAuthError, StripeReconcileError, StripeSafetyError, stripeAuthorizeUrl, redact, type FetchLike } from '@billconcile/stripe';
 import { newSecret, sha256 } from './crypto.js';
 import type { Db } from './db.js';
 import { audit, HubError } from './orgs.js';
@@ -23,7 +23,8 @@ import { decrypt, encrypt, type EncryptionKey } from './secrets.js';
 import { ingestReport, type IngestResult } from './reports.js';
 import { alertAfterIngest } from './alerts.js';
 import type { Notifier } from './notify.js';
-import { globalFetch } from '@billconcile/core';
+import { globalFetch, HttpAbortError, HttpResponseTooLargeError, HttpTimeoutError } from '@billconcile/core';
+import { errorText, type Logger } from './log.js';
 
 const KEY = /^rk_test_[A-Za-z0-9]{20,}$/;
 export const keyAad = (projectId: string) => `project:${projectId}:stripe-key`;
@@ -104,7 +105,11 @@ export async function finishStripeConnect(deps: ScanDeps, at: { orgId: string; p
   try {
     token = await exchangeStripeOAuth(deps.stripeFetch ?? globalFetch, deps.stripeApp.appKey, { code });
   } catch (err) {
-    throw new HubError(err instanceof StripeOAuthError ? `${err.message}. Start again from Settings.` : 'Stripe could not be reached. Start again from Settings.', 409);
+    // Stripe's refusal (it answered: status set) is shown; a network failure, or anything else, is a fixed sentence,
+    // with the detail (host names, errno) in the log only.
+    if (err instanceof StripeOAuthError && err.status > 0) throw new HubError(`${err.message}. Start again from Settings.`, 409);
+    deps.log?.warn('stripe connect failed', { org: at.orgId, project: at.projectId, error: (err as Error)?.name ?? 'unknown', message: errorText(err) });
+    throw new HubError(STRIPE_UNREACHABLE, 409);
   }
   await deps.db.tenant(at.orgId, async (tx) => {
     const rows = await tx.query('update projects set stripe_refresh_encrypted = $2, stripe_account = $3, stripe_livemode = $4, stripe_connected_at = $5, last_scan_error = null where id = $1 returning id',
@@ -130,6 +135,8 @@ export interface ScanDeps {
   /** Stripe HTTP (tests inject a fake). */
   stripeFetch?: FetchLike;
   now: () => Date;
+  /** Where a scan's internal failure is logged (the project shows only a fixed sentence). */
+  log?: Logger;
   /** Alerts after each ingested report, as an upload would raise them. */
   afterIngest: (orgId: string, projectId: string, result: IngestResult, period: { start: string; end: string }) => Promise<unknown>;
 }
@@ -141,9 +148,12 @@ export async function runHostedScan(deps: ScanDeps, orgId: string, projectId: st
   if (!p?.stripe_key_encrypted && !p?.stripe_refresh_encrypted) throw new HubError('Connect Stripe (or save a test key) for this project first');
   if (!deps.encryptionKey) throw new HubError('This hub has no HUB_ENCRYPTION_KEY, so it cannot read the saved credential');
   const now = deps.now();
+  let callingStripe = false;
   try {
     const client = p.stripe_refresh_encrypted ? await connectedClient(deps, orgId, projectId) : pastedKeyClient(deps, projectId, p.stripe_key_encrypted!);
+    callingStripe = true;
     const result = await scanStripe(client, { now, days: 95 });
+    callingStripe = false;
     const runs: string[] = [];
     for (const report of scanToReports(result, now.toISOString())) {
       const body = JSON.stringify(report);
@@ -154,10 +164,43 @@ export async function runHostedScan(deps: ScanDeps, orgId: string, projectId: st
     await deps.db.tenant(orgId, (tx) => tx.query('update projects set last_scan_at = $2, last_scan_error = null where id = $1', [projectId, now]));
     return { runs, findings: result.findings.length };
   } catch (err) {
-    const message = redact((err as Error).message).slice(0, 500);
+    // Stripe's answer (or the hub's own HubError) is shown and stored, redacted: it says what to fix. Anything else is
+    // the hub's own fault (a database error, a decryption failure, a bug): its text can carry SQL or internals, so the
+    // project stores a fixed sentence and the error goes on to the 500 handler, which logs it and shows a reference.
+    // A network failure reaching Stripe (DNS, a refused connection, a timeout) is Stripe's side too, but its text names
+    // hosts and error codes of the hub's network: a fixed sentence instead, the detail in the log.
+    const kind = err instanceof HubError ? 'hub' : stripeAnswered(err) ? 'stripe' : unreachable(err, callingStripe) ? 'network' : 'internal';
+    const message = kind === 'hub' || kind === 'stripe' ? redact((err as Error).message).slice(0, 500) : kind === 'network' ? STRIPE_UNREACHABLE : SCAN_INTERNAL_ERROR;
     await deps.db.tenant(orgId, (tx) => tx.query('update projects set last_scan_at = $2, last_scan_error = $3 where id = $1', [projectId, now, message]));
-    throw err instanceof HubError ? err : new HubError(`The scan failed: ${message}`, 409);
+    if (err instanceof HubError) throw err;
+    if (kind !== 'stripe') deps.log?.[kind === 'network' ? 'warn' : 'error']('hosted scan failed', { org: orgId, project: projectId, error: (err as Error)?.name ?? 'unknown', message: errorText(err) });
+    if (kind === 'internal') throw err;
+    throw new HubError(kind === 'stripe' ? `The scan failed: ${message}` : message, 409);
   }
+}
+
+/** Stored on a project, and shown, when a scan stopped on the hub's own fault rather than Stripe's answer. */
+export const SCAN_INTERNAL_ERROR = 'The scan stopped on an internal error in the hub. Run it again; if it keeps failing, ask the hub\'s operator.';
+
+/** Stored and shown when Stripe could not be reached: the network's own words (hosts, errno) go to the log only. */
+export const STRIPE_UNREACHABLE = 'Stripe could not be reached (a network error or a timeout). Run the scan again later; if it keeps failing, ask the hub\'s operator.';
+
+/**
+ * Stripe answered, or the client refused on its own rule: the Stripe client's errors, whose messages it writes and
+ * redacts (an HTTP status and Stripe's own message, or a sentence of ours). Shown, so the admin knows what to fix.
+ */
+function stripeAnswered(err: unknown): boolean {
+  if (err instanceof StripeOAuthError) return err.status > 0;
+  return err instanceof StripeApiError || err instanceof StripeSafetyError || err instanceof StripeReconcileError || err instanceof HttpResponseTooLargeError;
+}
+
+/**
+ * Stripe could not be reached: a timeout or cancel, a token exchange that got no answer, or (while scanStripe runs)
+ * the client's plain Error for a network failure. A TypeError or RangeError there is a bug, not the network.
+ */
+function unreachable(err: unknown, callingStripe: boolean): boolean {
+  if (err instanceof HttpTimeoutError || err instanceof HttpAbortError || err instanceof StripeOAuthError) return true;
+  return callingStripe && err instanceof Error && Object.getPrototypeOf(err) === Error.prototype;
 }
 
 /** A pasted key: test mode only (a live one saved before this rule is refused too). */

@@ -32,7 +32,7 @@ an address we also use for sign-in). **(counsel: confirm role analysis.)**
 |---|---|---|---|
 | Account | Email, organizations, role, alert preferences | Provide the hub, sign-in, alerts | Contract |
 | Sign-in security | Session times and method, browser description, hashed device id, passkey public keys, linked identity ids, security history | Keep accounts secure, show your sessions, warn about new devices | Legitimate interests (security); contract |
-| Abuse prevention | Hashed email and IP address per sign-in attempt, deleted within two days | Rate-limit sign-in | Legitimate interests (security) |
+| Abuse prevention | Hashed email and IP address per sign-in attempt; hashed account, project or IP address per request counted against a limit; deleted within about two days | Rate-limit sign-in and requests | Legitimate interests (security) |
 | Report data (as processor) | Your customers' IDs and names if included, amounts, evidence lines, evidence packs if uploaded, comments, failed-run messages | Provide the Service to your organization | Your organization's instructions |
 | Hosted scan credential | Stripe refresh token or test key, encrypted | Read your Stripe account as you authorized | Contract |
 | Website early access | Email, interest | Reply to your request | Consent / legitimate interests |
@@ -60,8 +60,12 @@ self-certify]. **(counsel: choose and implement; no transfer mechanism is in pla
 
 As in [DATA_INVENTORY.md](DATA_INVENTORY.md): report data for your organization's retention setting (30 days to 10
 years, default 400 days); account data until you delete your account; security history 400 days; sign-in links 15
-minutes; rate-limit hashes up to two days; after an organization is deleted, its data at once; database backups until
-the hosting provider's restore window passes [state the window for the plan in use].
+minutes (deleted within a day after); rate-limit hashes up to about two days; after an organization is deleted, its
+data at once; database backups until the hosting provider's restore window passes [state the window for the plan in
+use]. When you delete your account, your email, sign-in data and security history are deleted at once; the
+organizations you belonged to keep their records of the work (statuses, notes, sign-offs, and your comments unless
+you choose to remove their text) without your name, and their audit logs keep your account's random id
+(`docs/security/ACCOUNT_DELETION_MATRIX.md`). Deletion does not reach backups until they expire.
 
 ## Security
 
@@ -73,8 +77,9 @@ Details: [SECURITY_OVERVIEW.md](SECURITY_OVERVIEW.md). No system is perfectly se
 
 Depending on where you live, you may have rights to access, correct, delete, export or restrict use of your personal
 information, to object to processing, to withdraw consent, and to complain to a data protection authority. In the hub
-you can export an organization's data (owners), delete an organization (owners) and delete your own account
-(Account → Delete your account). For anything else write to support@billconcile.com; we will verify the request,
+you can export an organization's data (owners), delete an organization (owners), transfer an organization's ownership
+(owners), delete your own account (Account → Delete your account, optionally removing the text of your comments), and
+have an admin remove the text of a comment that holds personal information. For anything else write to support@billconcile.com; we will verify the request,
 answer within the time the applicable law sets (we aim for 30 days), and will not discriminate against you for using
 your rights.
 

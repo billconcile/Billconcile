@@ -79,7 +79,7 @@ export function discrepanciesPage(base: string, rows: DiscrepancyRow[], f: Filte
   if (f.resolution) chips.push({ label: `Resolved as: ${RESOLUTION_LABELS[f.resolution as keyof typeof RESOLUTION_LABELS] ?? f.resolution.replace(/_/g, ' ')}`, key: 'resolution' });
   if (f.provider) chips.push({ label: `Provider: ${f.provider}`, key: 'provider' });
   if (f.group) chips.push({ label: 'One cause', key: 'group' });
-  const opt = (v: string, cur: string | undefined, label = v) => html`<option value="${v}"${v === (cur ?? '') ? raw(' selected') : ''}>${label}</option>`;
+  const opt = (v: string, cur: string | undefined, label = v) => html`<option value="${v}"${v === (cur ?? '') ? raw` selected` : ''}>${label}</option>`;
   // Hidden fields keep the view (and sort) when the search or filters are changed.
   const keep = ['active', 'path', 'pending', 'assignee', 'sort', 'dir', 'group', 'provider', 'resolution', 'small', 'view'].filter((k) => params.has(k)).map((k) => html`<input type="hidden" name="${k}" value="${params.get(k) ?? ''}">`);
   const moreFilters = [f.status, f.confidence, f.category, f.customer, f.period].filter(Boolean).length;
@@ -87,7 +87,7 @@ export function discrepanciesPage(base: string, rows: DiscrepancyRow[], f: Filte
     const current = f.sort === key;
     const dir = current ? (f.dir === 'asc' ? 'desc' : 'asc') : defaultDir;
     const ariaSort = current ? (f.dir === 'asc' ? 'ascending' : 'descending') : null;
-    return { th: (cls = '') => html`<th class="${cls}"${ariaSort ? raw(` aria-sort="${ariaSort}"`) : ''}><a class="sort${current ? ' current' : ''}" href="${href({ sort: key, dir })}">${label}<span class="sort-mark" aria-hidden="true">${current ? (f.dir === 'asc' ? '▲' : '▼') : '↕'}</span><span class="sr">, sort ${dir === 'asc' ? 'ascending' : 'descending'}</span></a></th>` };
+    return { th: (cls = '') => html`<th class="${cls}"${ariaSort ? html` aria-sort="${ariaSort}"` : ''}><a class="sort${current ? ' current' : ''}" href="${href({ sort: key, dir })}">${label}<span class="sort-mark" aria-hidden="true">${current ? (f.dir === 'asc' ? '▲' : '▼') : '↕'}</span><span class="sr">, sort ${dir === 'asc' ? 'ascending' : 'descending'}</span></a></th>` };
   };
   const total = shown.length;
   const pageNo = extra.page ?? 1;
@@ -98,12 +98,12 @@ export function discrepanciesPage(base: string, rows: DiscrepancyRow[], f: Filte
   <p class="sub">Every billing difference Billconcile found, with what it is worth and what to do. ${view === 'close' ? 'These can still be fixed the normal way: soonest deadline first.' : view === 'confirm' ? 'These rest on the provider\'s rules or a heuristic: confirm with the provider before acting, or you may bill twice.' : view === 'pending' ? 'Decisions a member proposed, waiting for a second person to approve.' : ''}</p></div>
   <div class="toolbar"><a class="btn ghost" href="${base}/discrepancies.csv${query ? `?${query}` : ''}">Export these (CSV)</a><a class="btn ghost" href="${base}/charges.csv${f.period ? `?period=${encodeURIComponent(f.period)}` : ''}" title="Open, confirmed findings, proposed to bill or credit by hand after checking each against the contract">Charges to bill (CSV)</a></div>
 </header>
-<nav class="tabs" aria-label="Issue views"><ul>${tabs.map((t) => html`<li><a href="${t.href}"${t.key === view ? raw(' aria-current="page"') : ''}>${t.label}${t.count ? html` <span class="tab-count">${t.count}</span>` : ''}</a></li>`)}</ul></nav>
+<nav class="tabs" aria-label="Issue views"><ul>${tabs.map((t) => html`<li><a href="${t.href}"${t.key === view ? raw` aria-current="page"` : ''}>${t.label}${t.count ? html` <span class="tab-count">${t.count}</span>` : ''}</a></li>`)}</ul></nav>
 <form class="search" method="get" role="search" aria-label="Search and filter issues">
   ${keep}
   <label for="q" class="sr">Search issues</label>
   <input id="q" name="q" type="search" value="${f.q ?? ''}" placeholder="Search by customer, ID or description" maxlength="100">
-  <details class="more"${moreFilters ? raw(' open') : ''}><summary>Filters${moreFilters ? ` (${moreFilters})` : ''}</summary>
+  <details class="more"${moreFilters ? raw` open` : ''}><summary>Filters${moreFilters ? ` (${moreFilters})` : ''}</summary>
     <div class="filter-grid">
       <label>Status <select name="status">${opt('', f.status, 'Any')}${WORKFLOW.map((w) => opt(w, f.status, WORKFLOW_LABELS[w]))}</select></label>
       <label>Confidence <select name="confidence">${opt('', f.confidence, 'Any')}${['confirmed', 'potential', 'investigate'].map((s) => opt(s, f.confidence, s[0]!.toUpperCase() + s.slice(1)))}</select></label>
@@ -148,7 +148,7 @@ ${rows.length === 0 ? html`<p class="empty-note">${empty}</p>` : html`
     const u = urgency(d, now);
     const fixable = (d.recovery_action === 'resend' || d.recovery_action === 'cancel') && d.recovery_deadline && new Date(d.recovery_deadline) > now;
     return html`<tr class="${d.still_detected ? '' : 'gone'}">
-  ${extra.canEdit ? html`<td class="pick"><input type="checkbox" name="id" value="${d.id}" aria-label="Select: ${d.title}"${isActiveStatus(d.status) ? '' : raw(' disabled')}></td>` : ''}
+  ${extra.canEdit ? html`<td class="pick"><input type="checkbox" name="id" value="${d.id}" aria-label="Select: ${d.title}"${isActiveStatus(d.status) ? '' : raw` disabled`}></td>` : ''}
   <td class="issue"><a href="${base}/discrepancies/${d.id}">${d.title}</a><span class="issue-meta">${categoryLabel(d.category)} · ${period(d.period_start, d.period_end)}${d.dimension ? html` · <span class="mono">${d.dimension}</span>` : ''}${d.still_detected ? '' : ' · no longer detected'}</span></td>
   <td class="cust">${customerCell(base, d.customer, d.customer_name)}</td>
   <td class="num money">${exposure(d.impact_minor, digits, d.currency)}<br>${confidenceChip(d.confidence)}</td>
@@ -215,20 +215,22 @@ const EXPLAIN: Record<string, string> = {
   identifier_mismatch: 'Usage was sent under a different identifier from your records. It was billed, but retries under new identifiers can bill twice.',
   unmapped_customer: 'This customer has usage in your records but no matching customer at the billing provider.',
   not_in_ledger: 'The billing provider billed usage your records do not have.',
+  non_billable_usage: 'The billing provider billed usage your records hold but mark as not billable.',
   unexplained_difference: 'Your records and the billing provider disagree on the total, and no single event explains the difference.',
   invoice_quantity: 'The invoice bills a different quantity from what the billing provider itself counted.',
   pricing: 'The invoice charges a different amount from your plan\'s price for the same usage.',
   unbilled_overage: 'Usage above the customer\'s allowance appears on no invoice line.',
   missing_invoice: 'This customer has billable usage for the period but no invoice covers it.',
   duplicate_invoice: 'Two finalized invoices bill the same usage for the same period.',
+  unexpected_charge: 'An invoice carries a one-off charge that no plan describes.',
 };
 
 /** One line of the finding's history: when, what, who. */
 interface HistoryItem { at: Date; what: Raw | string; who?: string }
 
 export function discrepancyPage(base: string, d: DiscrepancyRow, history: { run_id: string; uploaded_at: Date; confidence: string; impact_minor: string | number | null; is_new: boolean }[], digits: number, csrf: string, canEdit: boolean,
-  assignees: { id: string; email: string }[] = [], comments: { id: string; body: string; created_at: Date; email: string | null }[] = [],
-  quick: { action: 'acknowledge' | 'assign-me' | null; userId?: string; requireSecond?: boolean; evidenceId?: string; now?: Date; events?: { action: string; detail: Record<string, unknown>; at: Date; actor_type: string; email: string | null }[] } = { action: null }): Raw {
+  assignees: { id: string; email: string }[] = [], comments: { id: string; body: string; created_at: Date; email: string | null; redacted_at?: Date | null }[] = [],
+  quick: { action: 'acknowledge' | 'assign-me' | null; userId?: string; canRedact?: boolean; requireSecond?: boolean; evidenceId?: string; now?: Date; events?: { action: string; detail: Record<string, unknown>; at: Date; actor_type: string; email: string | null }[] } = { action: null }): Raw {
   const now = quick.now ?? new Date();
   const confirm = !canEdit || !quick.action ? ''
     : quick.action === 'acknowledge'
@@ -347,7 +349,7 @@ export function discrepancyPage(base: string, d: DiscrepancyRow, history: { run_
       <label for="status">Status</label>
       <select id="status" name="status">${workflowOptions(workflowOf(d.status, d.resolution))}</select>
       <details class="workflow-defs"><summary>What each status means</summary><ul class="muted workflow-help">${WORKFLOW.map((w) => html`<li><b>${WORKFLOW_LABELS[w]}</b>: ${WORKFLOW_HELP[w]}</li>`)}</ul></details>
-      <details class="recovered-fields"${d.resolution ? raw(' open') : ''}><summary>Recording money recovered</summary>
+      <details class="recovered-fields"${d.resolution ? raw` open` : ''}><summary>Recording money recovered</summary>
       ${resolutionFields('d', d.resolution, d.recovered_ref)}
       <label for="recovered">The amount recovered (${d.currency.toUpperCase()})</label>
       <input id="recovered" name="recovered" inputmode="decimal" placeholder="${d.impact_minor === null ? '' : money(BigInt(d.impact_minor) < 0n ? -BigInt(d.impact_minor) : BigInt(d.impact_minor), digits, null)}">
@@ -360,11 +362,11 @@ export function discrepancyPage(base: string, d: DiscrepancyRow, history: { run_
   </section>
   <section class="panel" aria-labelledby="owner-h"><h2 id="owner-h">Assigned to</h2>
     ${canEdit ? html`<form method="post" action="${base}/discrepancies/${d.id}/assign" class="inline">${csrfField(csrf)}
-      <select name="assignee" aria-label="Assignee"><option value="">Nobody</option>${assignees.map((m) => html`<option value="${m.id}"${m.id === d.assignee_id ? raw(' selected') : ''}>${email(m.email)}</option>`)}</select><button class="btn ghost">Assign</button>
+      <select name="assignee" aria-label="Assignee"><option value="">Nobody</option>${assignees.map((m) => html`<option value="${m.id}"${m.id === d.assignee_id ? raw` selected` : ''}>${email(m.email)}</option>`)}</select><button class="btn ghost">Assign</button>
     </form>` : html`<p>${d.assignee_email ? email(d.assignee_email) : 'Nobody'}</p>`}
   </section>
   <section class="panel" aria-labelledby="comments"><h2 id="comments">Comments</h2>
-    ${comments.length ? html`<ol class="comments">${comments.map((k) => html`<li><p class="muted">${k.email ? email(k.email) : 'A former member'}, ${when(k.created_at)}</p><blockquote>${k.body}</blockquote></li>`)}</ol>` : html`<p class="muted">No comments yet.</p>`}
+    ${comments.length ? html`<ol class="comments">${comments.map((k) => html`<li><p class="muted">${k.email ? email(k.email) : 'A former member'}, ${when(k.created_at)}</p>${k.redacted_at ? html`<p class="muted"><i>${k.body}</i></p>` : html`<blockquote>${k.body}</blockquote>${quick.canRedact ? html`<form method="post" action="${base}/discrepancies/${d.id}/comments/${k.id}/redact" class="inline">${csrfField(csrf)}<button class="link danger" title="For personal information included by mistake: the comment stays, its text goes">Remove text</button></form>` : ''}`}</li>`)}</ol>` : html`<p class="muted">No comments yet.</p>`}
     ${canEdit ? html`<form method="post" action="${base}/discrepancies/${d.id}/comments" class="stack">${csrfField(csrf)}
       <label for="comment">Add a comment</label><textarea id="comment" name="body" maxlength="4000" rows="3" required></textarea>
       <button class="btn ghost">Comment</button>

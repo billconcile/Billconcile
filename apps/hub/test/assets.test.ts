@@ -72,3 +72,26 @@ describe('the hub\'s own fonts, stylesheet and artwork', () => {
     expect(account).not.toContain('<nav class="main"');
   });
 });
+
+describe('the stylesheet is cached and compressed', () => {
+  it('is immutable for a year at its current hash, an hour otherwise, and compressed only when asked', async () => {
+    const { CSS, CSS_VERSION } = await import('../src/assets.js');
+    const { brotliDecompressSync, gunzipSync } = await import('node:zlib');
+    const hub = await startHub();
+    const at = (q: string, enc?: string) => hub.app.request(`http://hub.test/static/hub.css${q}`, enc ? { headers: { 'Accept-Encoding': enc } } : {});
+    expect((await at(`?v=${CSS_VERSION}`)).headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect((await at('?v=0000000000')).headers.get('cache-control')).toBe('public, max-age=3600');
+    const plain = await at('');
+    expect(plain.headers.get('content-encoding')).toBeNull();
+    expect(await plain.text()).toBe(CSS);
+    const br = await at('', 'gzip, deflate, br');
+    expect(br.headers.get('content-encoding')).toBe('br');
+    expect(br.headers.get('vary')).toContain('Accept-Encoding');
+    expect(brotliDecompressSync(Buffer.from(await br.arrayBuffer())).toString()).toBe(CSS);
+    const gz = await at('', 'gzip');
+    expect(gz.headers.get('content-encoding')).toBe('gzip');
+    expect(gunzipSync(Buffer.from(await gz.arrayBuffer())).toString()).toBe(CSS);
+    // Pages are never compressed (BREACH): the login page answers in plain text whatever is accepted.
+    expect((await hub.app.request('http://hub.test/login', { headers: { 'Accept-Encoding': 'br, gzip' } })).headers.get('content-encoding')).toBeNull();
+  }, 60_000);
+});

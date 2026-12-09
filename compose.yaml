@@ -2,6 +2,8 @@
 #   cp .env.example .env            # optional: fill in what you need
 #   docker compose up -d --build    # or: podman compose up -d --build  (or podman-compose)
 # Then open http://localhost:8787. Without RESEND_API_KEY, sign-in links are printed in `docker compose logs hub`.
+# The hub is published on 127.0.0.1 only: other machines on your network cannot reach it. To serve it to others, put
+# a TLS proxy in front and set HUB_REMOTE_ACCESS=1 and an https HUB_BASE_URL (docs/deploy.md, "Remote access").
 # See docs/deploy.md.
 name: billconcile
 
@@ -31,12 +33,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # 127.0.0.1 by default: this machine only. HUB_PUBLISH_ADDRESS=0.0.0.0 publishes on every interface, which the
+    # hub refuses to serve without HUB_REMOTE_ACCESS=1 (it is passed in below).
     ports:
-      - "${HUB_PORT:-8787}:8787"
+      - "${HUB_PUBLISH_ADDRESS:-127.0.0.1}:${HUB_PORT:-8787}:8787"
     environment:
       DATABASE_URL: postgres://billconcile:${POSTGRES_PASSWORD:-billconcile-local}@db:5432/billconcile
       # Must be the address you open: forms from any other address are refused. Change it with HUB_PORT.
       HUB_BASE_URL: ${HUB_BASE_URL:-http://localhost:8787}
+      HUB_PUBLISH_ADDRESS: ${HUB_PUBLISH_ADDRESS:-127.0.0.1}
+      HUB_REMOTE_ACCESS: ${HUB_REMOTE_ACCESS:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       HUB_EMAIL_FROM: ${HUB_EMAIL_FROM:-}
       HUB_ENCRYPTION_KEY: ${HUB_ENCRYPTION_KEY:-}

@@ -12,13 +12,13 @@ import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { createConfirmToken, normalizeEmail, recentlyConfirmed, SESSION_IDLE_MS, userForEmail, type SignInPolicy } from '../auth.js';
-import { deleteAccount, endSessionById, identityOwner, SoleOwnerError, IdentityTakenError, linkIdentity, listIdentities, listSessions, securityEvent, securityHistory, unlinkIdentity } from '../account.js';
+import { AccountGoneError, deleteAccount, endSessionById, identityOwner, SoleOwnerError, IdentityTakenError, linkIdentity, listIdentities, listSessions, securityEvent, securityHistory, unlinkIdentity } from '../account.js';
 import { hashSecret, sha256 } from '../crypto.js';
 import { audit, HubError } from '../orgs.js';
 import { authenticationOptions, finishAuthentication, finishRegistration, listPasskeys, registrationOptions, removePasskey } from '../passkeys.js';
 import { authorizeUrl, finishOidc, OidcError, pkcePair, randomToken, type OidcProviderName } from '../oidc.js';
 import { accountPage, confirmPage } from '../views/account.js';
-import { clientAddress, meetsPolicy, safeNext, SESSION_COOKIE, type Env, type HubContext } from './shared.js';
+import { clientAddress, localRedirect, meetsPolicy, safeNext, SESSION_COOKIE, type Env, type HubContext } from './shared.js';
 import { signInAs } from './signin.js';
 import { boundedFetch } from '@billconcile/core';
 
@@ -86,15 +86,18 @@ export function registerAccountRoutes(h: HubContext): void {
   app.post('/account/delete', async (c) => {
     const user = requireUser(c);
     requireConfirmed(c, '/account');
-    const typed = String((await c.req.parseBody()).confirm ?? '').trim().toLowerCase();
+    const body = await c.req.parseBody();
+    const typed = String(body.confirm ?? '').trim().toLowerCase();
     if (typed !== user.email) return renderAccount(c, { error: 'Type your email address exactly to delete your account.' });
     try {
-      await deleteAccount(db, user.userId);
+      await deleteAccount(db, user.userId, { removeComments: body.remove_comments === '1' });
     } catch (err) {
       if (err instanceof SoleOwnerError) return renderAccount(c, { error: err.message });
+      if (err instanceof AccountGoneError) { deleteCookie(c, SESSION_COOKIE, { path: '/' }); return c.redirect('/login?deleted=1', 303); }
       throw err;
     }
-    log.info('account deleted', { id: c.get('requestId') });
+    // The account's random id (no email), so the erasure can be applied again after restoring an older backup.
+    log.info('account deleted', { id: c.get('requestId'), user: user.userId });
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
     return c.redirect('/login?deleted=1', 303);
   });
@@ -172,7 +175,7 @@ export function registerAccountRoutes(h: HubContext): void {
     if (purpose === 'signin') {
       const { userId, next } = await finishAuthentication(db, rp, 'signin', response as AuthenticationResponseJSON, now());
       await signInAs(h, c, userId, 'passkey');
-      return { redirect: next ?? '/' };
+      return { redirect: localRedirect(next) };
     }
     const { user, session } = signedInFor(c, purpose);
     if (purpose === 'register') {
@@ -184,7 +187,7 @@ export function registerAccountRoutes(h: HubContext): void {
     const { next } = await finishAuthentication(db, rp, 'confirm', response as AuthenticationResponseJSON, now(), { userId: user.userId, session });
     await usedPasskey(session);
     await securityEvent(db, user.userId, 'confirmed', { method: 'passkey' }, now());
-    return { redirect: next ?? '/' };
+    return { redirect: localRedirect(next) };
   }));
 
   // ---------------------------------------------------------------- OAuth flows (Google, Microsoft, single sign-on)
@@ -261,7 +264,7 @@ export function registerAccountRoutes(h: HubContext): void {
         try { await linkIdentity(db, userId, provider, id.subject, email, now()); } catch (err) { if (!(err instanceof IdentityTakenError)) throw err; }
       }
       await signInAs(h, c, userId, provider, { created });
-      return c.redirect(flow.next ?? '/', 303);
+      return c.redirect(localRedirect(flow.next), 303);
     });
   }
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Trust model: read-only billing access · Billconcile</title>
+  <title>Security and privacy: read-only billing access · Billconcile</title>
   <meta name="description" content="What Billconcile reads, what it never does, where your data goes, and how to check each claim yourself, instead of a certificate.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/src/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -19,22 +19,23 @@
         Billconcile
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#offer">Product</a>
-        <a href="/pricing/">Pricing</a>
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Verification</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
-        <a href="/providers/">Providers</a>
+        <a href="/trust/" aria-current="page">Security</a>
+        <a href="/pricing/">Pricing</a>
       </nav>
       <div class="site-actions">
         <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="btn btn-small" href="/try/">Try it</a>
+        <a class="btn btn-small" href="/start/">Get started</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
   </header>
   <main id="main" class="wrap article">
     <article class="prose">
-      <span class="label">Trust model</span>
+      <span class="label">Security and privacy</span>
       <h1>What Billconcile can touch, and how to check</h1>
       <div class="article-meta"><span>Updated December 2026</span></div>
 
@@ -43,6 +44,29 @@
 
       <h2 id="runs">Where it runs</h2>
       <p>The CLI runs on your machine or in your own CI job. It reads your usage export from disk and calls your billing provider directly with a key you provide. Nothing goes to a Billconcile service unless you upload a report to the hosted hub with <code>--upload</code>. Self-hosted use is free and MIT-licensed, so you can read and build every line that runs.</p>
+
+      <h2 id="data">What goes where</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Data</th><th scope="col">Where it is processed</th><th scope="col">Where it is sent</th></tr></thead>
+          <tbody>
+            <tr><td>Your usage export</td><td>Your machine or CI</td><td>Nowhere</td></tr>
+            <tr><td>Provider keys and database connection strings</td><td>Read from the environment</td><td>Only to that provider or database</td></tr>
+            <tr><td>Your provider’s usage totals and invoices</td><td>Your machine or CI, read with GET requests</td><td>Nowhere</td></tr>
+            <tr><td>Reports (findings, amounts, customer IDs, evidence lines)</td><td>Written to files or the terminal</td><td>To a hub, only with <code>--upload</code></td></tr>
+            <tr><td>Raw usage events behind a finding</td><td>Your machine or CI</td><td>To a hub, only with <code>--upload-evidence</code></td></tr>
+            <tr><td>Usage statistics about you</td><td colspan="2">None: the CLI has no telemetry or analytics</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="credentials">Credentials</h2>
+      <ul>
+        <li>Keys and connection strings are read from environment variables, never from the command line, and are never printed or written to reports. Error messages have Stripe keys redacted.</li>
+        <li>For Stripe, use a restricted key with read permissions. A live secret key (<code>sk_live_</code>) is always refused.</li>
+        <li>The recorder listens on 127.0.0.1. To listen on another interface it needs a control token, or an explicit choice to leave its control endpoints open.</li>
+        <li>The hub stores the secrets it must keep encrypted, and API tokens, sign-in links and sessions only as hashes (<a href="#hub">below</a>).</li>
+      </ul>
 
       <h2 id="reads">What it reads, and the limits enforced in code</h2>
       <ul>
@@ -84,6 +108,12 @@
         <li><strong>Retention and exit:</strong> reports are deleted after a retention period you set (30 days to 10 years; 400 by default). Admins can export everything as JSON and delete the organization.</li>
       </ul>
 
+      <h2 id="not-yet">What is not in place yet</h2>
+      <ul>
+        <li>No SOC 2 report or independent security audit. The automated checks that run on every change are listed in the <a href="/security/#checks">vulnerability disclosure policy</a>.</li>
+        <li>The Billconcile Stripe App is not yet published, so the hosted scan accepts restricted test-mode keys only.</li>
+      </ul>
+
       <h2 id="check">How to check it yourself</h2>
       <ul>
         <li>Read the code that enforces the read-only rules: <a href="https://github.com/billconcile/Billconcile/blob/main/packages/stripe/src/client.ts"><code>packages/stripe/src/client.ts</code></a> and <a href="https://github.com/billconcile/Billconcile/blob/main/packages/metronome/src/client.ts">the Metronome client</a>, each with tests.</li>
@@ -93,7 +123,7 @@
       </ul>
 
       <h2 id="report">Reporting a problem</h2>
-      <p>If you find a way Billconcile could write to a live account, leak a key or show one organization another’s data, please report it privately before publishing it, as <a href="https://github.com/billconcile/Billconcile/blob/main/SECURITY.md">SECURITY.md</a> in the repository describes.</p>
+      <p>If you find a way Billconcile could write to a live account, leak a key or show one organization another’s data, please report it privately before publishing it, as the <a href="/security/">vulnerability disclosure policy</a> describes.</p>
       <nav class="guide-next" aria-label="More"><a href="/docs/">Documentation</a><a href="/providers/">Provider matrix →</a></nav>
     </article>
   </main>
@@ -104,29 +134,36 @@
           <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Billconcile
         </a>
-        <p>Usage-based billing reconciliation. Open source, read-only, and it runs where your data is.</p>
+        <p>Billing testing and verification for usage-based software. Open source, read-only, and it runs where your data is.</p>
       </div>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#offer">What you get</a>
-          <a href="/pricing/">Pricing</a>
-          <a href="/try/">Try it</a>
+          <a href="/#testing">Billing testing</a>
+          <a href="/#verification">Billing verification</a>
+          <a href="/try/">Interactive demo</a>
           <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
         </div>
         <div>
-          <span class="foot-title">Learn</span>
-          <a href="/docs/">Docs</a>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/">Documentation</a>
           <a href="/guides/">Guides</a>
-          <a href="/guides/quick-start-stripe/">Quick start: Stripe</a>
-          <a href="/guides/usage-based-billing-reconciliation/">Reconciliation checklist</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+          <a href="https://github.com/billconcile/Billconcile/blob/main/CONTRIBUTING.md">Contributing</a>
         </div>
         <div>
           <span class="foot-title">Company</span>
-          <a href="/trust/" aria-current="page">Trust</a>
-          <a href="/privacy/">Privacy</a>
-          <a href="/support/">Support</a>
-          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+          <a href="/about/">About</a>
+          <a href="/trust/" aria-current="page">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
         </div>
       </nav>
       <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/billconcile/Billconcile/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Billconcile does not guarantee that every discrepancy is detected.</span></p>

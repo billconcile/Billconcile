@@ -23,7 +23,11 @@ npm run typecheck
 npm run lint
 npm test          # every unit test; the hub's run on an embedded Postgres, no setup needed
 npm run build     # the CLI, the hub and the GitHub Action bundle
+npm run test:integration -- --quick   # with Docker: the hub image, Postgres and stubbed providers, end to end
 ```
+
+`npm run test:integration` (without `--quick`) is the full end-to-end run for before a merge;
+[docs/testing/integration.md](docs/testing/integration.md) says how it works and how to add a test.
 
 - `packages/core` is the engine and has no provider code; adapters (`packages/stripe`, `packages/metronome`,
   `packages/providers`) turn a provider's answers into its inputs. `packages/cli` is the command line, `apps/hub` the

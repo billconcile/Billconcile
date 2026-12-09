@@ -1,0 +1,64 @@
+# Orb: documentation checks for the rules in docs/provider-rules.yaml. Format: README.md in this folder.
+provider: orb
+jobs:
+  - id: orb-ingest-events
+    kind: doc
+    schedule: weekly
+    urls:
+      - https://docs.withorb.com/api-reference/event/ingest-events
+    checks:
+      - rule: orb.duplicate_key
+        model: null
+        look_for: How many events are kept per idempotency_key.
+        expect: >-
+          "Exactly one event with a given idempotency key will be ingested" in one place and "At most one event with a
+          given idempotency key will be ingested" in another (as of 2026-12-08).
+        contradicted_if: Duplicates kept, or the key scoped to something narrower.
+      - rule: orb.identifier_scope
+        model: false
+        look_for: Whether the idempotency_key is unique per billable metric or across the account.
+        expect: No per-metric qualifier (as of 2026-12-08); the profile compares within each meter (a known model gap).
+        contradicted_if: Stated as per billable metric (the model gap would then close).
+      - rule: orb.future_skew
+        model: 5m
+        look_for: How far in the future an event timestamp may be.
+        expect: '"timestamp must conform to ISO 8601 and represent a timestamp at most 5 minutes in the future."'
+        contradicted_if: A limit other than 5 minutes.
+      - rule: orb.max_event_age
+        model: 3650d
+        look_for: How far back events are accepted (the account's grace period), and any documented default.
+        expect: >-
+          "the timestamp must be within the grace period set for your account" (stated for usage reported in
+          aggregate for a historical timeframe).
+        contradicted_if: A fixed limit or a documented default, which would move this rule from `account` to `provider-doc`.
+      - rule: orb.late_events
+        model: not_counted
+        look_for: What happens to an event dated before the grace period (refused at ingest), and what backfills allow.
+        contradicted_if: Late events accepted and billed on a later invoice.
+    last_result: { on: 2026-12-08, status: supports }
+
+  - id: orb-open-questions
+    kind: search
+    schedule: quarterly
+    sites: [docs.withorb.com]
+    look_for: Also find Orb's official changelog page (docs.withorb.com/changelog and /product-updates return 404).
+    checks:
+      - rule: orb.dedupe_window
+        model: null
+        look_for: How long idempotency keys are remembered.
+      - rule: orb.batch_atomic
+        model: false
+        look_for: Whether one invalid event refuses the whole ingest request.
+      - rule: orb.negative_quantities
+        model: false
+        look_for: Whether event properties used by a sum metric may be negative.
+      - rule: orb.max_identifier_length
+        model: null
+        look_for: A maximum length for idempotency_key.
+      - rule: orb.cancel_window
+        model: null
+        look_for: Amending or deprecating a single event after ingestion, and any time limit.
+      - rule: orb.late_arrival_grace
+        model: 0s
+        look_for: A documented default for the account's grace period.
+    last_result: { on: 2026-12-08, status: not_mentioned }

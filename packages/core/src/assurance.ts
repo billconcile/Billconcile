@@ -102,6 +102,11 @@ export interface NormalizedInvoiceLine {
   period?: Period;
   /** Provider price reference, e.g. a Stripe price ID. */
   priceRef?: string;
+  /**
+   * Where the line comes from, when the provider says: a subscription (its plan's prices) or a one-off charge added to
+   * the invoice by hand or by API (a Stripe invoice item, an OpenMeter manual line). Unknown when not set.
+   */
+  origin?: 'subscription' | 'one_off';
 }
 
 /** Layer 4: an invoice, normalized from any provider. */
@@ -131,6 +136,8 @@ export type DiscrepancyCategory =
   | 'customer_attribution'
   | 'delayed_usage'
   | 'not_in_ledger'
+  /** Billed usage your records hold but mark as not billable (billable = false: a failed job, internal traffic). */
+  | 'non_billable_usage'
   | 'unexplained_difference'
   | 'invoice_quantity'
   | 'pricing'
@@ -138,7 +145,9 @@ export type DiscrepancyCategory =
   | 'missing_invoice'
   | 'identifier_mismatch'
   | 'unmapped_customer'
-  | 'duplicate_invoice';
+  | 'duplicate_invoice'
+  /** A one-off charge on an invoice that no plan describes. */
+  | 'unexpected_charge';
 
 export type Confidence = 'confirmed' | 'potential' | 'investigate';
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
@@ -388,7 +397,7 @@ export function buildGroups(discrepancies: Discrepancy[], scope?: { key: string;
     const info = causeInfo(ds[0]!.cause);
     const customers = [...new Set(ds.map((d) => d.customer))];
     const total = (c: Confidence) => ds.filter((d) => d.confidence === c).reduce((s, d) => addMinor(s, (d.impact.amountMinor ?? 0)), 0);
-    const perEvent = ds[0]!.cause.startsWith('dropped:') || ['never_sent', 'retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'identifier_mismatch', 'not_in_ledger', 'shared_identifier'].includes(ds[0]!.cause);
+    const perEvent = ds[0]!.cause.startsWith('dropped:') || ['never_sent', 'retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'identifier_mismatch', 'not_in_ledger', 'billed_non_billable', 'shared_identifier'].includes(ds[0]!.cause);
     const n = perEvent ? ds.length : customers.length;
     // Counting customers already says how many: "2 customers have …", not "… across 2 customers".
     const who = customers.length === 1 ? ` (${customers[0]})` : perEvent ? ` across ${customers.length} customers` : '';

@@ -8,7 +8,10 @@ export type DecimalInput = string | number;
 export type RoundingMode = 'half_up' | 'half_even';
 
 export interface Tier {
-  /** Inclusive upper bound of this tier in units, or 'inf' for the final tier. */
+  /**
+   * Inclusive upper bound of this tier in units, or 'inf' for the final tier. A tier covers more than the previous
+   * tier's bound, up to and including its own, (previous, upTo]: fractional quantities fall in the tier that bound says.
+   */
   upTo: DecimalInput | 'inf';
   /** Price per unit within this tier. */
   unitPrice?: DecimalInput;
@@ -41,9 +44,17 @@ export type UsagePrice =
     };
 
 export interface PricingModel {
-  /** ISO currency code, lowercase (e.g. "usd"). */
+  /**
+   * Three lowercase letters: an ISO 4217 code ("usd") or a custom pricing unit ("cre" for prepaid credits). Not
+   * restricted to ISO codes: providers bill in their own units too (Metronome custom credit types, Orb custom pricing
+   * units). See docs/pricing-engine.md, "Currency codes".
+   */
   currency: string;
-  /** Digits in the currency's minor unit. Default 2. Use 0 for JPY etc. */
+  /**
+   * Digits in the currency's minor unit, 0–6. Default: as Stripe's API counts them (0 for JPY and the other
+   * zero-decimal currencies, 3 for BHD, JOD, KWD, OMR and TND, 2 for everything else; defaultMinorUnitDigits). Set it
+   * for a custom pricing unit, or for a provider that counts ISK, UGX, IQD or LYD as ISO 4217 does.
+   */
   minorUnitDigits?: number;
   /** Rounding applied when each line is converted to minor units. Default 'half_up'. */
   rounding?: RoundingMode;
@@ -61,7 +72,11 @@ export interface PricingModel {
 export interface CalculationInput {
   /** Aggregated usage for the billing period. */
   usage: DecimalInput;
-  /** Prepaid/promotional credit balance (major units) applied against the subtotal. Never produces a negative total. */
+  /**
+   * Prepaid/promotional credit balance (major units) applied against the subtotal. Never produces a negative total.
+   * The balance is rounded DOWN to whole minor units before it is applied: 10.009 USD of credit applies at most 10.00,
+   * so the credit applied never exceeds the balance (docs/pricing-engine.md, "Credit rounding").
+   */
   credits?: DecimalInput;
 }
 
@@ -101,6 +116,12 @@ export interface Invoice {
   creditsRemaining: string;
   total: string;
   totalMinor: number;
-  /** Usage charges (incl. tier flat fees) divided by total usage; null when usage is 0. */
+  /**
+   * Usage charges (usage and tier flat-fee lines, as rounded on the invoice; not the base fee, the minimum adjustment
+   * or credit) divided by totalUsage, the units CONSUMED, to 10 decimals; null when usage is 0. Free allowance and
+   * units over the cap count in the denominator at no charge, so this is what each consumed unit cost on average: the
+   * figure to compare with list price. Usage charges ÷ billableUnits is the price per charged unit instead.
+   * docs/pricing-engine.md, "Effective unit price", gives the reasons.
+   */
   effectiveUnitPrice: string | null;
 }

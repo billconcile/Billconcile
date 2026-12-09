@@ -5,8 +5,48 @@ follow [semantic versioning](https://semver.org/); before 1.0, a minor version m
 
 ## Unreleased
 
+### Security
+
+- **The hub serves this machine only, unless told otherwise.** It listens on `127.0.0.1` (it listened on every
+  interface before), and `compose.yaml` publishes it on `127.0.0.1` (it published on every interface). A local hub
+  also refuses requests for another host name (DNS rebinding). **Breaking:** a hub that other machines reach (Render,
+  a server behind a proxy, a tunnel) must now set `HUB_REMOTE_ACCESS=1`, which requires an https `HUB_BASE_URL`; it
+  refuses to start otherwise. `render.yaml` sets it. New: `HUB_HOST`, `HUB_PUBLISH_ADDRESS` (compose).
+- **Request limits.** API calls and uploads per project (whichever of its tokens is used), failed API tokens per
+  client address, and exports, hosted scans, settings and account changes per person or organization, with 429 and
+  `Retry-After`. Kept in Postgres and shared across hub processes (migration `036_rate_limit_counters.sql`); each can
+  be changed with `HUB_RATE_LIMIT_<NAME>`.
+- **The logger sanitizes every field.** Structured log fields are written only if their name is on an allowlist and
+  their value fits its kind; nested objects, arrays and errors are handled the same way. More credential formats are
+  recognized in error text (Resend, Google, Microsoft, JWTs, database URLs, private keys, Slack webhooks, encryption keys).
+- **Credential encryption.** Slack webhooks are now encrypted bound to their channel, like Stripe credentials;
+  `rotate-keys` rewrites older ones. A key that is not random enough is refused. At start, the hub says how many stored
+  credentials its keys cannot decrypt.
+- **Account deletion** runs in one transaction (a failure leaves everything as it was), and can also remove the text
+  of your comments. **Ownership transfer** (Settings → Ownership): an owner can now hand an organization to another
+  admin or member, which an owner must do before deleting their account. Admins can remove the text of a comment
+  that holds personal information. One owner per organization is now enforced by the database (migration
+  `037_account_privacy.sql`). Expired sign-in links are purged daily.
+- **Backups:** `scripts/backup/backup.sh` (encrypted, with a manifest and retention) and `scripts/backup/restore.sh`
+  (into an empty database, then `verify-restore`), tested end to end in CI. See `docs/security/BACKUP_AND_RECOVERY.md`.
+
 ### Changed
 
+- **Hub: a new look.** A tinted sidebar with Billing and Workspace groups, organization and account avatars, quieter
+  cards, small-caps labels over figures and tables, compact controls, and issue titles held to two lines in lists (the
+  issue's page shows it whole). Same pages, links, forms and print layout. "Sign out everywhere" moved off the sidebar
+  to the Account page, where it already was.
+- **Hub: the stylesheet loads faster.** Requested by its content hash, it is cached for a year as immutable, and it
+  is served compressed (Brotli or gzip). Pages are still never compressed, so a CSRF token is never compressed beside
+  text a request put on the page.
+
+- **Minor-unit digits default to the currency's** (`@billconcile/pricing-engine`: `defaultMinorUnitDigits`). A plan
+  without `minorUnitDigits` used 2 for every currency: a JPY plan was priced in hundredths of a yen while Stripe's
+  amounts are whole yen, a 100× false difference on every invoice. Now 0 for JPY and Stripe's other zero-decimal
+  currencies, 3 for BHD, JOD, KWD, OMR and TND, 2 otherwise (ISK and UGX too, as Stripe writes them; core's migration
+  table had UGX as 0). A value set on the plan still wins. One table now serves the engine, core and Stripe drift.
+- **Tier descriptions hold for fractional quantities:** `Tier 2 (over 100, up to 500)`, not `Tier 2 (101–500)`, which
+  misdescribed 100.5 units. Quantities and amounts are never written in exponent notation.
 - **Every report and export says what it is.** Markdown reports and the corrections summary end with a short notice:
   findings are differences between records, not a determination of what a customer owes
   (`DIAGNOSTIC_NOTICE` in `@billconcile/core`). The hub's CSV exports (findings, charges to bill, close) start with
@@ -23,6 +63,41 @@ follow [semantic versioning](https://semver.org/); before 1.0, a minor version m
   organization's only owner. Migration `035_account_deletion.sql`.
 - The hub's retention purge also removes failed-run messages and unusual-usage alerts past the organization's
   retention.
+- **One-off charges on invoices** (new category `unexpected_charge`): a Stripe invoice item or an OpenMeter manual line
+  on an invoice that bills your plan's usage is reported to investigate, with its amount. It may have been agreed (a
+  setup fee, services), so it is never counted as exposure.
+- **Billed usage your records mark as not billable** (new category `non_billable_usage`): an event your ledger holds
+  with `billable = false` (a failed job, internal traffic) that the provider counted is now a confirmed finding. It
+  was reported before as `not_in_ledger` to investigate, which said the event was missing from your records.
+- **`STRIPE_API_URL` and `METRONOME_API_URL`** send the CLI's Stripe or Metronome requests to another address (a proxy,
+  a local stand-in), as `ORB_API_URL` and `LAGO_API_URL` already do; the CLI says so on stderr. Both clients now
+  refuse an address that is not https (plain http only for localhost) before sending the key.
+- **Identifiers shared across meters** (Stripe and Metronome profiles, new meter setting `identifiersAcrossMeters`):
+  an event for another meter in the send log now takes its identifier, so a later event of this meter that repeats it
+  is reported as dropped (missing usage). Before, it was reported as billed but not in the ledger. Stripe's
+  account-wide identifiers are verified across customers, not yet across meters.
+- **Provider rules provenance table** (`docs/provider-rules.yaml`, `providerRules()` in `@billconcile/core`, `npm run
+  provenance`). One row per provider rule Billconcile models: the modelled value, the meter field that overrides it,
+  the verification level (experiment, provider source, provider docs, per account, none), the sources (recorded run,
+  documentation URL, repository at a commit) and the date last checked. Generated from the provider matrix; a test
+  fails when they disagree and when a rule claims evidence it does not carry. Documentation claims re-read on
+  2026-12-08.
+- **Provider check jobs** (`docs/provider-checks/`): scheduled jobs for an AI agent with web access that compare the
+  provider model with each provider's documentation, changelog and source (weekly, monthly, quarterly), with the URLs,
+  what to look for, the quote seen last, what would count as a contradiction, and a prompt and report format. Read
+  only, public pages only. A test fails when a rule has no job or a job states a value other than the one modelled.
+- **Identifier scope across meters** is now a matrix fact for every modelled provider. Stripe's
+  (`identifiersAcrossMeters: true`) is marked unknown: its docs give no scope and no probe has sent one identifier to
+  two meters. Lago, Orb, OpenMeter and Polar deduplicate across meters while their profiles compare within each meter;
+  each says so as a `model_gap`. Stripe's duplicate rule no longer says "account-wide", which was measured only across
+  customers on one meter.
+- **Pricing engine review** (`docs/pricing-engine.md`). Property-based tests (fast-check, dev only) compare thousands
+  of generated invoices with an independent exact oracle. `calculateInvoice` now checks its invariants on every
+  invoice (total = sum of lines, total never negative, credit applied ≤ credit available, billable ≤ capped ≤ total
+  usage) and throws instead of returning a broken one.
+- `npm run test:reference`: a detection-accuracy suite that injects billing faults into synthetic PostHog,
+  Trigger.dev and QuestDB usage and scores the findings against an independent billing oracle
+  (`docs/testing/reference-workloads.md`).
 
 ## 0.2.0
 

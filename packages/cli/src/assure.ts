@@ -61,7 +61,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     const env = io.env ?? process.env;
     // One Metronome client for the run, created on first use (only with --allow-live-read; reads only).
     let metronomeClient: MetronomeClient | undefined;
-    const metronomeClientFor = () => (metronomeClient ??= new MetronomeClient(env.METRONOME_API_TOKEN ?? env.METRONOME_BEARER_TOKEN, { ...(io.metronomeFetch ? { fetch: io.metronomeFetch } : {}), allowLiveRead: Boolean(opts.allowLiveRead) }));
+    const metronomeClientFor = () => (metronomeClient ??= makeMetronomeClient(io, Boolean(opts.allowLiveRead)));
     const metronomeMetric = opts.metronomeMetric ?? (dim ? Object.values(dim.plans).map((p) => file.plans[p]?.metronome?.billableMetric).find(Boolean) : file.plans[planName!]?.metronome?.billableMetric);
     const earlyWarnings: string[] = [];
     // Several meters on Metronome: each value's plan has its own billable metric, which may sum its own property.
@@ -577,12 +577,30 @@ function writeCorrections(dir: string, report: AssuranceReport, file: TestFile, 
   return `Corrections pack: ${join(dir, 'CORRECTIONS.md')} (${n} correction${n === 1 ? '' : 's'}, ${pack.manual.length} by hand, ${pack.toConfirm.length} to confirm first; nothing was sent)\n`;
 }
 
+/**
+ * Another address for a provider's API (STRIPE_API_URL, METRONOME_API_URL), as for Lago, Orb or OpenMeter: a proxy, or
+ * a local stand-in in tests. The client checks it (https, or http to localhost only). Said on stderr when set, so a
+ * run never reads from somewhere unexpected without a word.
+ */
+export function providerAddress(io: Io, provider: string, name: string): { baseUrl?: string } {
+  const v = (io.env ?? process.env)[name]?.trim();
+  if (!v) return {};
+  io.stderr(`Using ${provider} at ${v} (${name}).\n`);
+  return { baseUrl: v };
+}
+
 /** Stripe client from STRIPE_SECRET_KEY. Live keys need allowLiveRead and are GET-only (see StripeClient). */
 export function makeStripeClient(io: Io, allowLiveRead: boolean): StripeClient {
   const env = io.env ?? process.env;
-  const client = new StripeClient(env.STRIPE_SECRET_KEY ?? env.STRIPE_API_KEY, { ...(io.fetch ? { fetch: io.fetch } : {}), allowLiveRead });
+  const client = new StripeClient(env.STRIPE_SECRET_KEY ?? env.STRIPE_API_KEY, { ...(io.fetch ? { fetch: io.fetch } : {}), ...providerAddress(io, 'Stripe', 'STRIPE_API_URL'), allowLiveRead });
   if (client.mode === 'live-read') io.stderr('Reading LIVE Stripe data, read-only: only GET requests are sent.\n');
   return client;
+}
+
+/** Metronome client from METRONOME_API_TOKEN. Every token counts as live: it needs allowLiveRead (see MetronomeClient). */
+export function makeMetronomeClient(io: Io, allowLiveRead: boolean): MetronomeClient {
+  const env = io.env ?? process.env;
+  return new MetronomeClient(env.METRONOME_API_TOKEN ?? env.METRONOME_BEARER_TOKEN, { ...(io.metronomeFetch ? { fetch: io.metronomeFetch } : {}), ...providerAddress(io, 'Metronome', 'METRONOME_API_URL'), allowLiveRead });
 }
 
 export type { AssureOptions } from './assure-options.js';

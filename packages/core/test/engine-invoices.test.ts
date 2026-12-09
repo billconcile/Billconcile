@@ -288,3 +288,38 @@ describe('checkInvoices: discounts, credits and what is not compared', () => {
 function draft(units: number): Draft {
   return { category: 'delayed_usage', cause: 'late_not_invoiced', confidence: 'potential', customer: 'a', key: `late${units}`, title: 'late', expected: '0', actual: '0', measure: 'units', units: new D(units), evidence: [] };
 }
+
+describe('checkInvoices: one-off charges no plan describes', () => {
+  const oneOff = line({ id: 'il_extra', kind: 'other', quantity: undefined, amountMinor: 2500, description: 'Priority support', origin: 'one_off' });
+  const drafts = (invoices: NormalizedInvoice[]) => check(base({ invoices }), { ledger: { a: 10 }, billed: { a: 10 } }).ctx.drafts.map(plain);
+
+  it('is reported to investigate, with its size, when it sits on an invoice that bills this plan\'s usage', () => {
+    const found = drafts([inv({ lines: [line({}), oneOff] })]).filter((d) => d.category === 'unexpected_charge');
+    expect(found).toEqual([{
+      category: 'unexpected_charge', confidence: 'investigate', customer: 'a', key: 'one-off:in_1:il_extra', cause: 'one_off_charge',
+      title: 'Invoice in_1 carries a one-off charge of 25.00 USD ("Priority support") that no plan describes',
+      expected: '0', actual: '2500', measure: 'amount_minor', amountMinor: -2500,
+      method: 'the line\'s own amount: a charge added outside the subscription, which no plan prices',
+      evidence: [{ kind: 'invoice', ref: 'in_1/il_extra', detail: 'Priority support: 25.00 USD, not from the subscription' }],
+    }]);
+  });
+
+  it('is not reported for subscription lines of other prices, lines of unknown origin, credits given by hand, or invoices without this plan\'s usage', () => {
+    const otherPrice = line({ id: 'il_other', kind: 'other', amountMinor: 900, origin: 'subscription' });
+    const unknown = line({ id: 'il_unknown', kind: 'other', amountMinor: 900 });
+    const handCredit = line({ id: 'il_credit', kind: 'other', amountMinor: -500, origin: 'one_off' });
+    expect(drafts([inv({ lines: [line({}), otherPrice, unknown, handCredit] })]).filter((d) => d.category === 'unexpected_charge')).toEqual([]);
+    expect(drafts([inv({ lines: [line({})] }), inv({ id: 'in_2', lines: [oneOff] })]).filter((d) => d.category === 'unexpected_charge')).toEqual([]);
+  });
+});
+
+describe('the plan counts in the currency\'s minor unit by default', () => {
+  it('a JPY plan without minorUnitDigits compares whole yen with whole yen: no false 100× difference', () => {
+    // 1,000 units at 3 yen: Stripe's line is 3000 (yen, zero-decimal). The plan used to count 300000 hundredths of a yen.
+    const yen = { name: 'yen', model: { currency: 'jpy', usage: { type: 'per_unit' as const, unitPrice: '3' } } };
+    const { ctx, totals } = check(base({ plan: yen, invoices: [inv({ currency: 'jpy', lines: [line({ quantity: '1000', amountMinor: 3000 })] })] }), { ledger: { a: 1000 }, billed: { a: 1000 } });
+    expect(ctx.drafts).toEqual([]);
+    expect(totals.get('a')).toBe(3000);
+    expect(ctx.toMajor(3000)).toBe('3000');
+  });
+});

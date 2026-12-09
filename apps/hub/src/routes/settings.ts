@@ -2,7 +2,7 @@
 import { CONFIDENCE_MEANING, DIAGNOSTIC_NOTICE } from '@billconcile/core';
 import { type Context } from 'hono';
 import { membershipsOf, normalizeEmail, ROLE_RANK, type Role } from '../auth.js';
-import { addMember, addSlackChannel, audit, deleteOrganization, listChannels, listProjectMonitoring, removeChannel, setExpectedInterval, createProject, createToken, HubError, listMembers, listProjects, listTokens, revokeToken, parseAccessUntil, setMateriality, setRetention, updateMember, checkAuditChain, parseAlertRule, setChannelRule, setMemberAlertRule } from '../orgs.js';
+import { addMember, addSlackChannel, audit, deleteOrganization, transferOwnership, listChannels, listProjectMonitoring, removeChannel, setExpectedInterval, createProject, createToken, HubError, listMembers, listProjects, listTokens, revokeToken, parseAccessUntil, setMateriality, setRetention, updateMember, checkAuditChain, parseAlertRule, setChannelRule, setMemberAlertRule } from '../orgs.js';
 import { coverageByProject, COVERAGE_DAYS } from '../coverage.js';
 import { disconnectStripe, finishStripeConnect, saveStripeKey, setScanSchedule, runHostedScan, startStripeConnect, takeStripeConnectState } from '../hosted-scan.js';
 import { auditLog, auditLogAfter, applyMaterialityRule } from '../queries.js';
@@ -91,6 +91,17 @@ export function registerSettingsRoutes(h: HubContext): void {
       ...(onlyAlerts && body.alerts !== undefined ? { alerts: body.alerts === 'on' } : {}),
       ...(onlyAlerts && body.digest !== undefined ? { digest: body.digest === 'on' } : {}),
     });
+    return c.redirect(`/o/${a.m.orgId}/settings`, 303);
+  });
+
+  // Ownership moves to another member (the owner becomes an admin): an owner's account can then be deleted, and an
+  // organization is never left without one. Confirmed session, and the organization's name typed out.
+  app.post('/o/:org/settings/transfer-ownership', async (c) => {
+    const a = await orgAccess(c, 'owner');
+    confirmed(c, a.m.orgId);
+    const body = await c.req.parseBody();
+    if (String(body.confirm ?? '').trim() !== a.m.orgName) throw new HubError('Type the organization\'s name exactly to transfer ownership');
+    await transferOwnership(db, a.m.orgId, a.user.userId, String(body.user ?? ''));
     return c.redirect(`/o/${a.m.orgId}/settings`, 303);
   });
 
@@ -330,7 +341,8 @@ export function registerSettingsRoutes(h: HubContext): void {
     const body = await c.req.parseBody();
     if (String(body.confirm ?? '').trim() !== a.m.orgName) throw new HubError('Type the organization\'s name exactly to delete it');
     await deleteOrganization(db, a.m.orgId);
-    log.info('organization deleted', { id: c.get('requestId') });
+    // The organization's id (no name), so the deletion can be applied again after restoring an older backup.
+    log.info('organization deleted', { id: c.get('requestId'), org: a.m.orgId });
     return c.redirect('/', 303);
   });
 

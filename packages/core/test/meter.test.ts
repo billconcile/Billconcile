@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_METER, processEvents, type MeterConfig, type UsageEvent } from '../src/index.js';
+import { DEFAULT_METER, METER_PROFILES, processEvents, type MeterConfig, type UsageEvent } from '../src/index.js';
 
 const meter: MeterConfig = { ...DEFAULT_METER, eventName: 'api_call' };
 const period = { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' };
@@ -19,6 +19,27 @@ describe('processEvents', () => {
     const r = processEvents(meter, [ev('a'), ev('a'), ev('b', { idempotencyKey: 'k' }), ev('c', { idempotencyKey: 'k' })], period);
     expect(statuses(r)).toEqual(['counted', 'duplicate', 'counted', 'duplicate']);
     expect(r.outcomes[3]!.duplicateOf).toBe('b');
+  });
+
+  it('with identifiersAcrossMeters, an event of another meter takes its identifier first', () => {
+    const across: MeterConfig = { ...meter, identifiersAcrossMeters: true };
+    const events = [
+      ev('run_1', { eventName: 'task_runs', receivedAt: '2026-01-10T00:00:01Z' }),
+      ev('compute_1', { idempotencyKey: 'run_1', quantity: 12, receivedAt: '2026-01-10T00:00:02Z' }),
+      ev('compute_2', { quantity: 5, receivedAt: '2026-01-10T00:00:03Z' }),
+    ];
+    const r = processEvents(across, events, period);
+    expect(statuses(r)).toEqual(['rejected', 'duplicate', 'counted']);
+    expect(r.outcomes[1]!.message).toMatch(/already used by an event for meter "task_runs".*account-wide/);
+    expect(r.usageByCustomer).toEqual({ cus_a: '5' });
+    // Without it (the default), identifiers are compared within the meter only.
+    expect(statuses(processEvents(meter, events, period))).toEqual(['rejected', 'counted', 'counted']);
+  });
+
+  it('the stripe and metronome profiles treat identifiers as account-wide', () => {
+    expect(METER_PROFILES.stripe.identifiersAcrossMeters).toBe(true);
+    expect(METER_PROFILES.metronome.identifiersAcrossMeters).toBe(true);
+    expect(METER_PROFILES.lago.identifiersAcrossMeters).toBeUndefined();
   });
 
   it('dedupes in ARRIVAL order, not input order', () => {

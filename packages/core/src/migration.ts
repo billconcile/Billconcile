@@ -20,6 +20,7 @@
 import { formatMinorUnits } from './labels.js';
 import { createHash } from 'node:crypto';
 import { Decimal } from 'decimal.js';
+import { defaultMinorUnitDigits } from '@billconcile/pricing-engine';
 import type { NormalizedInvoice, NormalizedInvoiceLine, Period } from './assurance.js';
 import { ConfigError } from './config.js';
 import { minorToMajor } from './price-drift.js';
@@ -111,13 +112,8 @@ export interface MigrationOptions {
   minorUnitDigits?: number;
 }
 
-const ZERO_DECIMAL = new Set(['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']);
-const THREE_DECIMAL = new Set(['bhd', 'jod', 'kwd', 'omr', 'tnd']);
 /** Minor-unit digits as Stripe counts them (its zero- and three-decimal currencies); two for everything else. */
-export function currencyDigits(currency: string): number {
-  const c = currency.toLowerCase();
-  return ZERO_DECIMAL.has(c) ? 0 : THREE_DECIMAL.has(c) ? 3 : 2;
-}
+export const currencyDigits = defaultMinorUnitDigits;
 
 const ms = (iso: string) => Date.parse(iso);
 const overlaps = (p: Period, q: Period) => ms(p.start) < ms(q.end) && ms(p.end) > ms(q.start);

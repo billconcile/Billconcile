@@ -152,3 +152,12 @@ describe('invoices', () => {
     expect(calls[0]!.query.get('starting_on')).toBe(JAN.start);
   });
 });
+
+describe('the Metronome address (baseUrl, METRONOME_API_URL)', () => {
+  it('takes https, or plain http to this machine only', () => {
+    expect(() => new MetronomeClient('tok', { allowLiveRead: true, baseUrl: 'http://metronome.example.com' })).toThrow(MetronomeSafetyError);
+    expect(() => new MetronomeClient('tok', { allowLiveRead: true, baseUrl: 'http://metronome.example.com' })).toThrow(/must use https/);
+    expect(() => new MetronomeClient('tok', { allowLiveRead: true, baseUrl: 'http://127.0.0.1:9000/' })).not.toThrow();
+    expect(() => new MetronomeClient('tok', { allowLiveRead: true, baseUrl: 'https://metronome-proxy.example.com' })).not.toThrow();
+  });
+});

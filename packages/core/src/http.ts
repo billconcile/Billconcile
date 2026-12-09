@@ -44,6 +44,19 @@ export class HttpResponseTooLargeError extends Error {
   }
 }
 
+/**
+ * The API address, checked: https, or plain http only to this machine (a local stand-in), so the key is never sent
+ * unencrypted over a network. Returns it without a trailing slash; `fail` makes the client's own safety error.
+ */
+export function apiBase(provider: string, base: string, fail: (message: string) => Error): string {
+  const b = base.replace(/\/+$/, '');
+  let url: URL;
+  try { url = new URL(b); } catch { throw fail(`${provider} address "${b}" is not a URL`); }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw fail(`The ${provider} address must use https (plain http only for localhost), so the key is never sent unencrypted.`);
+  return b;
+}
+
 /** Per-attempt limit (to the end of the body) and the limit for one call with all its retries and waits. */
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const DEFAULT_DEADLINE_MS = 180_000;

@@ -23,7 +23,7 @@ certification or penetration-test report; it is built and run by one developer. 
 | Area | Control | Where |
 |---|---|---|
 | Tenant isolation | Postgres row-level security on every organization's table; the app role owns no table; queries for an organization run inside `db.tenant()`. Another organization's objects are "not found". | `apps/hub/src/db.ts`; `apps/hub/test/hub.test.ts`, `legal-safeguards.test.ts` |
-| Credentials at rest | Slack webhooks and hosted-scan Stripe credentials encrypted with AES-256-GCM (authenticated), bound to their row, key outside the database, rotation supported. Never returned; shown as a hint. | `apps/hub/src/secrets.ts`, `rotate.ts` |
+| Credentials at rest | Slack webhooks and hosted-scan Stripe credentials encrypted with AES-256-GCM (authenticated), bound to their row (Slack webhooks since December 2026; older ones are rewritten by rotation), key outside the database, low-entropy keys refused, rotation supported, a startup check of what the keys can read. Never returned; shown as a hint. | `apps/hub/src/secrets.ts`, `rotate.ts`; `docs/security/KEY_MANAGEMENT.md` |
 | Secrets stored as hashes | Sessions, sign-in links, API tokens, device ids | `apps/hub/src/crypto.ts`, `auth.ts` |
 | Authentication | Email link (single use, 15 min), passkeys, Google, Microsoft, single sign-on; no passwords. Organizations can require passkeys or SSO and shorter sessions. | `apps/hub/src/routes/` |
 | Sessions | HttpOnly, SameSite=Lax, Secure cookies; 7 days idle, 30 days maximum; list and end sessions; new-device emails | `apps/hub/src/auth.ts`, `account.ts` |
@@ -35,21 +35,26 @@ certification or penetration-test report; it is built and run by one developer. 
 | SSRF | Outgoing requests only to fixed hosts (Stripe, Google, Microsoft, WorkOS, Resend) or Slack webhook URLs matching `hooks.slack.com/services/…` | `notify.ts`, `oidc.ts` |
 | Webhooks | WorkOS webhooks verified by HMAC-SHA256 with a 5-minute window and replay protection | `ee/workos.ts`, `ee/sso.ts` |
 | Uploads | Size limits per route; reports and evidence packs validated and hash-checked | `routes/api.ts`, `reports.ts`, `evidence.ts` |
-| Sign-in abuse | Database-backed rate limits per email and per IP address (hashed) | `ratelimit.ts` |
-| Logging | Request ids, routes, statuses, durations. Error text has credentials, emails and URLs removed. | `log.ts`; `legal-safeguards.test.ts` |
+| Abuse | Database-backed limits shared by every hub process: sign-in per email and IP address; API calls and uploads per project (all its tokens together); failed API tokens per IP address; exports, scans, settings and account changes per person or organization. 429 with Retry-After. Keys hashed. | `ratelimit.ts`; `ratelimit.test.ts` |
+| Network exposure | Listens on 127.0.0.1 by default; Docker Compose publishes on 127.0.0.1 only; serving other machines needs `HUB_REMOTE_ACCESS=1` with an https address; a local hub refuses other Host names (DNS rebinding) | `config.ts`, `listen.ts`, `compose.yaml`; `network-binding.test.ts` |
+| Logging | Request ids, routes, statuses, durations. Every structured field passes an allowlist at the logger (others are written as `[redacted]`); error text has credentials, emails and URLs removed. | `log.ts`; `log.test.ts`, `legal-safeguards.test.ts` |
 | Errors | Visitors see a reference id only | `app.ts` |
 | Audit | Append-only, hash-chained audit log per organization, checked daily | `orgs.ts`, migration 025 |
-| Retention and deletion | Per-organization retention with a daily purge; export and deletion of an organization; deletion of your own account | `orgs.ts`, `routes/settings.ts`, `account.ts` |
+| Retention and deletion | Per-organization retention with a daily purge; export and deletion of an organization; ownership transfer; deletion of your own account in one transaction, with a documented matrix of what stays | `orgs.ts`, `routes/settings.ts`, `account.ts`; `account-deletion.test.ts`, `docs/security/ACCOUNT_DELETION_MATRIX.md` |
 | Transport | HTTPS required in production; HSTS | `config.ts`, `app.ts` |
 | Supply chain | gitleaks, Semgrep, `npm audit` (blocking), osv-scanner, Trivy on the image, Renovate; signed npm packages | `SECURITY.md` |
 | Container | Non-root user, no package manager, security updates at build | `apps/hub/Dockerfile` |
 
 ## Known limits
 
-- The read API and report uploads have size limits but no per-token request-rate limit yet.
 - The encryption key is an environment variable on the hosting platform, not in a key management service.
 - One person operates the service: no separation of duties, and no on-call rotation.
-- Backups follow the database provider's restore window.
+- Backups: the database provider's restore window, plus encrypted backups and a restore check the operator can run
+  (`docs/security/BACKUP_AND_RECOVERY.md`); the backup scripts are tested in CI, but a restore of the hosted
+  service's own backups has not yet been recorded.
+- Request limits are counted per fixed window with the previous window weighted in: waiting for a window boundary does
+  not reset them, but a client whose earlier requests all came just before a boundary can, in the worst case, get
+  close to (not reach) twice the limit within one window length.
 
 ## Reporting a vulnerability
 

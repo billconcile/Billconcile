@@ -114,36 +114,62 @@ export async function unlinkIdentity(db: Db, userId: string, provider: IdentityP
   return (await db.system((tx) => tx.query('delete from user_identities where user_id = $1 and provider = $2 and subject = $3 returning 1', [userId, provider, subject]))).length > 0;
 }
 
-/** Deleting an account would leave an organization without an owner: it must be deleted, or get another owner, first. */
+/** Deleting an account would leave an organization without an owner: it must be transferred, or deleted, first. */
 export class SoleOwnerError extends Error {
   constructor(readonly orgNames: string[]) {
-    super(`You are the only owner of ${orgNames.join(', ')}. Make someone else an owner there, or delete the organization, before deleting your account.`);
+    super(`You are the owner of ${orgNames.join(', ')}. Transfer ownership to another member (Settings → Members), or delete the organization, before deleting your account.`);
   }
 }
 
+/** What a deleted account's comments become, when its author asks for their text to go too. */
+export const REMOVED_BY_AUTHOR = '[Comment removed: its author deleted their account.]';
+
+export interface DeleteAccountOptions {
+  /** Also take the text out of every comment they wrote (the comments stay, without author or text). */
+  removeComments?: boolean;
+}
+
 /**
- * Deletes a person's account for good (a data-subject erasure request they can make themselves): their user row
- * and, with it, their memberships, sessions, passkeys, linked identities, known devices and security history; and
- * any sign-in links still addressed to their email. What they did inside organizations stays, without them: statuses,
- * comments and sign-offs keep their text with the author cleared, and the audit log keeps its entries (it is
- * append-only and hash-chained) under the account's random id, which no longer leads to an email address.
- * Refused while they are the only owner of an organization (SoleOwnerError).
+ * Deletes a person's account for good (a data-subject erasure request they can make themselves), in one
+ * transaction: if any step fails, nothing is deleted and no audit entry is written. What goes and what stays is
+ * listed table by table in docs/security/ACCOUNT_DELETION_MATRIX.md:
+ *   - deleted: the user row (their email) and, with it, memberships, sessions (so every browser is signed out),
+ *     passkeys, linked identities, known devices, sign-ins in progress, Stripe connections in progress and their
+ *     security history; and sign-in links still addressed to their email;
+ *   - kept without them: what they did inside organizations (statuses, sign-offs, reviews, assignments, tokens and
+ *     channels they created) keeps its text with the person cleared; comments too, unless they ask for the text to
+ *     go (removeComments); the audit log keeps its entries (append-only, hash-chained) under the account's random id,
+ *     which no longer leads to an email address.
+ * Refused while they own an organization (SoleOwnerError): ownership is transferred or the organization deleted
+ * first. The organizations they belong to are locked while this runs, so a transfer to them cannot cross it.
  */
-export async function deleteAccount(db: Db, userId: string): Promise<{ organizationsLeft: number }> {
-  const memberships = await membershipsOf(db, userId);
-  const soleOwned = await db.system((tx) => tx.query<{ name: string }>(
-    `select o.name from memberships m join organizations o on o.id = m.org_id
-      where m.user_id = $1 and m.role = 'owner'
-        and not exists (select 1 from memberships x where x.org_id = m.org_id and x.role = 'owner' and x.user_id <> $1)
-      order by o.name`, [userId]));
-  if (soleOwned.length) throw new SoleOwnerError(soleOwned.map((r) => r.name));
-  // Each organization records that the member left, before the row that names them goes.
-  await auditEveryOrg(db, userId, 'member.account_deleted');
-  await db.system(async (tx) => {
-    const [u] = await tx.query<{ email: string }>('select email from users where id = $1', [userId]);
-    if (!u) return;
+export async function deleteAccount(db: Db, userId: string, options: DeleteAccountOptions = {}): Promise<{ organizationsLeft: number; commentsRemoved: number }> {
+  return db.system(async (tx) => {
+    const [u] = await tx.query<{ email: string }>('select email from users where id = $1 for update', [userId]);
+    if (!u) throw new AccountGoneError();
+    // Every organization they are in (auditor access past its end included), locked first, in the order
+    // transferOwnership locks them, so a transfer either finishes before this reads the roles or waits for it.
+    await tx.query('select id from organizations where id in (select org_id from memberships where user_id = $1) order by id for update', [userId]);
+    // Then their memberships, read and locked in a new statement. The membership row must be locked too: when a lock
+    // wait ends, Postgres re-reads only the rows a statement locks, so a role read through an unlocked join would be
+    // the one from before a transfer made this person the owner, and the deletion would leave an organization with
+    // no owner (seen on Postgres: account-deletion.test.ts, "a transfer racing ...").
+    const orgs = await tx.query<{ org_id: string; name: string; role: string }>(
+      'select m.org_id, o.name, m.role from memberships m join organizations o on o.id = m.org_id where m.user_id = $1 order by o.name for update of m', [userId]);
+    const owned = orgs.filter((o) => o.role === 'owner');
+    if (owned.length) throw new SoleOwnerError(owned.map((o) => o.name));
+    // Each organization records that the member left, in the same transaction as the deletion.
+    for (const o of orgs) await audit(tx, o.org_id, { type: 'user', id: userId }, 'member.account_deleted', userId, options.removeComments ? { commentsRemoved: true } : {});
+    const removed = options.removeComments
+      ? await tx.query("update finding_comments set body = $2, redacted_at = now() where user_id = $1 and redacted_at is null returning 1", [userId, REMOVED_BY_AUTHOR])
+      : [];
     await tx.query('delete from login_tokens where email = $1', [u.email]);
     await tx.query('delete from users where id = $1', [userId]);
+    return { organizationsLeft: orgs.length, commentsRemoved: removed.length };
   });
-  return { organizationsLeft: memberships.length };
+}
+
+/** The account was already deleted (a second request, or another browser). */
+export class AccountGoneError extends Error {
+  constructor() { super('This account no longer exists'); }
 }

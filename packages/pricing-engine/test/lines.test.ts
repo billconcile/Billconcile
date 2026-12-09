@@ -29,9 +29,9 @@ describe('invoice lines', () => {
   it('graduated: one line per tier used, numbered from 1, flat fees on their own line with their tier', () => {
     const inv = calculateInvoice(usd({ type: 'graduated', tiers: [{ upTo: 10, unitPrice: '1', flatFee: '2' }, { upTo: 'inf', unitPrice: '0.5', flatFee: '3' }] }), { usage: '14' });
     expect(inv.lines).toStrictEqual([
-      { kind: 'usage', description: 'Tier 1 (1–10): 10 units × 1', quantity: '10', unitPrice: '1', tier: 1, amount: '10.00', amountMinor: 1000, exactAmount: '10' },
+      { kind: 'usage', description: 'Tier 1 (up to 10): 10 units × 1', quantity: '10', unitPrice: '1', tier: 1, amount: '10.00', amountMinor: 1000, exactAmount: '10' },
       { kind: 'tier_flat_fee', description: 'Tier 1 flat fee', tier: 1, amount: '2.00', amountMinor: 200, exactAmount: '2' },
-      { kind: 'usage', description: 'Tier 2 (11+): 4 units × 0.5', quantity: '4', unitPrice: '0.5', tier: 2, amount: '2.00', amountMinor: 200, exactAmount: '2' },
+      { kind: 'usage', description: 'Tier 2 (over 10): 4 units × 0.5', quantity: '4', unitPrice: '0.5', tier: 2, amount: '2.00', amountMinor: 200, exactAmount: '2' },
       { kind: 'tier_flat_fee', description: 'Tier 2 flat fee', tier: 2, amount: '3.00', amountMinor: 300, exactAmount: '3' },
     ]);
     // Tier flat fees are usage charges: they count in the effective unit price.
@@ -41,10 +41,10 @@ describe('invoice lines', () => {
   it('volume: the tier that holds the total prices every unit, with its range', () => {
     const tiers = [{ upTo: 10, unitPrice: '1' }, { upTo: 'inf' as const, unitPrice: '0.5', flatFee: '3' }];
     expect(calculateInvoice(usd({ type: 'volume', tiers }), { usage: '14' }).lines).toStrictEqual([
-      { kind: 'usage', description: 'Volume tier 2 (11+) applied to all 14 units × 0.5', quantity: '14', unitPrice: '0.5', tier: 2, amount: '7.00', amountMinor: 700, exactAmount: '7' },
+      { kind: 'usage', description: 'Volume tier 2 (over 10) applied to all 14 units × 0.5', quantity: '14', unitPrice: '0.5', tier: 2, amount: '7.00', amountMinor: 700, exactAmount: '7' },
       { kind: 'tier_flat_fee', description: 'Volume tier 2 flat fee', tier: 2, amount: '3.00', amountMinor: 300, exactAmount: '3' },
     ]);
-    expect(calculateInvoice(usd({ type: 'volume', tiers }), { usage: '4' }).lines[0]!.description).toBe('Volume tier 1 (1–10) applied to all 4 units × 1');
+    expect(calculateInvoice(usd({ type: 'volume', tiers }), { usage: '4' }).lines[0]!.description).toBe('Volume tier 1 (up to 10) applied to all 4 units × 1');
   });
 
   it('minimum and credit lines', () => {

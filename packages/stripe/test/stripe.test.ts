@@ -178,3 +178,42 @@ describe('billconcile stripe probe (CLI)', () => {
     expect(t.out.join('')).toMatch(/✗ duplicate_identifier[\s\S]*predicted 10, Stripe recorded 20/);
   });
 });
+
+describe('the Stripe address (baseUrl, STRIPE_API_URL)', () => {
+  const KEY = 'sk_test_51AddressRuleKey000000000000000000000000000000000000';
+  const seen: string[] = [];
+  const fetch: FetchLike = async (url) => { seen.push(url); return { status: 200, text: async () => '{"object":"list","data":[],"has_more":false,"livemode":false}' }; };
+
+  it('takes https, or plain http to this machine only, before any request', () => {
+    for (const bad of ['http://stripe.example.com', 'http://10.0.0.5:12111', 'ftp://localhost', 'not a url']) {
+      expect(() => new StripeClient(KEY, { baseUrl: bad, fetch })).toThrow(StripeSafetyError);
+    }
+    expect(() => new StripeClient(KEY, { baseUrl: 'http://stripe.example.com', fetch })).toThrow(/must use https/);
+    expect(seen).toEqual([]);
+  });
+
+  it('sends requests to the address given, without a trailing slash', async () => {
+    for (const ok of ['https://stripe-proxy.example.com/', 'http://127.0.0.1:12111', 'http://localhost:12111', 'http://[::1]:12111']) {
+      await new StripeClient(KEY, { baseUrl: ok, fetch }).request('GET', '/v1/prices');
+    }
+    expect(seen).toEqual(['https://stripe-proxy.example.com/v1/prices', 'http://127.0.0.1:12111/v1/prices', 'http://localhost:12111/v1/prices', 'http://[::1]:12111/v1/prices']);
+  });
+
+  it('the CLI reads STRIPE_API_URL, says so, and refuses a plain-http address elsewhere', async () => {
+    const ex = (f: string) => new URL(`../../../examples/revenue-assurance/${f}`, import.meta.url).pathname;
+    const args = ['assure', '-c', ex('billing.yml'), '--ledger', ex('ledger.csv'), '--start', '2026-01-01T00:00:00Z', '--end', '2026-02-01T00:00:00Z', '--stripe-usage', '--meter', 'mtr_1'];
+    const run = async (address: string) => {
+      let err = '';
+      const code = await main(args, { stdout: () => {}, stderr: (s) => { err += s; }, color: false, env: { STRIPE_SECRET_KEY: KEY, STRIPE_API_URL: address }, fetch });
+      return { code, err };
+    };
+    const bad = await run('http://stripe.example.com');
+    expect(bad.code).toBe(2);
+    expect(bad.err).toMatch(/must use https/);
+    seen.length = 0;
+    const local = await run('http://127.0.0.1:12111');
+    expect(local.err).toContain('Using Stripe at http://127.0.0.1:12111 (STRIPE_API_URL).');
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((u) => u.startsWith('http://127.0.0.1:12111/v1/'))).toBe(true);
+  });
+});

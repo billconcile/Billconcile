@@ -4,7 +4,7 @@ import { deleteCookie } from 'hono/cookie';
 import { createLoginToken, endAllSessions, endSession, normalizeEmail, redeemLoginToken } from '../auth.js';
 import { auditEveryOrg, securityEvent } from '../account.js';
 import { confirmSignInPage, loginPage } from '../views/pages.js';
-import { type Env, type HubContext, SESSION_COOKIE, safeNext, clientAddress } from './shared.js';
+import { type Env, type HubContext, SESSION_COOKIE, safeNext, localRedirect, clientAddress } from './shared.js';
 import { deviceHashOf, startSession, userAgentOf } from './signin.js';
 
 export const SIGNIN_FAILURES: Record<string, string> = {
@@ -38,9 +38,11 @@ export function registerAuthRoutes(h: HubContext): void {
 
   app.post('/login', async (c) => {
     const body = await c.req.parseBody();
-    const email = normalizeEmail(typeof body.email === 'string' ? body.email : '');
+    const typed = typeof body.email === 'string' ? body.email : '';
+    const email = normalizeEmail(typed);
     const next = safeNext(typeof body.next === 'string' ? body.next : undefined);
-    if (!email) return login(c, { error: 'Enter a valid email address.', next }, 400);
+    // The address goes back in the field (escaped by html``), so a typo is corrected, not typed again.
+    if (!email) return login(c, { error: 'Enter a valid email address.', next, email: typed.trim() }, 400);
     const ip = clientAddress(c, Boolean(cfg.trustProxy));
     const t = now();
     // Same answer whether or not the address exists or was throttled: no account enumeration.
@@ -75,10 +77,10 @@ export function registerAuthRoutes(h: HubContext): void {
     if (result.kind === 'confirmed') {
       // A confirmation link opened in the browser it was sent from: this session is confirmed, nothing else changes.
       await securityEvent(db, result.userId, 'confirmed', { method: 'email' }, now());
-      return c.redirect(next ?? '/', 303);
+      return c.redirect(localRedirect(next), 303);
     }
     await startSession(h, c, { userId: result.userId, session: result.session, method: 'email', deviceHash, created: result.created });
-    return c.redirect(next ?? '/', 303);
+    return c.redirect(localRedirect(next), 303);
   });
 
   app.post('/logout', async (c) => {

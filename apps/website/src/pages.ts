@@ -36,4 +36,10 @@ export const pages: Record<string, string> = {
   trust: here('trust/index.html'),
   privacy: here('privacy/index.html'),
   support: here('support/index.html'),
+  start: here('start/index.html'),
+  architecture: here('architecture/index.html'),
+  about: here('about/index.html'),
+  security: here('security/index.html'),
+  changelog: here('changelog/index.html'),
+  roadmap: here('roadmap/index.html'),
 };

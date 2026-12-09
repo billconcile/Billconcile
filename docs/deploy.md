@@ -48,8 +48,8 @@ BILLCONCILE_HUB_URL=http://localhost:8787 BILLCONCILE_HUB_TOKEN=bck_... \
 | Upgrade after `git pull` | `docker compose up -d --build` (migrations run at start) |
 | Stop, keeping the data | `docker compose down` |
 | Delete everything, data included | `docker compose down -v` |
-| Back up | `docker compose exec -T db pg_dump -U billconcile -Fc billconcile > hub-$(date +%F).dump` |
-| Restore into an empty stack | `docker compose exec -T db pg_restore -U billconcile -d billconcile --no-owner < hub-….dump` |
+| Back up (encrypted, verified on restore) | `scripts/backup/backup.sh`: see `docs/security/BACKUP_AND_RECOVERY.md` |
+| Restore into a new database, and check it | `scripts/backup/restore.sh`: same document |
 | psql | `docker compose exec db psql -U billconcile` |
 
 Notes:
@@ -58,12 +58,41 @@ Notes:
   health check in `compose.yaml` covers it.
 - Port 8787 taken? Set both `HUB_PORT=8788` and `HUB_BASE_URL=http://localhost:8788` in `.env`. The hub accepts
   forms only from `HUB_BASE_URL`, so signing in fails with "This form was sent from another site" if they differ.
-- The database is not published on a host port. Only the hub reaches it.
-- To make it reachable from other machines, put a TLS proxy in front (Caddy, nginx, a Cloudflare Tunnel), set
-  `HUB_BASE_URL` to its `https://` address and `HUB_TRUST_PROXY=1`, and set the email and encryption values. An
-  https address makes the hub refuse to start without them.
-- For a quick look without Postgres: `docker run --rm -p 8787:8787 billconcile-hub` uses the embedded database
-  in `/data` (lost when the container goes, unless you mount a volume there).
+- The hub is published on `127.0.0.1` only (`HUB_PUBLISH_ADDRESS`, default `127.0.0.1`): other machines on your
+  network cannot reach it. The database is not published on a host port at all. Only the hub reaches it.
+- To make it reachable from other machines, see "Remote access" below. Publishing on another address without it
+  makes the hub refuse to start.
+- For a quick look without Postgres: `docker run --rm -p 127.0.0.1:8787:8787 billconcile-hub` uses the embedded
+  database in `/data` (lost when the container goes, unless you mount a volume there). Keep the `127.0.0.1:`: a bare
+  `-p 8787:8787` publishes on every interface, and the hub warns about it at start.
+- Run natively (`npm run hub`), the hub listens on `127.0.0.1` (`HUB_HOST`).
+
+### Remote access
+
+A hub that other machines reach (a server, a reverse proxy on the same machine, a tunnel for a demo) is a different
+mode, and the hub must be told so. It refuses to start when its `HUB_BASE_URL` is not on this machine, when
+`HUB_HOST` is not a loopback address, or when compose publishes it beyond `127.0.0.1`, unless `HUB_REMOTE_ACCESS=1`.
+With `HUB_REMOTE_ACCESS=1`:
+
+- `HUB_BASE_URL` must be `https://`. The hub does not terminate TLS itself: put a TLS-terminating reverse proxy in
+  front (Caddy, nginx, a load balancer, Render, a Cloudflare Tunnel) and let only it reach the hub's port. An https
+  address also makes the hub require `DATABASE_URL`, `RESEND_API_KEY`, `HUB_EMAIL_FROM` and `HUB_ENCRYPTION_KEY`,
+  so sign-in links go by email, never to a log. (`HUB_DEV_EMAIL_TO_LOG=1` is still allowed outside
+  `NODE_ENV=production`, for a private demo through a tunnel: only whoever reads the hub's output can then sign in.)
+- Set `HUB_TRUST_PROXY=1` when exactly one proxy appends `X-Forwarded-For` (rate limits use the client address).
+- The hub logs a warning at start saying it is reachable from other machines.
+- Every page needs a session and every API call a token, whatever the mode: remote access changes who can reach the
+  hub, never what it lets them do without signing in.
+
+| Setup | Settings |
+|---|---|
+| Docker on a server, TLS proxy on the same host | `HUB_REMOTE_ACCESS=1`, `HUB_BASE_URL=https://hub.example.com`, keep `HUB_PUBLISH_ADDRESS=127.0.0.1`; the proxy forwards to `127.0.0.1:8787` |
+| Docker, proxy on another host | as above, and `HUB_PUBLISH_ADDRESS` set to the private address the proxy reaches; firewall the port to the proxy |
+| Native, proxy on the same host | `HUB_REMOTE_ACCESS=1`, `HUB_BASE_URL=https://…`; `HUB_HOST` stays `127.0.0.1` |
+| Render | `render.yaml` sets `HUB_REMOTE_ACCESS=1`; Render terminates TLS |
+
+A local hub (no `HUB_REMOTE_ACCESS`) also refuses requests whose `Host` is not its own address or a loopback name,
+so a web page on another site cannot reach it by pointing its domain at `127.0.0.1` (DNS rebinding).
 
 ---
 
@@ -82,8 +111,9 @@ Resend. Turn on MFA on each (roadmap L9).
 3. Neon's free plan suspends an idle database and counts compute hours. The hub queries it at least every 15
    minutes (missed-run checks), so the database is rarely idle. Check compute use after the first week, and move
    to a paid plan if it nears the free allowance.
-4. Backups: Neon keeps a short point-in-time restore window. A paid plan keeps a longer one. Also take your own
-   copy now and then: `pg_dump -Fc "$DATABASE_URL" > hub-$(date +%F).dump`.
+4. Backups: Neon keeps a short point-in-time restore window (its length depends on the plan: check it in Neon's
+   settings, and record it in `docs/security/BACKUP_AND_RECOVERY.md`). Also take your own encrypted copies with
+   `scripts/backup/backup.sh` and restore one into a scratch database on a schedule: same document.
 
 ### 2.2 Resend (email)
 
@@ -151,7 +181,8 @@ the connection then comes from Render's proxy too.
 | Deploy | Push to the default branch. The hub redeploys only when the hub or its packages change |
 | Logs | Render → billconcile-hub → Logs (JSON lines, with no emails, report contents or secrets) |
 | Roll back | Render → Events → Rollback. Migrations only go forward: a rollback runs older code on the newer schema. Before rolling back past a deploy that added a migration, read that migration: added tables and columns are harmless to older code, changed constraints may not be |
-| Shell (key rotation) | Render → Shell: `node apps/hub/dist/rotate-keys.js` |
+| Shell (key rotation) | Render → Shell: `node apps/hub/dist/rotate-keys.js` (`docs/security/KEY_MANAGEMENT.md`) |
+| Backups and restore checks | `docs/security/BACKUP_AND_RECOVERY.md` |
 | Uptime alert | Point an uptime checker (Better Stack, UptimeRobot, free tiers) at `https://hub.<your domain>/healthz` |
 
 ### 2.8 What it costs

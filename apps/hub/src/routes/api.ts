@@ -9,25 +9,40 @@ import { alertAfterIngest, recordFailure } from '../alerts.js';
 import { type DiscrepancyRow, type RunRow, causes, getDiscrepancy, getRun, listDiscrepancies, listRuns, overview, exposure, workflowOf } from '../queries.js';
 import { causeInfo } from '@billconcile/core';
 import { causeTitle } from '../views/pages.js';
-import { type HubContext, type Env } from './shared.js';
+import { clientAddress, TooManyRequests, type HubContext, type Env } from './shared.js';
 import { exactMinor } from '@billconcile/core';
 
 export function registerApiRoutes(h: HubContext): void {
-  const { app, cfg, db, log, now, notifier, filtersFrom } = h;
+  const { app, cfg, db, log, now, notifier, filtersFrom, limiters } = h;
   // ---------------------------------------------------------------- API (project tokens)
 
+  /**
+   * The token's project, within its limits (ratelimit.ts): a client address that keeps sending wrong tokens is
+   * refused for a while before any token is looked up, and every call counts against the token's project, so more
+   * tokens for one project are no way around its limit. Nothing about the token itself is kept.
+   */
   const tokenAuth = async (c: Context<Env>) => {
-    const h = c.req.header('Authorization') ?? '';
-    const m = /^Bearer (\S+)$/.exec(h);
+    const address = `ip:${clientAddress(c, Boolean(cfg.trustProxy))}`;
+    const blocked = await limiters.apiAuthFailures.check(address, now());
+    if (!blocked.allowed) throw new TooManyRequests(blocked.retryAfterS, 'Too many requests with a missing or invalid API token from this address. Wait and try again.');
+    const header = c.req.header('Authorization') ?? '';
+    const m = /^Bearer (\S+)$/.exec(header);
     const auth = m ? await authenticateApiToken(db, m[1]!, now()) : null;
     // 401: who is asking is not known (no token, a wrong or a revoked one). 403 is for a known token that may not do this.
-    if (!auth) throw new HubError('Missing or invalid API token (Authorization: Bearer bck_...)', 401);
+    if (!auth) {
+      await limiters.apiAuthFailures.hit(address, now());
+      throw new HubError('Missing or invalid API token (Authorization: Bearer bck_...)', 401);
+    }
+    const r = await limiters.apiRead.hit(`project:${auth.projectId}`, now());
+    if (!r.allowed) throw new TooManyRequests(r.retryAfterS, 'Too many API requests for this project. Wait and try again.');
     return auth;
   };
   /** Uploads need a token that may write; read-only tokens (dashboards, the MCP server) are refused. */
   const writeAuth = async (c: Context<Env>) => {
     const auth = await tokenAuth(c);
     if (auth.scope !== 'write') throw new HubError('This token is read-only: uploads need a token that can upload (Settings → API tokens)', 403);
+    const r = await limiters.apiUpload.hit(`project:${auth.projectId}`, now());
+    if (!r.allowed) throw new TooManyRequests(r.retryAfterS, 'Too many uploads for this project this hour. Wait and try again.');
     return auth;
   };
 

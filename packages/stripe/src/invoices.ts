@@ -32,6 +32,8 @@ interface StripeLine {
   pricing?: { price_details?: { price?: string | { id: string } } | null } | null;
   price?: string | { id: string } | null;
   proration?: boolean;
+  /** Older API versions: `subscription` or `invoiceitem`. */
+  type?: string;
   parent?: {
     type?: string;
     subscription_item_details?: { proration?: boolean; subscription?: string | null } | null;
@@ -111,6 +113,9 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
     else if (proration) warnings.push(`Invoice ${inv.id} line ${l.id} is a proration; prorations are not compared.`);
     else if (base) kind = 'base_fee';
     const quantity = l.quantity_decimal ?? (l.quantity == null ? undefined : String(l.quantity));
+    // A subscription's line, or a one-off invoice item (added by hand or by API): the engine checks one-off charges.
+    const parentType = l.parent?.type ?? (l.type === 'invoiceitem' ? 'invoice_item_details' : l.type === 'subscription' ? 'subscription_item_details' : undefined);
+    const origin = parentType === 'invoice_item_details' ? 'one_off' as const : parentType === 'subscription_item_details' ? 'subscription' as const : undefined;
     return {
       id: l.id,
       kind,
@@ -119,6 +124,7 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
       amountMinor: exactMinor(l.amount, `Stripe invoice ${inv.id} line ${l.id}`),
       ...(l.period ? { period: { start: iso(l.period.start), end: iso(l.period.end) } } : {}),
       ...(price ? { priceRef: price } : {}),
+      ...(origin ? { origin } : {}),
     };
   });
   const discounts = sum(inv.total_discount_amounts);

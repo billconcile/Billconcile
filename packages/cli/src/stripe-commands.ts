@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import { ConfigError, loadTestFile } from '@billconcile/core';
 import { checkStripeDrift, formatDrafts, formatDrift, formatProbe, formatScan, formatWebhookChecks, importStripePlans, listStripeDrafts, mergeImport, parseImportArg, runStripeProbe, runWebhookChecks, scanStripe, scanToReports, StripeApiError, StripeClient, StripeImportError, StripeSafetyError, WebhookTargetError, type ImportSpec, type PayloadKeys } from '@billconcile/stripe';
-import { makeStripeClient } from './assure.js';
+import { makeStripeClient, providerAddress } from './assure.js';
 import { hubRequest, hubTarget } from './hub-client.js';
 import { EXIT, nowOf, type Io } from './io.js';
 
@@ -65,7 +65,7 @@ export function registerStripeCommands(program: Command, io: Io, defaultConfig: 
     .option('--json', 'print the result as JSON')
     .action(async (opts: { timeout: string; minWait: string; keep?: boolean; json?: boolean }) => {
       const env = io.env ?? process.env;
-      const client = new StripeClient(env.STRIPE_SECRET_KEY ?? env.STRIPE_API_KEY, io.fetch ? { fetch: io.fetch } : {});
+      const client = new StripeClient(env.STRIPE_SECRET_KEY ?? env.STRIPE_API_KEY, { ...(io.fetch ? { fetch: io.fetch } : {}), ...providerAddress(io, 'Stripe', 'STRIPE_API_URL') });
       const result = await runStripeProbe(client, {
         timeoutSeconds: Number(opts.timeout),
         minWaitSeconds: Number(opts.minWait),

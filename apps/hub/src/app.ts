@@ -6,7 +6,8 @@
  * - Cookies are HttpOnly, SameSite=Lax, Secure in production. Every form POST carries a CSRF token derived
  *   from the session, and must come from this origin.
  * - Strict Content-Security-Policy: no scripts; styles, fonts and images from this origin only. The pages that use passkeys (sign-in,
- *   Account, confirm) run one script, /static/passkey.js, from this origin; no other page may run any.
+ *   Account, confirm) run one script, /static/passkey.js, from this origin; no other page may run any. The policy,
+ *   directive by directive: contentSecurityPolicy() below and docs/security/HTML_RENDERING.md.
  * - Sign-in: email link, passkey, Google, Microsoft or single sign-on (routes/auth.ts, routes/account.ts).
  *   Sensitive actions need a confirmation in the last 10 minutes; organizations can require passkeys or single
  *   sign-on and a shorter session lifetime (routes/shared.ts).
@@ -23,15 +24,16 @@ import type { Db } from './db.js';
 import { errorText, type Logger } from './log.js';
 import type { Mailer } from './mail.js';
 import { safeEqual, uuid } from './crypto.js';
-import { CSS, FAVICON_SVG, FONTS, LACE_SVG } from './assets.js';
+import { CSS, CSS_BR, CSS_GZIP, CSS_VERSION, FAVICON_SVG, FONTS, LACE_SVG } from './assets.js';
 import { sessionUser } from './auth.js';
 import { HubError } from './orgs.js';
 import { type StripeAppConfig } from './hosted-scan.js';
 import type { FetchLike as StripeFetch } from '@billconcile/stripe';
 import { type FetchImpl } from './notify.js';
 import { layout } from './views/html.js';
-import { errorPage } from './views/pages.js';
-import { makeHubContext, NeedsConfirmation, RedirectToLogin, safeNext, SESSION_COOKIE, SignInRequired, type Env } from './routes/shared.js';
+import { errorPage, SERVER_FAULTS, serverErrorPage } from './views/pages.js';
+import { makeHubContext, NeedsConfirmation, RedirectToLogin, safeNext, SESSION_COOKIE, SignInRequired, TooManyRequests, type Env } from './routes/shared.js';
+import type { RateLimits } from './ratelimit.js';
 import { registerAccountRoutes } from './routes/account.js';
 import { signInRequiredPage } from './views/account.js';
 import type { OidcClient, OidcFetch } from './oidc.js';
@@ -84,14 +86,68 @@ export interface HubConfig {
    * configured. Without it single sign-on and directory sync are off (enterprise.ts).
    */
   enterprise?: Enterprise;
+  /**
+   * HUB_SSO_REDIRECT_ORIGINS: origins a meta refresh may go to besides this hub's paths and the WorkOS API (a WorkOS
+   * custom authentication domain). Every other refresh target is dropped (views/html.ts, safeRefresh).
+   */
+  ssoRedirectOrigins?: string[];
   /** HUB_SSO_EVERY_PLAN=1: single sign-on for every organization, whatever its plan (a self-hosted hub with an enterprise licence). */
   ssoEveryPlan?: boolean;
+  /** Request limits (HUB_RATE_LIMIT_<NAME>); the defaults in ratelimit.ts otherwise. */
+  rateLimits?: RateLimits;
+  /**
+   * Host names the hub answers to. Set for a local-only hub (server.ts): its base URL's host and the loopback names,
+   * so a web page elsewhere cannot reach it through DNS rebinding. Unset: any host (remote deployments, tests).
+   */
+  allowedHosts?: string[];
+}
+
+/**
+ * Which request limit (ratelimit.ts) a signed-in page request falls under, and whose count it is ("user" or the organization in the path),
+ * or null for requests that are not limited here (pages, sign-in, the API, which limits itself).
+ */
+export function classifyRequest(method: string, path: string): { limit: 'export' | 'scan' | 'admin' | 'account' | 'write'; by: 'user' | 'org' } | null {
+  if (path.startsWith('/api/') || path.startsWith('/static/')) return null;
+  if (method === 'GET') {
+    if (/^\/o\/[^/]+\/(p\/[^/]+\/[^/]+\.csv|audit\.csv|settings\/export)$/.test(path)) return { limit: 'export', by: 'user' };
+    if (/^\/o\/[^/]+\/p\/[^/]+\/evidence\/[^/]+\/(pack\.md|events\.csv)$/.test(path)) return { limit: 'export', by: 'user' };
+    return null;
+  }
+  if (method !== 'POST') return null;
+  if (/^\/o\/[^/]+\/settings\/projects\/[^/]+\/scan$/.test(path) || /^\/o\/[^/]+\/p\/[^/]+\/sample$/.test(path)) return { limit: 'scan', by: 'org' };
+  if (/^\/o\/[^/]+\/settings(\/|$)/.test(path)) return { limit: 'admin', by: 'user' };
+  if (/^\/(account|confirm|logout-all)(\/|$)/.test(path)) return { limit: 'account', by: 'user' };
+  if (/^\/o\//.test(path) || path === '/onboarding') return { limit: 'write', by: 'user' };
+  return null;
 }
 
 /** The first stack frame in the hub's own code, as file:line:column. */
 function thrownAt(err: Error): string | undefined {
   const frame = err.stack?.split('\n').slice(1).find((l) => !l.includes('node_modules') && !l.includes('node:'));
   return /([^/\\(\s]+:\d+:\d+)\)?$/.exec(frame ?? '')?.[1];
+}
+
+/**
+ * The Content-Security-Policy of every answer. Each directive, and why:
+ *   default-src 'none'         Anything not named below (objects, frames, media, workers, manifests) is refused.
+ *   script-src 'self'          Only on pages that set c.set('scripts', true) (sign-in, Account, confirm, sign-in
+ *                              required): /static/passkey.js. Never 'unsafe-inline' or 'unsafe-eval', so an injected
+ *                              <script> or on*= attribute does not run even if escaping were bypassed. Every other
+ *                              page has no script-src at all, so default-src 'none' refuses every script there.
+ *   connect-src 'self'         Same pages only: passkey.js posts to /auth/passkey/*.
+ *   require-trusted-types-for 'script'; trusted-types 'none'
+ *                              DOM sinks (innerHTML, eval, javascript: navigations) refuse strings, and no policy may
+ *                              be made to allow them. passkey.js uses none (textContent, location.assign of a path).
+ *   style-src, img-src, font-src 'self'   hub.css, the fonts, the favicon. No inline style attributes in pages.
+ *   form-action 'self' (+ Stripe's authorize origin when Connect Stripe is set up): forms post here only; the Stripe
+ *                              form redirects there. Single sign-on leaves by meta refresh instead (safeRefresh).
+ *   frame-ancestors 'none'     No page may be framed (clickjacking).
+ *   base-uri 'none'            An injected <base> cannot re-point relative links and form actions.
+ */
+export function contentSecurityPolicy(o: { scripts: boolean; formTargets: string[] }): string {
+  const scripts = o.scripts ? " script-src 'self'; connect-src 'self';" : '';
+  const forms = o.formTargets.map((t) => ` ${t}`).join('');
+  return `default-src 'none';${scripts} style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'${forms}; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
 }
 
 const PASSKEY_JS = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'static', 'passkey.js'), 'utf8');
@@ -111,9 +167,7 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
     // that redirects there, and browsers apply form-action to the redirect.
     // Single sign-on is not listed: WorkOS redirects on to each customer's identity provider, which no list can name,
     // so /sso/start answers with a page that moves on by meta refresh, which form-action does not govern.
-    const formTargets = [stripeAuthorizeOrigin].filter(Boolean).map((o) => ` ${o}`).join('');
-    const scripts = c.get('scripts') ? " script-src 'self'; connect-src 'self';" : '';
-    c.header('Content-Security-Policy', `default-src 'none';${scripts} style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'${formTargets}; frame-ancestors 'none'; base-uri 'none'`);
+    c.header('Content-Security-Policy', contentSecurityPolicy({ scripts: Boolean(c.get('scripts')), formTargets: [stripeAuthorizeOrigin].filter(Boolean) }));
     c.header('X-Content-Type-Options', 'nosniff');
     // No camera, microphone, location or payment APIs; and no cross-origin window or resource sharing (the hub loads
     // nothing from another origin, and Connect Stripe is a redirect, not a popup).
@@ -127,6 +181,19 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
     if (!c.req.path.startsWith('/static/')) c.header('Cache-Control', 'no-store');
     if (c.req.path !== '/healthz') log.info('request', { id: requestId, method: c.req.method, route: c.req.routePath, status: c.res.status, ms: Math.round(performance.now() - started) });
   });
+
+  // A local-only hub answers only to its own address and the loopback names: a page on another site that points its
+  // own domain at 127.0.0.1 (DNS rebinding) gets a refusal, not the dashboard. The health check is exempt: container
+  // health checks call it by address.
+  if (cfg.allowedHosts) {
+    const allowed = new Set(cfg.allowedHosts.map((x) => x.toLowerCase()));
+    app.use('*', async (c, next) => {
+      if (c.req.path === '/healthz') return next();
+      const host = (c.req.header('Host') ?? '').toLowerCase().replace(/:\d+$/, '');
+      if (!allowed.has(host)) return c.text('This hub answers only on its own address.', 421);
+      return next();
+    });
+  }
 
   // Health check for the host and the container: the process is up and the database answers. No session, no
   // details: a load balancer calls it every few seconds.
@@ -183,6 +250,21 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
     await next();
   });
 
+  // After the origin and CSRF checks, so a forged post from another site cannot use up someone's allowance.
+  // Request limits for signed-in people (ratelimit.ts): exports, scans, settings and account changes, and other
+  // changes, counted per person (or per organization for scans), so opening more sessions is no way around them.
+  // Sign-in and the API keep their own limits (routes/auth.ts, routes/api.ts).
+  app.use('*', async (c, next) => {
+    const user = c.get('user');
+    const kind = user ? classifyRequest(c.req.method, c.req.path) : null;
+    if (user && kind) {
+      const subject = kind.by === 'org' ? `org:${/^\/o\/([^/]+)/.exec(c.req.path)?.[1] ?? ''}` : `user:${user.userId}`;
+      const r = await h.limiters[kind.limit].hit(subject, now());
+      if (!r.allowed) throw new TooManyRequests(r.retryAfterS);
+    }
+    await next();
+  });
+
   app.onError((err, c) => {
     if (err instanceof RedirectToLogin) {
       // Back to the page asked for after signing in (a link from an alert): only this hub's own pages.
@@ -200,6 +282,10 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
     }
     if (err instanceof HubError) {
       if (err.status === 401) c.header('WWW-Authenticate', 'Bearer');
+      if (err instanceof TooManyRequests) {
+        c.header('Retry-After', String(err.retryAfterS));
+        log.warn('rate limited', { id: c.get('requestId'), route: c.req.routePath, status: 429 });
+      }
       if (c.req.path.startsWith('/api/')) return c.json({ error: err.message }, err.status);
       return c.html(layout({ title: 'Error' }, errorPage(err.status, err.message)), err.status);
     }
@@ -208,13 +294,14 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
     log.error('unhandled', { id: c.get('requestId'), route: c.req.routePath, error: err.name, message: errorText(err), at: thrownAt(err) });
     // An amount or a total past what a JSON integer holds exactly (2^53 - 1 minor units): refused, with the reason,
     // instead of being returned rounded. Reports are checked for this on upload, so only sums across runs get here.
+    // Past this point the answer is a 5xx: a fixed sentence and the request ID, never the error's message, stack or a
+    // database's words (they are in the log line above, through errorText).
     if (err instanceof MinorUnitRangeError) {
-      const message = `An amount on this page is larger than ${Number.MAX_SAFE_INTEGER} minor units and cannot be shown exactly, so it is not shown at all. Reference: ${c.get('requestId')}`;
-      if (c.req.path.startsWith('/api/')) return c.json({ error: message, requestId: c.get('requestId') }, 500);
-      return c.html(layout({ title: 'Error' }, errorPage(500, message)), 500);
+      if (c.req.path.startsWith('/api/')) return c.json({ error: `${SERVER_FAULTS.amount_too_large} Reference: ${c.get('requestId')}`, requestId: c.get('requestId') }, 500);
+      return c.html(layout({ title: 'Error' }, serverErrorPage('amount_too_large', c.get('requestId'))), 500);
     }
     if (c.req.path.startsWith('/api/')) return c.json({ error: 'internal error', requestId: c.get('requestId') }, 500);
-    return c.html(layout({ title: 'Error' }, errorPage(500, `Something went wrong. Reference: ${c.get('requestId')}`)), 500);
+    return c.html(layout({ title: 'Error' }, serverErrorPage('internal', c.get('requestId'))), 500);
   });
 
   app.get('/favicon.ico', (c) => {
@@ -224,7 +311,17 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
   });
 
   app.get('/static/passkey.js', (c) => { c.header('Content-Type', 'text/javascript; charset=utf-8'); c.header('Cache-Control', 'public, max-age=3600'); return c.body(PASSKEY_JS); });
-  app.get('/static/hub.css', (c) => { c.header('Content-Type', 'text/css; charset=utf-8'); c.header('Cache-Control', 'public, max-age=3600'); return c.body(CSS); });
+  app.get('/static/hub.css', (c) => {
+    c.header('Content-Type', 'text/css; charset=utf-8');
+    // Pages ask for it by its content's hash (?v=), so that address never changes meaning: a year, immutable. Without
+    // the current hash (a page from an older release, or none), an hour, as before.
+    c.header('Cache-Control', c.req.query('v') === CSS_VERSION ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
+    c.header('Vary', 'Accept-Encoding');
+    const accepts = c.req.header('Accept-Encoding') ?? '';
+    if (/\bbr\b/.test(accepts)) { c.header('Content-Encoding', 'br'); return c.body(new Uint8Array(CSS_BR)); }
+    if (/\bgzip\b/.test(accepts)) { c.header('Content-Encoding', 'gzip'); return c.body(new Uint8Array(CSS_GZIP)); }
+    return c.body(CSS);
+  });
   app.get('/static/guilloche.svg', (c) => { c.header('Content-Type', 'image/svg+xml'); c.header('Cache-Control', 'public, max-age=604800'); return c.body(LACE_SVG); });
   app.get('/static/fonts/:file', (c) => {
     const font = FONTS.get(c.req.param('file'));

@@ -7,9 +7,9 @@ import { writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { Command } from 'commander';
 import { ConfigError, formatCustomerSuggestion, loadTestFile, parseLedger, resolvePeriod, suggestCustomerMapping, type ProviderCustomer } from '@billconcile/core';
-import { listMetronomeCustomersForMapping, MetronomeClient } from '@billconcile/metronome';
+import { listMetronomeCustomersForMapping } from '@billconcile/metronome';
 import { listStripeCustomersForMapping } from '@billconcile/stripe';
-import { makeStripeClient } from './assure.js';
+import { makeMetronomeClient, makeStripeClient } from './assure.js';
 import { EXIT, readText, type Io, nowOf } from './io.js';
 
 export function registerCustomersCommand(program: Command, io: Io, defaultConfig: string, setCode: (c: number) => void): void {
@@ -36,10 +36,9 @@ export function registerCustomersCommand(program: Command, io: Io, defaultConfig
       const path = ledgerArg ?? (a.ledger ? rel(a.ledger).replace('{month}', month) : undefined);
       if (!path) throw new ConfigError('Which ledger? Pass the file, or set assure.ledger in the config');
       const ids = [...new Set(parseLedger(readText(path), basename(path), file.ledgerColumns ? { columns: file.ledgerColumns } : {}).map((r) => r.customer))];
-      const env = io.env ?? process.env;
       let list: ProviderCustomer[];
       if (provider === 'stripe') list = await listStripeCustomersForMapping(makeStripeClient(io, Boolean(opts.allowLiveRead)));
-      else list = await listMetronomeCustomersForMapping(new MetronomeClient(env.METRONOME_API_TOKEN ?? env.METRONOME_BEARER_TOKEN, { ...(io.metronomeFetch ? { fetch: io.metronomeFetch } : {}), allowLiveRead: Boolean(opts.allowLiveRead) }));
+      else list = await listMetronomeCustomersForMapping(makeMetronomeClient(io, Boolean(opts.allowLiveRead)));
       const s = suggestCustomerMapping(ids, list);
       const name = provider === 'stripe' ? 'Stripe' : 'Metronome';
       io.stdout(formatCustomerSuggestion(s, name));

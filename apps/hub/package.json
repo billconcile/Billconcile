@@ -10,7 +10,8 @@
     "build": "tsc -b",
     "start": "node dist/server.js",
     "dev": "node --watch dist/server.js",
-    "rotate-keys": "node dist/rotate-keys.js"
+    "rotate-keys": "node dist/rotate-keys.js",
+    "verify-restore": "node dist/verify-restore.js"
   },
   "dependencies": {
     "@billconcile/core": "0.2.0",

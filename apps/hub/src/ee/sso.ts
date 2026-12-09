@@ -11,7 +11,7 @@ import { endAllSessions, normalizeEmail, userForEmail } from '../auth.js';
 import { identityOwner, IdentityTakenError, linkIdentity, securityEvent } from '../account.js';
 import { audit, HubError, limitsFor } from '../orgs.js';
 import type { FlowKit } from '../enterprise.js';
-import { safeNext, type Env, type HubContext } from '../routes/shared.js';
+import { localRedirect, safeNext, type Env, type HubContext } from '../routes/shared.js';
 import { signInAs } from '../routes/signin.js';
 import { html } from '../views/html.js';
 import { ssoAllowed, ssoUpsell } from './plans.js';
@@ -104,7 +104,8 @@ export function registerSsoRoutes(h: HubContext, { startFlow, takeFlow, fail, li
     }
     if (firstArrival && org.sso_default_role) await provisionMember(flow.org_id, userId, org.sso_default_role, 'sso', org.plan);
     await signInAs(h, c, userId, 'sso', { ssoOrgId: flow.org_id, created });
-    return c.redirect(flow.next ?? `/o/${flow.org_id}`, 303);
+    // next was checked at /sso/start; checked again here, since it waited in auth_flows meanwhile.
+    return c.redirect(localRedirect(flow.next, `/o/${flow.org_id}`), 303);
   });
 
   /** Adds a member on single sign-on or directory sync (never changes an existing membership). True when added. */

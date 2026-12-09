@@ -39,12 +39,12 @@ export const smallLine = (count: number, totalMinor: number, materialityMinor: n
 /** Evidence sources in plain words; the raw kind stays in the technical detail. */
 
 /** The workflow statuses a person can choose; New only where a finding can be reopened. */
-export const workflowOptions = (current?: Workflow, withNew = true) => WORKFLOW.filter((w) => withNew || w !== 'new').map((w) => html`<option value="${w}" title="${WORKFLOW_HELP[w]}"${w === current ? raw(' selected') : ''}>${WORKFLOW_LABELS[w]}</option>`);
+export const workflowOptions = (current?: Workflow, withNew = true) => WORKFLOW.filter((w) => withNew || w !== 'new').map((w) => html`<option value="${w}" title="${WORKFLOW_HELP[w]}"${w === current ? raw` selected` : ''}>${WORKFLOW_LABELS[w]}</option>`);
 
 /** "13 identifiers were each used by several events… (customer)" from a cause row. */
 export function causeTitle(g: CauseRow): string {
   const info = causeInfo(g.cause);
-  const eventLevel = g.cause.startsWith('dropped:') || ['never_sent', 'retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'identifier_mismatch', 'not_in_ledger', 'shared_identifier'].includes(g.cause);
+  const eventLevel = g.cause.startsWith('dropped:') || ['never_sent', 'retry_new_identifier', 'resent_after_window', 'wrong_quantity', 'identifier_mismatch', 'not_in_ledger', 'billed_non_billable', 'shared_identifier'].includes(g.cause);
   const n = eventLevel ? g.findings : g.customers;
   return `${n} ${n === 1 && info.one ? info.one : info.label}${g.one_customer ? ` (${g.one_customer_name ?? g.one_customer})` : ` across ${g.customers} customers`}`;
 }
@@ -65,9 +65,9 @@ export const CONF_LABEL: Record<string, string> = { confirmed: 'confirmed only',
 export const ruleText = (amount: string, confidence: string) => `${Number(amount) === 0 ? 'any amount' : `from ${trimAmount(amount)}`}, ${CONF_LABEL[confidence] ?? confidence}`;
 export const ruleFields = (id: string, amount: string, confidence: string, button: Raw) => html`<label for="${id}amt">Money alerts from</label>
   <input id="${id}amt" name="min_amount" inputmode="decimal" size="7" value="${Number(amount) === 0 ? '' : trimAmount(amount)}" placeholder="any amount">
-  <select name="min_confidence" aria-label="Confidence">${Object.entries(CONF_LABEL).map(([k, v]) => html`<option value="${k}"${k === confidence ? raw(' selected') : ''}>${v}</option>`)}</select>${button}`;
+  <select name="min_confidence" aria-label="Confidence">${Object.entries(CONF_LABEL).map(([k, v]) => html`<option value="${k}"${k === confidence ? raw` selected` : ''}>${v}</option>`)}</select>${button}`;
 export const resolutionFields = (prefix: string, current?: string | null, reference?: string | null) => html`<span class="field"><label for="${prefix}res">If recovered, how</label>
-  <select id="${prefix}res" name="resolution"><option value="">—</option>${RECOVERED_HOW.map((r) => html`<option value="${r}"${r === current ? raw(' selected') : ''}>${RESOLUTION_LABELS[r]}</option>`)}</select></span>
+  <select id="${prefix}res" name="resolution"><option value="">—</option>${RECOVERED_HOW.map((r) => html`<option value="${r}"${r === current ? raw` selected` : ''}>${RESOLUTION_LABELS[r]}</option>`)}</select></span>
   <span class="field"><label for="${prefix}ref">The provider document (billed after or credited)</label>
   <input id="${prefix}ref" name="reference" maxlength="200" value="${reference ?? ''}" placeholder="in_..., ii_..., cn_... or an invoice ID" autocomplete="off"></span>
   <p class="muted">Money billed after all, or credited back, counts as recovered only with the invoice, invoice item or credit note that shows it.</p>`;

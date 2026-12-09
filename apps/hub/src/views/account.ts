@@ -24,7 +24,7 @@ export function otherSignInMethods(m: Methods, next: string | null, csrf?: strin
   ${m.sso ? html`<form method="post" action="/sso/start" class="stack">${csrf ? csrfField(csrf) : ''}
     ${next ? html`<input type="hidden" name="next" value="${next}">` : ''}
     <label for="sso-email">Single sign-on: your work email</label>
-    <input id="sso-email" name="email" type="email" autocomplete="email" required maxlength="254">
+    <input id="sso-email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required maxlength="254">
     <button class="secondary">Continue with single sign-on</button>
   </form>` : ''}
 </div>`;
@@ -111,8 +111,12 @@ ${o.sessions.map((s) => html`<tr><td>${describeAgent(s.user_agent)}${s.current ?
 
 <h2>Delete your account</h2>
 <details><summary class="danger-text">Delete your account</summary>
-<p>Deletes your sign-in, sessions, passkeys, linked accounts and security history, for good, and takes you out of every organization. What you did there stays without your name on it: statuses, comments and sign-offs keep their text, and audit log entries keep only your account's random id. If you are the only owner of an organization, make someone else an owner or delete the organization first.</p>
-${o.canAddPasskey ? html`<form method="post" action="/account/delete" class="inline">${csrfField(o.csrf)}<label for="confirm-delete">Type <b>${o.email}</b> to confirm</label><input id="confirm-delete" name="confirm" required autocomplete="off"><button class="danger">Delete my account</button></form>`
+<p><b>Deleted at once:</b> your email address and sign-in, every session (each browser signed in as you is signed out), your passkeys, linked Google, Microsoft and single sign-on accounts, known devices and security history, and any sign-in link still waiting for you. You leave every organization.</p>
+<p><b>What stays with each organization, without your name:</b> the organizations' records of their work. Statuses, notes, sign-offs, reviews and assignments keep their text but no longer say who. API tokens and Slack channels you created keep working for the organization. Your comments stay too, unless you tick the box below: then their text is removed and only "comment removed" remains.</p>
+<p><b>Audit history:</b> each organization's audit log keeps its entries, including that your account was deleted, under your account's random id, which no longer leads to your email address. It is kept as long as the organization exists, because the log is append-only and its entries are chained to each other.</p>
+<p><b>Ownership:</b> an organization's owner cannot delete their account. Transfer ownership first (Settings, Ownership), or delete the organization.</p>
+<p><b>Not deleted at once:</b> backups of the hub's database made before today still hold your account until they expire under the operator's backup schedule; emails already sent stay in your mailbox and with the email provider; data exports an owner already downloaded are theirs. Request logs hold no email address.</p>
+${o.canAddPasskey ? html`<form method="post" action="/account/delete" class="stack">${csrfField(o.csrf)}<label><input type="checkbox" name="remove_comments" value="1"> Also remove the text of my comments</label><label for="confirm-delete">Type <b>${o.email}</b> to confirm</label><input id="confirm-delete" name="confirm" required autocomplete="off"><button class="danger">Delete my account</button></form>`
     : html`<p><a class="btn" href="/confirm?next=/account">Confirm it is you</a> <span class="muted">Deleting your account needs a confirmation first.</span></p>`}
 </details>
 
@@ -133,7 +137,7 @@ export function orgSecuritySection(o: {
   ssoAvailable: boolean; ssoIncluded: boolean; ssoUpsell: string; workosOrgId: string | null; ssoDomains: string[]; ssoDefaultRole: 'member' | 'viewer' | null;
 }): Raw {
   const f = (action: string, inner: Raw, cls = 'inline') => html`<form method="post" action="${o.base}/${action}" class="${cls}">${csrfField(o.csrf)}${inner}</form>`;
-  const opt = (v: string, label: string, cur: string) => html`<option value="${v}"${v === cur ? raw(' selected') : ''}>${label}</option>`;
+  const opt = (v: string, label: string, cur: string) => html`<option value="${v}"${v === cur ? raw` selected` : ''}>${label}</option>`;
   return html`<h2 id="security">Security</h2>
 <p class="muted">How members sign in to this organization. API tokens are not affected.</p>
 <dl class="facts"><dt>Sign-in required</dt><dd>${POLICY_LABEL[o.policy]}</dd>

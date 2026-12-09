@@ -6,7 +6,7 @@ const src = (pkg: string) => fileURLToPath(new URL(`./packages/${pkg}/src/index.
 export default defineConfig({
   // Tests run against workspace sources, so no build step is needed first.
   resolve: { alias: { '@billconcile/core/browser': fileURLToPath(new URL('./packages/core/src/browser.ts', import.meta.url)), '@billconcile/core': src('core'), '@billconcile/stripe': src('stripe'), '@billconcile/metronome': src('metronome'), '@billconcile/providers': src('providers'), '@billconcile/recorder': src('recorder'), '@billconcile/pricing-engine': src('pricing-engine') } },
-  test: { globalSetup: ['./vitest.global-setup.ts'], include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts', 'examples/*/test/**/*.test.ts'],
+  test: { globalSetup: ['./vitest.global-setup.ts'], include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts', 'examples/*/test/**/*.test.ts', 'integration/reference/test/**/*.test.ts'],
     // Live provider checks read real sandboxes: only `npm run test:live` runs them.
     exclude: ['**/node_modules/**', 'packages/*/test/live/**'],
     // Hub tests run the CLI against an in-memory Postgres; under a full parallel run some pass 5 s, the default.

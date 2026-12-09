@@ -4,7 +4,7 @@
  * before it, so it can be read and changed on its own.
  */
 import { Decimal } from 'decimal.js';
-import { calculateInvoice } from '@billconcile/pricing-engine';
+import { calculateInvoice, defaultMinorUnitDigits } from '@billconcile/pricing-engine';
 import { ConfigError } from '../config.js';
 import { parseTimestamp } from '../meter.js';
 import type { AppUsageRecord, AssuranceInput, Confidence, Discrepancy, DiscrepancyCategory, Evidence } from '../assurance.js';
@@ -57,7 +57,7 @@ export type EngineContext = ReturnType<typeof createContext>;
 export function createContext(input: AssuranceInput) {
   const { period, aggregation } = input;
   const model = input.plan.model;
-  const digits = model.minorUnitDigits ?? 2;
+  const digits = model.minorUnitDigits ?? defaultMinorUnitDigits(model.currency);
   const currency = model.currency;
   const tol = new D(input.tolerance ?? '0');
   const start = parseTimestamp(period.start);
@@ -74,7 +74,7 @@ export function createContext(input: AssuranceInput) {
   const toMajor = (minor: number) => new D(minor).div(new D(10).pow(digits)).toFixed(digits);
   const planFor = (c: string) => input.customerPlans?.[c] ?? input.plan;
   for (const [c, p] of Object.entries(input.customerPlans ?? {})) {
-    if (p.model.currency !== currency || (p.model.minorUnitDigits ?? 2) !== digits) {
+    if (p.model.currency !== currency || (p.model.minorUnitDigits ?? defaultMinorUnitDigits(p.model.currency)) !== digits) {
       throw new ConfigError(`${c}'s plan "${p.name}" is in ${p.model.currency.toUpperCase()}, the default plan in ${currency.toUpperCase()}: reconcile one currency per run`);
     }
   }

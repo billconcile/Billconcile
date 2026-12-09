@@ -479,6 +479,22 @@ describe('single sign-on and directory sync (WorkOS)', () => {
     return { w, hub, owner, orgId };
   }
 
+  it('returns to next after single sign-on, and checks it again at the redirect', async () => {
+    const { hub, orgId } = await ssoHub();
+    const c = new Client(hub);
+    const ok = new URL(await ssoStart(c, { email: 'cy@acme.test', next: `/o/${orgId}/settings` }));
+    expect((await c.get(`/sso/callback?state=${ok.searchParams.get('state')}&code=c1`)).res.headers.get('location')).toBe(`/o/${orgId}/settings`);
+    // A stored flow whose next was changed after /sso/start (a row written by a future bug, or by hand) cannot send
+    // the browser to another site: the callback falls back to the organization.
+    for (const evil of ['https://evil.test', '//evil.test', '/\\evil.test', 'javascript:alert(1)']) {
+      const d = new Client(hub);
+      const start = new URL(await ssoStart(d, { email: 'cy@acme.test' }));
+      await hub.db.system((tx) => tx.query("update auth_flows set next = $1 where kind = 'sso'", [evil]));
+      const cb = await d.get(`/sso/callback?state=${start.searchParams.get('state')}&code=c1`);
+      expect(cb.res.headers.get('location'), evil).toBe(`/o/${orgId}`);
+    }
+  });
+
   it('sets up single sign-on, opens the setup pages, and signs people in at verified domains only', async () => {
     const { w, hub, owner, orgId } = await ssoHub();
     expect(w.state.calls.find((c) => c.method === 'POST' && c.url.endsWith('/organizations'))!.body).toEqual({ name: 'Acme', domain_data: [{ domain: 'acme.test', state: 'pending' }] });

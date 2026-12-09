@@ -5,6 +5,17 @@
  *   DATABASE_URL      Postgres connection string. Without it, an embedded database in HUB_DATA_DIR (local use).
  *   HUB_BASE_URL      Public URL (default http://localhost:8787).
  *   PORT              Default 8787.
+ *   HUB_HOST          The address the hub listens on (default 127.0.0.1: this machine only). Any other address
+ *                     (0.0.0.0, ::, a LAN address) serves other machines and is refused unless HUB_REMOTE_ACCESS=1,
+ *                     or HUB_IN_CONTAINER=1 inside a container whose published port decides who can reach it.
+ *   HUB_REMOTE_ACCESS 1: the hub is meant to be reached from other machines (a server, a reverse proxy, a tunnel).
+ *                     Needs an https HUB_BASE_URL (TLS terminated in front of the hub) and everything https needs: a
+ *                     real database, mailer and encryption key. Without it, HUB_BASE_URL must be on this machine.
+ *   HUB_IN_CONTAINER  1 (the container image sets it): HUB_HOST may be 0.0.0.0 inside the container's own network,
+ *                     where the port publishing (compose.yaml: 127.0.0.1 by default) decides who reaches it.
+ *   HUB_PUBLISH_ADDRESS  The host address compose.yaml publishes the port on (default 127.0.0.1), passed in so the
+ *                     hub refuses a non-local one without HUB_REMOTE_ACCESS=1.
+ *   HUB_RATE_LIMIT_<NAME>  Overrides one request limit, as max/seconds (ratelimit.ts lists the names and defaults).
  *   HUB_DATA_DIR      Where the embedded database lives without DATABASE_URL (default ./.hub-data).
  *   RESEND_API_KEY, HUB_EMAIL_FROM   Email via Resend. Without them, emails are printed (local use only).
  *   HUB_DEV_EMAIL_TO_LOG  1: print every email, sign-in links included, to this process's output instead of sending
@@ -26,6 +37,9 @@
  *                     Setting these loads the Enterprise Edition (src/ee/, Business Source License 1.1): production
  *                     use needs a commercial licence. Without them no code from src/ee/ is loaded.
  *   HUB_WORKOS_WEBHOOK_SECRET  Directory sync: the secret of a WorkOS webhook to <HUB_BASE_URL>/api/webhooks/workos.
+ *   HUB_SSO_REDIRECT_ORIGINS  Optional, comma-separated https origins (https://auth.example.com): where the single
+ *                     sign-on page may send the browser besides the WorkOS API (its default allowlist). For a WorkOS
+ *                     custom authentication domain. Origins only: no path, no wildcard.
  *   HUB_SSO_EVERY_PLAN  1: single sign-on and directory sync for every organization, not only plans that include them.
  *                     For a self-hosted hub with a commercial licence for src/ee/.
  *   HUB_SCHEDULER     0 to run no scheduled jobs in this process (they are claimed in the database, so any
@@ -34,6 +48,16 @@
 import type { WorkosConfig } from './enterprise.js';
 import type { OidcClient } from './oidc.js';
 import { parseKeyring, type Keyring } from './secrets.js';
+import { parseRateLimits, type RateLimits } from './ratelimit.js';
+
+/** Who can reach the hub: this machine only, other machines (remote), or a container's published port. */
+export type Exposure = 'local' | 'remote' | 'container';
+
+/** A loopback address or name: listening on it, or a base URL on it, reaches this machine only. */
+export function isLoopback(host: string): boolean {
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
+  return h === 'localhost' || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h) || h === '::ffff:127.0.0.1';
+}
 
 export interface HubEnvConfig {
   baseUrl: string;
@@ -42,6 +66,10 @@ export interface HubEnvConfig {
   /** HUB_DEV_EMAIL_TO_LOG=1. */
   emailToLog: boolean;
   port: number;
+  /** The address to listen on (HUB_HOST, default 127.0.0.1). */
+  host: string;
+  /** local: loopback only; remote: HUB_REMOTE_ACCESS=1; container: all interfaces inside a container, published on loopback. */
+  exposure: Exposure;
   databaseUrl?: string;
   dataDir: string;
   resend?: { apiKey: string; from: string };
@@ -52,8 +80,11 @@ export interface HubEnvConfig {
   google?: OidcClient;
   microsoft?: OidcClient;
   workos?: WorkosConfig;
+  /** HUB_SSO_REDIRECT_ORIGINS: further origins the single sign-on page may refresh to (https, origins only). */
+  ssoRedirectOrigins: string[];
   ssoEveryPlan: boolean;
   scheduler: boolean;
+  rateLimits: RateLimits;
   /** Each one is a reason not to start. */
   errors: string[];
   warnings: string[];
@@ -111,11 +142,51 @@ export function readConfig(env: Record<string, string | undefined>): HubEnvConfi
   const workosPair = pair('WorkOS single sign-on', env.HUB_WORKOS_CLIENT_ID, env.HUB_WORKOS_API_KEY);
   const workos = workosPair ? { clientId: workosPair.clientId, apiKey: workosPair.clientSecret, ...(env.HUB_WORKOS_WEBHOOK_SECRET ? { webhookSecret: env.HUB_WORKOS_WEBHOOK_SECRET } : {}) } : undefined;
 
+  // A meta refresh may leave the hub only for these origins (and the WorkOS API): each must be a bare https origin.
+  const ssoRedirectOrigins: string[] = [];
+  for (const entry of (env.HUB_SSO_REDIRECT_ORIGINS ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    let u: URL | undefined;
+    try { u = new URL(entry); } catch { /* reported below */ }
+    const bare = u?.protocol === 'https:' && u.origin === entry.replace(/\/$/, '') && !u.username && !u.password && /^[a-z0-9.-]+$/.test(u.hostname);
+    if (u && bare) ssoRedirectOrigins.push(u.origin);
+    else errors.push(`HUB_SSO_REDIRECT_ORIGINS: ${entry} is not an https origin (https://host, no path, no wildcard)`);
+  }
+
   const port = Number(env.PORT ?? 8787);
   if (!Number.isInteger(port) || port < 0 || port > 65535) errors.push('PORT must be a port number');
 
+  // Who can reach the hub. Local by default: listening on 127.0.0.1 and serving an address on this machine. Anything
+  // else is said out loud (HUB_REMOTE_ACCESS=1) and must come with TLS and real sign-in, never by falling back.
+  const host = (env.HUB_HOST ?? '127.0.0.1').trim();
+  const remote = env.HUB_REMOTE_ACCESS === '1';
+  const inContainer = env.HUB_IN_CONTAINER === '1';
+  if (!host || /\s/.test(host)) errors.push('HUB_HOST must be an address, such as 127.0.0.1');
+  const exposure: Exposure = remote ? 'remote' : isLoopback(host) ? 'local' : 'container';
+  if (!remote) {
+    if (!isLoopback(host) && !inContainer) {
+      errors.push(`HUB_HOST=${host} would serve the hub to other machines: set HUB_REMOTE_ACCESS=1 (with an https HUB_BASE_URL behind a TLS proxy) to do that on purpose, or remove HUB_HOST to listen on 127.0.0.1`);
+    }
+    if (hostname && !isLoopback(hostname)) {
+      errors.push(`HUB_BASE_URL ${baseUrl} is not on this machine: serving the hub to others needs HUB_REMOTE_ACCESS=1 (docs/deploy.md, "Remote access")`);
+    }
+    const published = env.HUB_PUBLISH_ADDRESS?.trim();
+    if (inContainer && published && !isLoopback(published)) {
+      errors.push(`the container's port is published on ${published}, beyond this machine: set HUB_REMOTE_ACCESS=1 to do that on purpose, or publish it on 127.0.0.1`);
+    }
+    if (inContainer && !isLoopback(host) && !published) {
+      warnings.push(`listening on ${host} inside the container: publish the port on 127.0.0.1 only (docker run -p 127.0.0.1:8787:8787), or anyone on your network can reach the hub`);
+    }
+  } else {
+    if (!https) errors.push('HUB_REMOTE_ACCESS=1 needs an https HUB_BASE_URL: put a TLS-terminating reverse proxy in front of the hub (docs/deploy.md, "Remote access")');
+    warnings.push(`remote access is on: the hub listens on ${host}:${port} and serves ${baseUrl} to other machines. Every page and API call needs a session or a token; keep it behind TLS.`);
+    if (emailToLog) warnings.push('remote access with HUB_DEV_EMAIL_TO_LOG=1: sign-in links go to this output, so only whoever reads it can sign in. For a private demo only.');
+  }
+
+  let rateLimits: RateLimits = parseRateLimits({});
+  try { rateLimits = parseRateLimits(env); } catch (err) { errors.push((err as Error).message); }
+
   return {
-    baseUrl, https, emailToLog, port,
+    baseUrl, https, emailToLog, port, host, exposure, rateLimits,
     ...(env.DATABASE_URL ? { databaseUrl: env.DATABASE_URL } : {}),
     dataDir: env.HUB_DATA_DIR ?? './.hub-data',
     ...(resend ? { resend } : {}),
@@ -124,6 +195,7 @@ export function readConfig(env: Record<string, string | undefined>): HubEnvConfi
     hostedScan,
     ...(stripeApp ? { stripeApp } : {}),
     ...(google ? { google } : {}), ...(microsoft ? { microsoft } : {}), ...(workos ? { workos } : {}),
+    ssoRedirectOrigins,
     ssoEveryPlan: env.HUB_SSO_EVERY_PLAN === '1',
     scheduler: env.HUB_SCHEDULER !== '0',
     errors, warnings,

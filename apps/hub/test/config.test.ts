@@ -2,8 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { readConfig } from '../src/config.js';
 
-const KEY = Buffer.alloc(32, 7).toString('base64');
-const deployed = { NODE_ENV: 'production', HUB_BASE_URL: 'https://hub.example.com', DATABASE_URL: 'postgres://x', RESEND_API_KEY: 're_x', HUB_EMAIL_FROM: 'hub@example.com', HUB_ENCRYPTION_KEY: KEY };
+// A random-looking key: 32 copies of one byte is refused as not random (secrets.ts).
+const KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => (i * 37 + 11) % 256)).toString('base64');
+// A deployment others reach says so (HUB_REMOTE_ACCESS=1, network-binding.test.ts).
+const deployed = { NODE_ENV: 'production', HUB_REMOTE_ACCESS: '1', HUB_BASE_URL: 'https://hub.example.com', DATABASE_URL: 'postgres://x', RESEND_API_KEY: 're_x', HUB_EMAIL_FROM: 'hub@example.com', HUB_ENCRYPTION_KEY: KEY };
 
 describe('readConfig', () => {
   it('starts locally with nothing set, and says where sign-in links go', () => {
@@ -14,10 +16,10 @@ describe('readConfig', () => {
     expect(c.workos).toBeUndefined();
   });
 
-  it('accepts a full deployment without warnings', () => {
+  it('accepts a full deployment, warning only that it is reachable from other machines', () => {
     const c = readConfig(deployed);
     expect(c.errors).toEqual([]);
-    expect(c.warnings).toEqual([]);
+    expect(c.warnings).toEqual(['remote access is on: the hub listens on 127.0.0.1:8787 and serves https://hub.example.com to other machines. Every page and API call needs a session or a token; keep it behind TLS.']);
     expect(c.https).toBe(true);
     expect(c.resend).toEqual({ apiKey: 're_x', from: 'hub@example.com' });
   });

@@ -54,11 +54,11 @@ ${admin ? f('tokens', html`<label for="tname">Name</label><input id="tname" name
 <h2>Members</h2>
 <div class="scroll"><table><thead><tr><th>Email</th><th>Role</th><th>Alerts</th><th>Weekly digest</th><th></th></tr></thead>
 <tbody>${ctx.members.map((m) => html`<tr><td>${email(m.email)}</td>
-<td>${admin && m.role !== 'owner' ? f(`members/${m.user_id}`, html`<select name="role" aria-label="Role">${ROLES.map((r) => html`<option${r === m.role ? raw(' selected') : ''}>${r}</option>`)}</select><input name="access_until" type="date" aria-label="Auditor access until" title="Auditors only: access ends after this day (UTC)" value="${m.access_until ? day(m.access_until) : ''}"><button class="link">Change</button>`, 'inline') : m.role}${m.access_until ? html`<br><span class="muted">until ${day(m.access_until)}</span>` : ''}</td>
+<td>${admin && m.role !== 'owner' ? f(`members/${m.user_id}`, html`<select name="role" aria-label="Role">${ROLES.map((r) => html`<option${r === m.role ? raw` selected` : ''}>${r}</option>`)}</select><input name="access_until" type="date" aria-label="Auditor access until" title="Auditors only: access ends after this day (UTC)" value="${m.access_until ? day(m.access_until) : ''}"><button class="link">Change</button>`, 'inline') : m.role}${m.access_until ? html`<br><span class="muted">until ${day(m.access_until)}</span>` : ''}</td>
 <td>${m.user_id === ctx.meId ? f(`members/${m.user_id}`, html`<input type="hidden" name="alerts" value="${m.alerts ? 'off' : 'on'}"><button class="link">${m.alerts ? 'On · turn off' : 'Off · turn on'}</button>`, 'inline') : m.alerts ? 'on' : 'off'}</td>
 <td>${m.user_id === ctx.meId ? f(`members/${m.user_id}`, html`<input type="hidden" name="digest" value="${m.digest ? 'off' : 'on'}"><button class="link">${m.digest ? 'On · turn off' : 'Off · turn on'}</button>`, 'inline') : m.digest ? 'on' : 'off'}</td>
 <td>${admin && m.role !== 'owner' ? f(`members/${m.user_id}`, html`<input type="hidden" name="remove" value="1"><button class="link danger">Remove</button>`, 'inline') : ''}</td></tr>`)}</tbody></table></div>
-${admin ? f('members', html`<label for="memail">Add by email</label><input id="memail" name="email" type="email" required maxlength="254">
+${admin ? f('members', html`<label for="memail">Add by email</label><input id="memail" name="email" type="email" autocapitalize="off" spellcheck="false" required maxlength="254">
   <select name="role" aria-label="Role"><option>member</option><option>viewer</option><option>auditor</option><option>admin</option></select>
   <label for="muntil">Auditor access until</label><input id="muntil" name="access_until" type="date"><button>Add</button>`, 'inline') : ''}
 <p class="muted"><b>Roles.</b> Members work on findings and sign off periods. Viewers read. Auditors read, see the full audit log with its hash check, get no emails unless they turn them on, and can be given an end date, after which they can no longer open the organization. Admins also manage settings.</p>
@@ -76,7 +76,7 @@ ${admin ? f('second-approval', html`<input type="hidden" name="on" value="${ctx.
 <p class="muted"><b>Accept small findings by rule</b> (off by default): after each upload, confirmed findings under the threshold that are still New are marked Accepted risk, with a note saying so. Findings someone is working on are left alone, and so is any finding a person reopened or whose proposal they rejected. A finding stays open when its cause adds up to the threshold or more across its open findings, and potential findings are never accepted. With second approval on, the rule only proposes and a member approves. A finding the rule accepted reopens if a later run puts it at or above the threshold. Written-off amounts are reported as written off, not as recovered.</p>
 <div class="scroll"><table><thead><tr><th>Project</th><th>Fold findings under</th><th>Accept by rule</th></tr></thead>
 <tbody>${ctx.monitoring.map((p) => html`<tr><td>${p.name}</td><td>${admin ? f(`projects/${p.id}/materiality`, html`<input name="amount" inputmode="decimal" size="9" value="${exactMinor(p.materiality_minor) ? formatMinor(p.materiality_minor, p.minor_unit_digits ?? 2) : ''}" placeholder="nothing folded" aria-label="Amount for ${p.name}"> ${(p.currency ?? '').toUpperCase()} <button class="link">Save</button>`, 'inline') : exactMinor(p.materiality_minor) ? money(p.materiality_minor, p.minor_unit_digits ?? 2, p.currency) : 'nothing folded'}</td>
-  <td>${admin ? f(`projects/${p.id}/auto-accept`, html`<input type="hidden" name="on" value="${p.auto_accept_small ? '0' : '1'}"><span>${p.auto_accept_small ? 'On' : 'Off'}</span> <button class="link"${!p.auto_accept_small && !exactMinor(p.materiality_minor) ? raw(' disabled title="Set a threshold first"') : ''}>${p.auto_accept_small ? 'Turn off' : 'Turn on'}</button>`, 'inline') : p.auto_accept_small ? 'On' : 'Off'}</td></tr>`)}</tbody></table></div>
+  <td>${admin ? f(`projects/${p.id}/auto-accept`, html`<input type="hidden" name="on" value="${p.auto_accept_small ? '0' : '1'}"><span>${p.auto_accept_small ? 'On' : 'Off'}</span> <button class="link"${!p.auto_accept_small && !exactMinor(p.materiality_minor) ? raw` disabled title="Set a threshold first"` : ''}>${p.auto_accept_small ? 'Turn off' : 'Turn on'}</button>`, 'inline') : p.auto_accept_small ? 'On' : 'Off'}</td></tr>`)}</tbody></table></div>
 
 <h2>Unusual usage</h2>
 <p class="muted">After each upload for a period that has ended, each customer's recorded usage is compared with their usual: the median of up to six earlier periods. A flag is raised when it falls below the share, or rises above the multiple, set here. Each flag is reviewed on the overview as a problem or as expected.</p>
@@ -120,7 +120,18 @@ ${f('channels/test', html`<button class="btn ghost">Send a test alert</button>`,
 <p class="muted">Runs, findings, evidence packs, failed-run messages and unusual-usage alerts older than this are deleted daily. The hub stores reports, not your usage exports; it holds raw usage events only in evidence packs you upload, and a provider credential only if an admin connects a hosted scan (encrypted).</p>
 ${admin ? f('retention', html`<label for="ret">Days</label><input id="ret" name="days" type="number" min="30" max="3650" value="${ctx.retentionDays}"><button>Save</button>`, 'inline') : html`<p>${ctx.retentionDays} days</p>`}
 
-${ctx.role === 'owner' ? html`<h2>Your data</h2>
+${ctx.role === 'owner' ? html`<h2>Ownership</h2>
+<details><summary>Transfer ownership</summary>
+<p>Makes another admin or member the owner; you become an admin. An organization has one owner, and its owner cannot delete their account until ownership is transferred or the organization is deleted.</p>
+${(() => {
+    const candidates = ctx.members.filter((m) => m.user_id !== ctx.meId && (m.role === 'admin' || m.role === 'member'));
+    return candidates.length
+      ? f('transfer-ownership', html`<label for="new-owner">New owner</label><select id="new-owner" name="user">${candidates.map((m) => html`<option value="${m.user_id}">${m.email} (${m.role})</option>`)}</select><label for="confirm-transfer">Type <b>${ctx.orgName}</b> to confirm</label><input id="confirm-transfer" name="confirm" required autocomplete="off"><button class="danger">Transfer ownership</button>`, 'inline')
+      : html`<p class="muted">Add an admin or a member first.</p>`;
+  })()}
+</details>
+
+<h2>Your data</h2>
 <p><a class="btn ghost" href="/o/${ctx.orgId}/settings/export">Export everything (JSON)</a></p>
 <details><summary class="danger-text">Delete this organization</summary>
 <p>Deletes every project, token, run, finding, alert and the audit log, at once and for good. Members keep their sign-in for other organizations.</p>
@@ -227,8 +238,8 @@ jobs:
       - run: ./scripts/export-usage.sh last-month > usage.csv   # your export
       - run: npx --yes billconcile assure
         env:
-          BILLCONCILE_HUB_TOKEN: ${raw('${{ secrets.BILLCONCILE_HUB_TOKEN }}')}
-          STRIPE_SECRET_KEY: ${raw('${{ secrets.STRIPE_READ_ONLY_KEY }}')}</pre>
+          BILLCONCILE_HUB_TOKEN: ${'${{ secrets.BILLCONCILE_HUB_TOKEN }}'}
+          STRIPE_SECRET_KEY: ${'${{ secrets.STRIPE_READ_ONLY_KEY }}'}</pre>
 <p>Then set <a href="${ctx.settingsUrl}">run monitoring</a> to 24 hours, so you hear about it if the job stops running. New confirmed findings and failed runs are emailed to members with alerts on, and sent to Slack if you connect it.</p></section>`;
 }
 

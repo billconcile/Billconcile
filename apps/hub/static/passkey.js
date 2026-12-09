@@ -16,6 +16,9 @@
     if (!res.ok) throw new Error(body.error || 'Something went wrong. Try again.');
     return body;
   };
+  // Only a path on this hub: the server sends one (localRedirect), and this keeps it so whatever the answer says.
+  // Not //host or /\\host (other sites, to a browser), nor javascript: or any other scheme.
+  const localPath = (to) => (typeof to === 'string' && /^\/(?![/\\])[^\\\s]*$/.test(to) ? to : '/');
   const serialize = (cred) => {
     const r = cred.response;
     const response = { clientDataJSON: bufToB64url(r.clientDataJSON) };
@@ -59,7 +62,7 @@
         if (!cred) throw new Error('No passkey was chosen.');
         fields.response = serialize(cred);
         const body = await post('/auth/passkey/verify', fields);
-        window.location.assign(body.redirect || '/');
+        window.location.assign(localPath(body.redirect));
       } catch (err) {
         if (button) button.disabled = false;
         if (error) error.textContent = err && err.name === 'NotAllowedError' ? 'The passkey request was cancelled or timed out.' : (err?.message) || 'Something went wrong. Try again.';

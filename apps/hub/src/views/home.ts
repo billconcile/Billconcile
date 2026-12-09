@@ -6,7 +6,7 @@
  * A project with no report yet gets its set-up steps instead, each checked off from what the hub actually has.
  */
 import { categoryLabel, type Exposure } from '@billconcile/core';
-import { html, raw, type Raw } from './html.js';
+import { html, type Raw } from './html.js';
 import { money } from '../money.js';
 import type { DiscrepancyRow, Overview, CauseRow } from '../queries.js';
 import type { ActivityRow, ProjectHealth } from '../workspace.js';
@@ -210,7 +210,7 @@ function setupPage(base: string, x: HomeData): Raw {
 </header>
 ${h.state === 'failing' ? html`<p class="status-line fail" role="status"><b>The first run failed.</b> <span class="mono">${h.failures.latest?.message ?? h.scan?.lastError ?? ''}</span> <a href="${base}/connect">See how to fix it</a></p>` : h.state === 'awaiting_first_run' ? html`<p class="status-line info" role="status"><b>Connected, waiting for the first reconciliation.</b> Findings appear here as soon as a run uploads.</p>` : ''}
 <ol class="checklist">${steps.map((s, i) => html`<li class="${s.done ? 'done' : i === next ? 'next' : ''}">
-  <span class="step-mark" aria-hidden="true">${s.done ? raw('✓') : String(i + 1)}</span>
+  <span class="step-mark" aria-hidden="true">${s.done ? '✓' : String(i + 1)}</span>
   <div><h2>${s.title}<span class="sr">${s.done ? ' (done)' : i === next ? ' (next)' : ''}</span></h2><p>${s.body}</p>${s.action && !s.done ? s.action : ''}</div>
 </li>`)}</ol>
 ${x.canUpload ? html`<section class="try" aria-labelledby="try-h"><h2 id="try-h">Or look around first</h2>

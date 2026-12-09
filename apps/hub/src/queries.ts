@@ -290,12 +290,12 @@ export async function facets(tx: Tx, projectId: string): Promise<{ categories: s
   return { categories, customers, periods };
 }
 
-export interface FindingComment { id: string; body: string; created_at: Date; email: string | null }
+export interface FindingComment { id: string; body: string; created_at: Date; email: string | null; redacted_at: Date | null }
 
 /** The finding's comments, oldest first. */
 export async function listComments(tx: Tx, projectId: string, id: string): Promise<FindingComment[]> {
   return tx.query<FindingComment>(
-    'select c.id, c.body, c.created_at, u.email from finding_comments c left join users u on u.id = c.user_id where c.project_id = $1 and c.discrepancy_id = $2 order by c.created_at, c.id limit 500',
+    'select c.id, c.body, c.created_at, c.redacted_at, u.email from finding_comments c left join users u on u.id = c.user_id where c.project_id = $1 and c.discrepancy_id = $2 order by c.created_at, c.id limit 500',
     [projectId, id],
   );
 }

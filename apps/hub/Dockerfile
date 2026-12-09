@@ -14,7 +14,11 @@ RUN npm ci --ignore-scripts --no-audit --no-fund \
 
 # --- runtime: production dependencies of the hub only, and the compiled output ---
 FROM docker.io/library/node:24-bookworm-slim
-ENV NODE_ENV=production PORT=8787 HUB_DATA_DIR=/data
+# HUB_HOST=0.0.0.0 inside the container's own network namespace, so the published port reaches it; HUB_IN_CONTAINER=1
+# says so (config.ts). Who can reach the hub is decided where the port is published: compose.yaml publishes it on
+# 127.0.0.1 only; with `docker run`, publish it the same way (-p 127.0.0.1:8787:8787). A deployment that serves other
+# machines sets HUB_REMOTE_ACCESS=1 and an https HUB_BASE_URL (render.yaml, docs/deploy.md).
+ENV NODE_ENV=production PORT=8787 HUB_DATA_DIR=/data HUB_HOST=0.0.0.0 HUB_IN_CONTAINER=1
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY --from=build /manifests/ ./

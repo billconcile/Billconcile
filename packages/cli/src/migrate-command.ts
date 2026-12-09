@@ -11,9 +11,9 @@ import {
   compareMigration, ConfigError, formatMigrationCsv, formatMigrationMarkdown, formatMigrationText, formatPairing, loadTestFile, pairCustomers, pairingCsv,
   parseInvoices, parseMigrationMap, resolvePeriod, toAppCustomers, type MigrationMap, type NormalizedInvoice, type ProviderCustomer, type TestFile,
 } from '@billconcile/core';
-import { fetchMetronomeInvoices, listMetronomeCustomersForMapping, MetronomeClient, metronomePlanLinks, resolveMetronomeCustomers } from '@billconcile/metronome';
+import { fetchMetronomeInvoices, listMetronomeCustomersForMapping, metronomePlanLinks, resolveMetronomeCustomers } from '@billconcile/metronome';
 import { fetchStripeInvoices, listStripeCustomersForMapping, resolvePlanLinks } from '@billconcile/stripe';
-import { makeStripeClient } from './assure.js';
+import { makeMetronomeClient, makeStripeClient } from './assure.js';
 import { EXIT, readText, VERSION, type Io, nowOf } from './io.js';
 import { isGenericProvider, PROVIDERS } from './providers.js';
 
@@ -49,11 +49,10 @@ export function registerMigrateCommand(program: Command, io: Io, defaultConfig: 
         if (!m) throw new ConfigError('--by is <from field>=<to field>, for example metadata.account_id=ingest_alias');
         [fromField, toField] = [m[1]!.trim(), m[2]!.trim()];
       }
-      const env = io.env ?? process.env;
       const list = async (p: string): Promise<ProviderCustomer[]> => {
         if (p === 'stripe') return listStripeCustomersForMapping(makeStripeClient(io, Boolean(opts.allowLiveRead)));
         io.stderr('Reading Metronome customers, read-only (Billconcile cannot tell a sandbox token from a production one).\n');
-        return listMetronomeCustomersForMapping(new MetronomeClient(env.METRONOME_API_TOKEN ?? env.METRONOME_BEARER_TOKEN, { ...(io.metronomeFetch ? { fetch: io.metronomeFetch } : {}), allowLiveRead: Boolean(opts.allowLiveRead) }));
+        return listMetronomeCustomersForMapping(makeMetronomeClient(io, Boolean(opts.allowLiveRead)));
       };
       const pairing = pairCustomers(await list(opts.from), await list(opts.to), { ...(fromField ? { fromField } : {}), ...(toField ? { toField } : {}) });
       io.stdout(formatPairing(pairing, labelOf(opts.from), labelOf(opts.to)));
@@ -115,8 +114,7 @@ export function registerMigrateCommand(program: Command, io: Io, defaultConfig: 
           return got.invoices;
         }
         if (kind === 'metronome') {
-          const env = io.env ?? process.env;
-          const client = new MetronomeClient(env.METRONOME_API_TOKEN ?? env.METRONOME_BEARER_TOKEN, { ...(io.metronomeFetch ? { fetch: io.metronomeFetch } : {}), allowLiveRead: Boolean(opts.allowLiveRead) });
+          const client = makeMetronomeClient(io, Boolean(opts.allowLiveRead));
           io.stderr('Reading Metronome invoices, read-only (Billconcile cannot tell a sandbox token from a production one).\n');
           const resolved = await resolveMetronomeCustomers(client, ids);
           warnings.push(...resolved.warnings);

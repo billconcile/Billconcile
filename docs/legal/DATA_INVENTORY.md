@@ -33,18 +33,19 @@ Retention column: "org retention" is the organization's setting, 30 to 3,650 day
 | Email address | `users` (001) | Yes | Sign-in, alerts | Until the person deletes their account | No (a person may belong to several orgs) | Yes |
 | Memberships, role, alert preferences | `memberships` (001) | Yes (linked to the person) | Access control, alerts | Life of membership | Yes | Yes |
 | Sessions: token hash, sign-in method, times, browser description (≤200 chars of user agent), device hash | `sessions` (001, 030) | Yes | Keep people signed in; show and end sessions | Until expiry: 7 days idle, 30 days max | – | Yes |
-| Sign-in links: token hash, email, expiry | `login_tokens` (001) | Yes | Email sign-in | 15 minutes; removed on next issue and on account deletion | – | Yes |
+| Sign-in links: token hash, email, expiry | `login_tokens` (001) | Yes | Email sign-in | Usable 15 minutes; deleted on next issue, by the daily purge once expired, and on account deletion | – | Yes |
 | Linked identities: provider subject id, email | `user_identities` (030) | Yes | Google, Microsoft, single sign-on | Until unlinked | – | Yes |
 | Passkeys: public key, counter, name | `passkeys` (030) | Yes (pseudonymous) | Passkey sign-in | Until removed | – | Yes |
 | Known devices: device hash | `known_devices` (030) | Yes (pseudonymous) | New-device emails | Until account deletion | – | Yes |
 | Security history: sign-ins, passkey changes | `security_events` (030) | Yes | Shown to the person | 400 days | – | Yes |
 | Sign-in rate limits: SHA-256 of `email:` or `ip:` + value | `rate_limit_hits` (026) | Pseudonymous (an unsalted hash of an IPv4 address can be reversed by brute force) | Abuse prevention | Deleted after 24 h, daily (so up to about 2 days) | – | Not linked to an account |
+| Request limits: SHA-256 of `<limit>:` + a user, organization or project id or a client address, a window start and a count | `rate_limit_counters` (036) | Pseudonymous | Abuse prevention (API, exports, scans, settings, account changes; `apps/hub/src/ratelimit.ts`) | Deleted by the daily purge two of the longest windows after they start (about 2 days with the default limits) | – | Not deleted at once; purged as stated |
 | OAuth / WebAuthn flows in progress | `auth_flows` (030) | Yes | Sign-in | 10 minutes | Yes | Yes |
 | Organizations, projects, settings | `organizations`, `projects` | No | Service | Until deleted | Yes | – |
 | API tokens: hash, prefix, name | `api_tokens` (001) | No | CLI upload and read API | Until revoked or org deleted | Yes | Creator reference cleared |
 | Runs: period, plan, summary, sources (file names), customer totals, warnings | `runs` (001) | May include the customer's customers' IDs and names | Reconciliation history | Org retention | Yes | – |
 | Findings: customer ID, amounts, evidence lines, status, notes | `discrepancies`, `run_findings` (001+) | The customer's customers' IDs (individuals if the customer bills individuals); notes by members | Core product | Org retention (by last seen) | Yes | Author references cleared, text kept |
-| Comments on findings | `finding_comments` (013) | Yes (author, free text) | Collaboration | With the finding | Yes | Author cleared, text kept |
+| Comments on findings | `finding_comments` (013, 037) | Yes (author, free text) | Collaboration | With the finding | Yes | Author cleared; text kept unless the author ticks "remove the text of my comments" when deleting their account. An admin can remove any comment's text (personal information included by mistake); `redacted_by` records who, and is cleared if that admin's account is deleted |
 | Evidence packs: usage events for one customer and period, Markdown | `evidence_packs` (021) | The customer's customers' usage | Proof behind a finding; **only with `--upload-evidence`** | With its run (org retention) | Yes | – |
 | Failed-run messages | `run_failures` (002) | Possibly (error text); credential shapes removed on receipt | Alert on failed runs | Org retention | Yes | – |
 | Unusual-usage alerts | `usage_anomalies` (005) | The customer's customers' IDs | Alert on usage drops | Org retention | Yes | Reviewer cleared |
@@ -52,7 +53,7 @@ Retention column: "org retention" is the organization's setting, 30 to 3,650 day
 | Audit log (hash-chained, append-only) | `audit_log`, `audit_checkpoints` (001, 025) | Actor's random user id; no email | Accountability | Life of org | Yes | Kept; the id no longer resolves to a person |
 | Slack webhook URL | `notification_channels.target_encrypted` (002) | No | Alerts | Until removed | Yes | – |
 | Hosted scan: Stripe test key or Stripe refresh token | `projects.stripe_key_encrypted`, `stripe_refresh_encrypted` (014, 015) | No | Hosted Stripe scan | Until removed or disconnected | Yes | – |
-| Stripe connect state | `stripe_oauth_states` (015) | Links a user to a flow | Connect Stripe | Single use, short-lived | Yes | Yes |
+| Stripe connect state | `stripe_oauth_states` (015) | Links a user to a flow | Connect Stripe | Single use, 10 minutes; deleted by the daily purge once expired | Yes | Yes |
 | WorkOS webhook event ids | `webhook_events` (030) | No | Replay protection | 30 days | – | – |
 | Scheduled job claims | `scheduled_jobs` (028) | No | Scheduler | Operational | – | – |
 
@@ -67,8 +68,10 @@ Retention column: "org retention" is the organization's setting, 30 to 3,650 day
 | Customer's own browser | Exports (JSON, CSV), evidence packs | On request, by role |
 
 Logs (Render): request id, method, route, status, duration; error name, error text with credentials, emails and URLs
-removed (`errorText`), and the code location. No request bodies, report contents or IP addresses are logged by the
-hub (the hosting platform may keep its own access logs: see [SUBPROCESSORS.md](SUBPROCESSORS.md)).
+removed (`errorText`), and the code location; the random id of a deleted account and of a deleted organization (so
+an erasure can be applied again after a restore from backup). Every structured field passes the logger's allowlist
+(`apps/hub/src/log.ts`): a field not on it is written as `[redacted]`. No request bodies, report contents or IP
+addresses are logged by the hub (the hosting platform may keep its own access logs: see [SUBPROCESSORS.md](SUBPROCESSORS.md)).
 
 ## Website
 
@@ -83,6 +86,7 @@ beyond the findings derived from them. The Stripe App's permissions do not inclu
 ## Backups
 
 Neon keeps point-in-time restore history for its plan's window; deleted rows remain in that history until it ages out.
-Operators may keep their own `pg_dump` backups (`docs/deploy.md`); their retention is the operator's to set and must
-be stated in the DPA. Encrypted credentials in a backup cannot be read without `HUB_ENCRYPTION_KEY`, which is not in
+Operators may keep their own encrypted backups (`scripts/backup/backup.sh`, `docs/security/BACKUP_AND_RECOVERY.md`),
+deleted after `BACKUP_RETENTION_DAYS` (default 30); their retention must be stated in the DPA. What account deletion
+removes and keeps, table by table: `docs/security/ACCOUNT_DELETION_MATRIX.md`. Encrypted credentials in a backup cannot be read without `HUB_ENCRYPTION_KEY`, which is not in
 the database.

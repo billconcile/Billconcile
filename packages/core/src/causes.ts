@@ -90,6 +90,16 @@ export const CAUSES: Record<string, CauseInfo> = {
     one: 'event was billed that your records do not have',
     advice: 'Either your export misses some usage, or something else reports usage for these customers. Find the source of these identifiers before refunding anyone.',
   },
+  billed_non_billable: {
+    label: 'events were billed that your records mark as not billable',
+    one: 'event was billed that your records mark as not billable',
+    advice: 'Your records hold this usage with billable = false (a failed job, internal or test traffic), yet it was sent and billed. Make the pipeline apply the same rule as your records before it sends usage, and credit what was billed.',
+  },
+  one_off_charge: {
+    label: 'one-off charges no plan describes are on invoices',
+    one: 'one-off charge no plan describes is on an invoice',
+    advice: 'A charge was added to the invoice outside the subscription (a Stripe invoice item, a manual line). It may have been agreed, such as a setup fee or services; if not, credit it and find what added it. Shown to investigate, never counted as exposure.',
+  },
   unmapped_customer: {
     label: 'customers have usage but no billing customer',
     one: 'customer has usage but no billing customer',

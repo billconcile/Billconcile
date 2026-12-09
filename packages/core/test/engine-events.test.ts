@@ -368,3 +368,32 @@ describe('matchEvents: the finer points (B3)', () => {
     expect([n.expected, n.actual, n.evidence]).toEqual(['0', '2', [{ kind: 'submitted', ref: 'log:7', detail: 'a: 2 at 2026-01-11T00:00:00Z, identifier ghost → counted' }]]);
   });
 });
+
+describe('matchEvents: usage the ledger marks as not billable', () => {
+  it('a billed event the ledger holds with billable = false is a confirmed finding of its own, not "not in the ledger"', () => {
+    const ledger = [row('e1'), row('failed-1', { billable: false })];
+    const { drafts, explained } = run(ledger.filter((r) => r.billable !== false), [sent('e1'), sent('failed-1')], { usage: ledger });
+    expect(drafts).toEqual([{
+      category: 'non_billable_usage', confidence: 'confirmed', customer: 'a', key: 'failed-1', cause: 'billed_non_billable',
+      title: 'Event failed-1 was billed, but your records mark it as not billable',
+      expected: '0', actual: '5', measure: 'units', units: '-5',
+      evidence: [
+        { kind: 'ledger', ref: 'failed-1', detail: 'a: 5 at 2026-01-10T00:00:00Z, billable = false' },
+        { kind: 'submitted', ref: 'failed-1', detail: 'a: 5 at 2026-01-10T00:00:00Z, identifier failed-1 → counted' },
+      ],
+    }]);
+    expect(explained).toEqual({ a: '-5' });
+  });
+
+  it('a non-billable row that was not sent, or that was dropped, raises nothing', () => {
+    const ledger = [row('e1'), row('free-1', { billable: false }), row('free-2', { billable: false })];
+    const { drafts } = run([ledger[0]!], [sent('e1'), sent('free-2', { status: 'rejected' })], { usage: ledger });
+    expect(drafts).toEqual([]);
+  });
+
+  it('an identifier that is billable in another row is matched as usual', () => {
+    const ledger = [row('e1'), row('e1', { billable: false, quantity: '9' })];
+    const { drafts } = run([ledger[0]!], [sent('e1')], { usage: ledger });
+    expect(drafts).toEqual([]);
+  });
+});

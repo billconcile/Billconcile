@@ -8,6 +8,7 @@ import { errorText, type Logger } from './log.js';
 import type { Mailer } from './mail.js';
 import { Decimal } from 'decimal.js';
 import { decrypt, type EncryptionKey } from './secrets.js';
+import { channelAad } from './orgs.js';
 
 export type AlertConfidence = 'confirmed' | 'potential' | 'investigate';
 const RANK: Record<AlertConfidence, number> = { confirmed: 3, potential: 2, investigate: 1 };
@@ -104,7 +105,8 @@ export class Notifier {
       let error: string | null = null;
       try {
         if (!this.key) throw new Error('HUB_ENCRYPTION_KEY is not set');
-        const res = await this.fetchImpl(decrypt(this.key, ch.target_encrypted), {
+        // v2, bound to this channel; a v1 webhook from before that still decrypts (the associated data is ignored).
+        const res = await this.fetchImpl(decrypt(this.key, ch.target_encrypted, channelAad(ch.id)), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: `*${slackEscape(notice.subject)}*\n${slackEscape(notice.text)}\n${(notice.actions ?? []).map((a) => `<${a.url}|${slackEscape(a.label).replace(/\|/g, '/')}>\n`).join('')}<${notice.url}|Open in Billconcile>` }),

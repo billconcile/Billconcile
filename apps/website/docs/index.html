@@ -19,15 +19,16 @@
         Billconcile
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
-        <a href="/#offer">Product</a>
-        <a href="/pricing/">Pricing</a>
+        <a href="/#testing">Testing</a>
+        <a href="/#verification">Verification</a>
         <a href="/docs/" aria-current="page">Docs</a>
         <a href="/guides/">Guides</a>
-        <a href="/providers/">Providers</a>
+        <a href="/trust/">Security</a>
+        <a href="/pricing/">Pricing</a>
       </nav>
       <div class="site-actions">
         <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="btn btn-small" href="/try/">Try it</a>
+        <a class="btn btn-small" href="/start/">Get started</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -36,7 +37,7 @@
   <div class="wrap docs">
     <main id="main" class="prose">
       <h1 id="top">Documentation</h1>
-      <p class="lede">Billconcile reconciles the usage your app recorded with what it sent to the billing provider, what the provider counted and what it invoiced. It puts an amount on each gap it finds and says how to recover the money and by when.</p>
+      <p class="lede">Billconcile tests and verifies usage-based billing. <a href="/docs/testing/">Billing tests</a> price scenarios and recorded events with your provider’s rules and fail when the invoice differs from what you expect. <a href="/docs/reconcile/">Reconciliation</a> compares the usage your app recorded with what the provider was sent, counted and invoiced, and puts an amount on each gap with how to recover it and by when. New here? <a href="/start/">Get started</a>.</p>
 
       <h2 id="install">Install</h2>
       <p>Billconcile needs Node 22 or newer, even when your app is written in another language. The package is not on npm yet; until it is, build it from the repository, or try the engine in your browser on <a href="/try/">your own data</a>.</p>
@@ -65,7 +66,7 @@ npx billconcile assure           <span class="c"># reconcile the period in the c
         <li><a href="/docs/hub/">Hosted hub</a><span>Run history, alerts, the finance close, evidence packs and the MCP server.</span></li>
         <li><a href="/docs/cli/">CLI reference</a><span>Every command, the exit codes and what is not supported yet.</span></li>
       </ul>
-      <p>Step-by-step walk-throughs are in the <a href="/guides/">guides</a>. What Billconcile knows about each provider, and how it knows it, is in the <a href="/providers/">provider matrix</a>. What it can read and what it never does is in the <a href="/trust/">trust model</a>.</p>
+      <p>Step-by-step walk-throughs are in the <a href="/guides/">guides</a>. What Billconcile knows about each provider, and how it knows it, is in the <a href="/providers/">provider matrix</a>. What it can read and what it never does is in the <a href="/trust/">security and privacy page</a>.</p>
       <!-- docs-pager -->
     </main>
     <!-- docs-nav -->
@@ -79,29 +80,36 @@ npx billconcile assure           <span class="c"># reconcile the period in the c
           <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Billconcile
         </a>
-        <p>Usage-based billing reconciliation. Open source, read-only, and it runs where your data is.</p>
+        <p>Billing testing and verification for usage-based software. Open source, read-only, and it runs where your data is.</p>
       </div>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#offer">What you get</a>
-          <a href="/pricing/">Pricing</a>
-          <a href="/try/">Try it</a>
+          <a href="/#testing">Billing testing</a>
+          <a href="/#verification">Billing verification</a>
+          <a href="/try/">Interactive demo</a>
           <a href="/providers/">Providers</a>
+          <a href="/pricing/">Pricing</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/roadmap/">Status and roadmap</a>
         </div>
         <div>
-          <span class="foot-title">Learn</span>
-          <a href="/docs/" aria-current="page">Docs</a>
+          <span class="foot-title">Developers</span>
+          <a href="/start/">Get started</a>
+          <a href="/docs/" aria-current="page">Documentation</a>
           <a href="/guides/">Guides</a>
-          <a href="/guides/quick-start-stripe/">Quick start: Stripe</a>
-          <a href="/guides/usage-based-billing-reconciliation/">Reconciliation checklist</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/docs/cli/">Command reference</a>
+          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+          <a href="https://github.com/billconcile/Billconcile/blob/main/CONTRIBUTING.md">Contributing</a>
         </div>
         <div>
           <span class="foot-title">Company</span>
-          <a href="/trust/">Trust</a>
-          <a href="/privacy/">Privacy</a>
-          <a href="/support/">Support</a>
-          <a href="https://github.com/billconcile/Billconcile">GitHub</a>
+          <a href="/about/">About</a>
+          <a href="/trust/">Security and privacy</a>
+          <a href="/security/">Vulnerability disclosure</a>
+          <a href="/privacy/">Privacy policy</a>
+          <a href="/support/">Contact and support</a>
         </div>
       </nav>
       <p class="foot-legal"><span>© 2026 The Billconcile authors</span><span>Open source under the <a href="https://github.com/billconcile/Billconcile/blob/main/LICENSE">MIT license</a>; the hub's single sign-on under the <a href="https://github.com/billconcile/Billconcile/blob/main/apps/hub/src/ee/LICENSE">Business Source License 1.1</a></span><span>Findings are diagnostic, not accounting, legal or tax advice. Billconcile does not guarantee that every discrepancy is detected.</span></p>

@@ -33,8 +33,8 @@ describe('normalizeStripeInvoice', () => {
     expect(n.plans).toEqual(['growth']);
     expect(n.warnings).toEqual([]);
     expect(n.invoice.lines).toEqual([
-      { id: 'il_usage', kind: 'usage', description: 'il_usage', quantity: '1300', amountMinor: 6000, period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, priceRef: 'price_usage' },
-      { id: 'il_base', kind: 'base_fee', description: 'il_base', amountMinor: 4900, period: { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' }, priceRef: 'price_base' },
+      { id: 'il_usage', kind: 'usage', description: 'il_usage', quantity: '1300', amountMinor: 6000, period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' }, priceRef: 'price_usage', origin: 'subscription' },
+      { id: 'il_base', kind: 'base_fee', description: 'il_base', amountMinor: 4900, period: { start: '2026-02-01T00:00:00Z', end: '2026-03-01T00:00:00Z' }, priceRef: 'price_base', origin: 'subscription' },
       // Discounts are counted once, though Stripe also lists them among pretax credits.
       { id: 'total_discount_amounts', kind: 'discount', description: 'invoice discounts', amountMinor: -500 },
       { id: 'total_taxes', kind: 'tax', description: 'tax', amountMinor: 836 },
@@ -92,5 +92,21 @@ describe('fetchStripeInvoices', () => {
     // Created from the period start until 45 days after its end (usage is invoiced in arrears).
     expect(decodeURIComponent(calls[0]!)).toContain(`created[gte]=${JAN}&created[lt]=${FEB + 45 * 86400}`);
     expect(calls).toContain('GET /v1/invoices/in_1/lines?limit=100&starting_after=il_usage');
+  });
+});
+
+describe('normalizeStripeInvoice: where a line comes from', () => {
+  it('marks subscription lines and one-off invoice items, in the current API and in older versions', () => {
+    const lines = [
+      line('il_usage', 'price_usage', 6000, [JAN, FEB], { quantity: 1300 }),
+      line('il_item', 'price_one_off', 2500, [JAN, FEB], { parent: { type: 'invoice_item_details', invoice_item_details: { invoice_item: 'ii_1', proration: false } } }),
+      { ...line('il_old_item', 'price_one_off', 100, [JAN, FEB]), parent: null, type: 'invoiceitem' },
+      { ...line('il_old_sub', 'price_scale', 300, [JAN, FEB]), parent: null, type: 'subscription' },
+      { ...line('il_unknown', 'price_x', 1, [JAN, FEB]), parent: null },
+    ];
+    const n = normalizeStripeInvoice(invoice({ total: 8901, total_discount_amounts: [], total_pretax_credit_amounts: [], total_taxes: [] }), lines as never, links);
+    expect(n.invoice.lines.map((l) => [l.id, l.kind, l.origin])).toEqual([
+      ['il_usage', 'usage', 'subscription'], ['il_item', 'other', 'one_off'], ['il_old_item', 'other', 'one_off'], ['il_old_sub', 'usage', 'subscription'], ['il_unknown', 'other', undefined],
+    ]);
   });
 });

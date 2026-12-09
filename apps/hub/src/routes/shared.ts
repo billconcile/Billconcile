@@ -1,7 +1,7 @@
 /** Shared by the hub's route modules: the context every module gets, and small helpers. */
-import { effectivePolicy, NO_ENTERPRISE } from '../enterprise.js';
+import { effectivePolicy, NO_ENTERPRISE, WORKOS_API_DEFAULT } from '../enterprise.js';
 import { Hono, type Context } from 'hono';
-import { DbLimiter } from '../ratelimit.js';
+import { makeLimiters } from '../ratelimit.js';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { sha256 } from '../crypto.js';
 import { endSession, membershipsOf, recentlyConfirmed, ROLE_RANK, type Membership, type Role, type SessionInfo, type SessionUser } from '../auth.js';
@@ -31,6 +31,15 @@ export function safeNext(p: string | undefined | null): string | null {
   return /^\/o\/[A-Za-z0-9-]+(\/[A-Za-z0-9_.-]+)*(\?[A-Za-z0-9_=&.-]*)?$/.test(p) ? p : null;
 }
 
+/**
+ * Where to send the browser after a sign-in or a confirmation: `next` when safeNext still accepts it, else home.
+ * `next` was checked when it was read, but it may have waited in auth_flows meanwhile: checked again at the redirect,
+ * so a stored row or a future caller cannot send anyone to another site.
+ */
+export function localRedirect(next: string | null | undefined, fallback = '/'): string {
+  return safeNext(next) ?? fallback;
+}
+
 /** What every route module shares: configuration, services, and the session and access helpers. */
 export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
   const { db, log } = cfg;
@@ -40,28 +49,30 @@ export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
   const ssoAvailable = enterprise !== NO_ENTERPRISE;
   const ssoAllowed = (o: { plan: string; ssoAddon: boolean }) => enterprise.ssoAllowed(o, Boolean(cfg.ssoEveryPlan));
   const origin = new URL(cfg.baseUrl).origin;
-  const perEmail = new DbLimiter(db, 'email', 5, 15 * 60_000);
-  // And at most 20 a day per address: without it, many addresses sending 5 every 15 minutes could flood one inbox
-  // with ~480 emails a day (and hurt this hub's sending reputation). The daily purge keeps 24 hours of hits.
-  const perEmailDay = new DbLimiter(db, 'email-day', 20, 24 * 3_600_000);
-  const perIp = new DbLimiter(db, 'ip', 30, 15 * 60_000);
-  // Passkey, Google, Microsoft and single sign-on attempts per address: they send no email, so a higher limit.
-  const perIpAuth = new DbLimiter(db, 'auth-ip', 60, 15 * 60_000);
+  // Where a page's meta refresh may go besides this hub's own paths: only single sign-on uses one (/sso/start, to
+  // WorkOS), so the WorkOS API's origin when single sign-on is on, and HUB_SSO_REDIRECT_ORIGINS. Nothing otherwise.
+  const refreshOrigins: readonly string[] = ssoAvailable ? [new URL(cfg.workos?.apiBase ?? WORKOS_API_DEFAULT).origin, ...(cfg.ssoRedirectOrigins ?? [])] : [];
+  // Request limits in the database (ratelimit.ts): sign-in links per email address (5 per 15 minutes, 20 a day: without
+  // the daily cap, many addresses sending 5 every 15 minutes could flood one inbox), sign-in attempts per client
+  // address, and the API, export, scan, settings and account limits. Each can be changed with HUB_RATE_LIMIT_<NAME>.
+  const limiters = makeLimiters(db, cfg.rateLimits);
+  const { perEmail, perEmailDay, perIp, perIpAuth } = limiters;
   const rp = relyingParty(cfg.baseUrl);
   const notifier = new Notifier(db, cfg.mailer, log, cfg.encryptionKey, cfg.fetch);
   const stripeApp: StripeAppConfig | undefined = cfg.stripeApp ? { ...cfg.stripeApp, redirectUri: `${origin}/stripe/connected` } : undefined;
   const stripeAuthorizeOrigin = stripeApp ? new URL(stripeApp.authorizeUrl ?? 'https://marketplace.stripe.com/oauth/v2/authorize').origin : '';
   const scanDeps: ScanDeps = {
     db, encryptionKey: cfg.encryptionKey, now, ...(cfg.stripeFetch ? { stripeFetch: cfg.stripeFetch } : {}), ...(stripeApp ? { stripeApp } : {}),
+    log,
     afterIngest: scanAlerts(db, notifier, cfg.baseUrl),
   };
 
   const csrfFor = (session: string) => sha256(`${session}:csrf`).slice(0, 32);
 
-  const page = (c: Context<Env>, ctx: Omit<PageContext, 'user' | 'csrf'>, body: Parameters<typeof layout>[1], status: 200 | 400 | 403 | 404 = 200) => {
+  const page = (c: Context<Env>, ctx: Omit<PageContext, 'user' | 'csrf' | 'refreshOrigins'>, body: Parameters<typeof layout>[1], status: 200 | 400 | 403 | 404 = 200) => {
     const user = c.get('user');
     const session = c.get('session');
-    return c.html(layout({ ...ctx, ...(user ? { user: { email: user.email } } : {}), ...(session ? { csrf: csrfFor(session) } : {}) }, body), status);
+    return c.html(layout({ ...ctx, refreshOrigins, ...(user ? { user: { email: user.email } } : {}), ...(session ? { csrf: csrfFor(session) } : {}) }, body), status);
   };
 
   const requireUser = (c: Context<Env>): SessionUser => {
@@ -148,12 +159,17 @@ export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
     return f;
   };
 
-  return { app, cfg, db, log, now, origin, enterprise, ssoAvailable, ssoAllowed, perEmail, perEmailDay, perIp, perIpAuth, rp, requireConfirmed, notifier, stripeApp, stripeAuthorizeOrigin, scanDeps, csrfFor, page, requireUser, orgAccess, projectAccess, materialityOf, filtersFrom };
+  return { app, cfg, db, log, now, origin, limiters, enterprise, ssoAvailable, ssoAllowed, perEmail, perEmailDay, perIp, perIpAuth, rp, requireConfirmed, notifier, stripeApp, stripeAuthorizeOrigin, scanDeps, csrfFor, page, requireUser, orgAccess, projectAccess, materialityOf, filtersFrom };
 }
 
 export type HubContext = ReturnType<typeof makeHubContext>;
 
 export class RedirectToLogin extends Error {}
+
+/** Over a request limit: 429, with Retry-After. */
+export class TooManyRequests extends HubError {
+  constructor(readonly retryAfterS: number, message = 'Too many requests. Wait a little and try again.') { super(message, 429); }
+}
 
 /** A sensitive action needs a fresh confirmation: off to /confirm, then back to `next`. */
 export class NeedsConfirmation extends Error {

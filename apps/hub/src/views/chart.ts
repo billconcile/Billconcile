@@ -4,7 +4,7 @@
  * rounded bar tops on a shared baseline, a 2px gap between a period's bars, native tooltips, a legend, and the runs
  * table on the same page as its table view.
  */
-import { html, raw, type Raw } from './html.js';
+import { html, type Raw } from './html.js';
 import { money } from '../money.js';
 import type { TrendRow } from '../queries.js';
 import { exactMinor } from '@billconcile/core';
@@ -52,29 +52,30 @@ export function trendChart(rows: TrendRow[], digits: number, currency: string | 
   const y = (v: number) => PAD.top + plotH - (v / max) * plotH;
   const ticks = [0, max / 2, max];
   const fmt = (minor: number) => money(Math.round(minor), digits, null);
-  const parts: string[] = [];
+  // Built with html``, like the rest of the page: the tooltips carry money and labels, which are escaped here too.
+  const parts: Raw[] = [];
   for (const t of ticks) {
-    parts.push(`<line class="grid" x1="${PAD.left}" x2="${W - PAD.right}" y1="${y(t)}" y2="${y(t)}"/>`);
-    parts.push(`<text class="tick" x="${PAD.left - 6}" y="${y(t) + 4}" text-anchor="end">${fmt(t)}</text>`);
+    parts.push(html`<line class="grid" x1="${PAD.left}" x2="${W - PAD.right}" y1="${y(t)}" y2="${y(t)}"/>`);
+    parts.push(html`<text class="tick" x="${PAD.left - 6}" y="${y(t) + 4}" text-anchor="end">${fmt(t)}</text>`);
   }
   // Wide invisible hit targets first, under the bars: a period is easy to reach, and a bar keeps its own tooltip.
   data.forEach((d, i) => {
-    parts.push(`<rect class="hit" x="${PAD.left + slot * i}" y="${PAD.top}" width="${slot}" height="${plotH}"><title>${d.label}: ${money(d.found, digits, currency)} not billed · ${money(d.over, digits, currency)} over-billed · ${money(d.recovered, digits, currency)} recovered</title></rect>`);
+    parts.push(html`<rect class="hit" x="${PAD.left + slot * i}" y="${PAD.top}" width="${slot}" height="${plotH}"><title>${d.label}: ${money(d.found, digits, currency)} not billed · ${money(d.over, digits, currency)} over-billed · ${money(d.recovered, digits, currency)} recovered</title></rect>`);
   });
   data.forEach((d, i) => {
     const cx = PAD.left + slot * i + slot / 2;
     const left = cx - (bw * 3 + 4) / 2;
     SERIES.forEach((s, k) => {
       const v = d[s.key];
-      parts.push(`<path class="${s.cls}" d="${bar(left + k * (bw + 2), y(v), bw, PAD.top + plotH - y(v))}"><title>${d.label}: ${money(v, digits, currency)} ${s.label.toLowerCase()}</title></path>`);
+      parts.push(html`<path class="${s.cls}" d="${bar(left + k * (bw + 2), y(v), bw, PAD.top + plotH - y(v))}"><title>${d.label}: ${money(v, digits, currency)} ${s.label.toLowerCase()}</title></path>`);
     });
-    if (data.length <= 12) parts.push(`<text class="tick" x="${cx}" y="${H - 8}" text-anchor="middle">${d.label}</text>`);
+    if (data.length <= 12) parts.push(html`<text class="tick" x="${cx}" y="${H - 8}" text-anchor="middle">${d.label}</text>`);
   });
-  parts.push(`<line class="axis" x1="${PAD.left}" x2="${W - PAD.right}" y1="${PAD.top + plotH}" y2="${PAD.top + plotH}"/>`);
+  parts.push(html`<line class="axis" x1="${PAD.left}" x2="${W - PAD.right}" y1="${PAD.top + plotH}" y2="${PAD.top + plotH}"/>`);
   return html`<figure class="trend">
   <figcaption><b>${title}</b>
     <span class="legend">${SERIES.map((s) => html`<span class="key ${s.cls}"></span>${s.label} `)}</span></figcaption>
-  <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Confirmed revenue not billed, confirmed over-billing and revenue recovered, per billing period">${raw(parts.join(''))}</svg>
+  <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Confirmed revenue not billed, confirmed over-billing and revenue recovered, per billing period">${parts}</svg>
   <details><summary>Show as a table</summary>${trendTable(data, digits, null)}</details>
 </figure>`;
 }

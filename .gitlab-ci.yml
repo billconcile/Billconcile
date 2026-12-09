@@ -96,11 +96,48 @@ hub-postgres:
   script:
     - npx vitest run apps/hub
 
+# Backups are tested by restoring them (docs/security/BACKUP_AND_RECOVERY.md): backup.sh (encrypted), restore.sh
+# into a new database, verify-restore against the manifest, the hub serving the restored data, and a changed backup,
+# a wrong passphrase and a non-empty target refused. BACKUP_DRILL=1: a missing prerequisite fails the job.
+backup-drill:
+  services:
+    - name: docker.io/library/postgres:17-alpine
+      alias: postgres
+  variables:
+    POSTGRES_PASSWORD: pw
+    HUB_TEST_DATABASE_URL: postgres://postgres:pw@postgres:5432/postgres
+    BACKUP_DRILL: "1"
+  script:
+    # pg_dump must be at least the server's major version: PostgreSQL's own apt repository has 17.
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-common gnupg >/dev/null
+    - /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+    - apt-get install -y -qq --no-install-recommends postgresql-client-17 >/dev/null
+    - npm run build
+    - npx vitest run apps/hub/test/backup-restore.test.ts
+
 # The hub in a real browser: sign-in, findings, the close with a second approval, materiality, the audit log.
 hub-browser:
   script:
     - npm exec -w @billconcile/hub -- playwright-core install --with-deps chromium
     - npm run test:e2e
+
+# The end-to-end integration suite (integration/, docs/testing/integration.md). It starts its own Docker Compose stack
+# and talks to it on 127.0.0.1, so it needs a runner whose jobs use the host's Docker (a shell executor, or a Docker
+# executor with the host socket mounted), tagged docker-host; docker-in-docker does not work (the ports would be on
+# the dind service's loopback). Optional and by hand: it never blocks a pipeline.
+integration:
+  image: docker.io/library/node:24-bookworm
+  tags: [docker-host]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"
+      when: manual
+  allow_failure: true
+  timeout: 20m
+  script:
+    - npm run test:integration
+  artifacts:
+    when: on_failure
+    paths: [reports/integration/]
 
 # Mutation testing of the money code (stryker.config.mjs): each small change to the code must make a test fail.
 # The pricing engine on every pipeline (a few minutes); the whole engine weekly and by hand (about half an hour).

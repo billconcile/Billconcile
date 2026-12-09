@@ -78,6 +78,8 @@ interface Totals { amount: string; chargesTotal?: string; discountsTotal?: strin
 interface Line {
   id: string; name: string; type?: string; featureKey?: string; quantity?: string; meteredQuantity?: string; totals: Totals;
   period?: { from: string; to: string }; rateCard?: { featureKey?: string }; category?: 'regular' | 'commitment';
+  /** Who manages the line: its subscription, OpenMeter itself, or a person or API call (a one-off charge). */
+  managedBy?: 'subscription' | 'system' | 'manual';
   children?: Line[];
 }
 interface Invoice { id: string; number?: string; currency: string; status: string; lines?: Line[] }
@@ -112,15 +114,17 @@ export async function fetchOpenMeterInvoices(
         for (const l of items) {
           const feature = l.featureKey ?? l.rateCard?.featureKey;
           const linePeriod = l.period ? { period: { start: l.period.from, end: l.period.to } } : {};
+          const origin = l.managedBy === 'manual' ? { origin: 'one_off' as const } : l.managedBy === 'subscription' ? { origin: 'subscription' as const } : {};
           if (l.type === 'usage_based' && feature && planOfFeature.has(feature)) {
             customerPlans[key] ??= planOfFeature.get(feature)!;
-            lines.push({ id: l.id, kind: 'usage', description: l.name, quantity: new Decimal(l.meteredQuantity ?? l.quantity ?? '0').toString(), amountMinor: minor(l.totals.amount), priceRef: feature, ...linePeriod });
+            lines.push({ id: l.id, kind: 'usage', description: l.name, quantity: new Decimal(l.meteredQuantity ?? l.quantity ?? '0').toString(), amountMinor: minor(l.totals.amount), priceRef: feature, ...linePeriod, ...origin });
             for (const child of l.children ?? []) {
               // A commitment's money is in chargesTotal; its amount is always zero (OpenMeter's own sanity check).
               if (child.category === 'commitment') lines.push({ id: child.id, kind: 'minimum', description: child.name, amountMinor: minor(child.totals.chargesTotal ?? child.totals.amount) });
             }
           } else {
-            lines.push({ id: l.id, kind: l.type === 'usage_based' ? 'other' : 'base_fee', description: l.name, amountMinor: minor(l.totals.amount), ...linePeriod });
+            // A manual line is a one-off charge, not the plan's base fee: it is checked as one (engine/invoices.ts).
+            lines.push({ id: l.id, kind: l.type === 'usage_based' || l.managedBy === 'manual' ? 'other' : 'base_fee', description: l.name, amountMinor: minor(l.totals.amount), ...linePeriod, ...origin });
           }
           if (l.totals.discountsTotal && new Decimal(l.totals.discountsTotal).gt(0)) lines.push({ id: `${l.id}#discounts`, kind: 'discount', description: `${l.name}: discounts`, amountMinor: -minor(l.totals.discountsTotal) });
         }

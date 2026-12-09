@@ -16,7 +16,7 @@
  */
 import { compareUsage, formatDrift as formatDriftFor, minorToMajor, sampleQuantities, sameAmount, type DriftResult, type PlanDrift, type TestFile } from '@billconcile/core';
 export { minorToMajor, sampleQuantities };
-import type { PricingModel, Tier, UsagePrice } from '@billconcile/pricing-engine';
+import { defaultMinorUnitDigits, type PricingModel, type Tier, type UsagePrice } from '@billconcile/pricing-engine';
 import type { StripeClient } from './client.js';
 
 export type { FindingLevel, DriftFinding as Finding, DriftSample as Sample, PlanDrift, DriftResult } from '@billconcile/core';
@@ -58,12 +58,7 @@ export interface StripeMeter {
  *   (amounts are in the currency's minor unit; Stripe names these five as its three-decimal currencies). Not
  *   measured: the test account cannot use them.
  */
-const ZERO_DECIMAL = new Set(['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']);
-const THREE_DECIMAL = new Set(['bhd', 'jod', 'kwd', 'omr', 'tnd']);
-export function stripeMinorDigits(currency: string): number {
-  const c = currency.toLowerCase();
-  return ZERO_DECIMAL.has(c) ? 0 : THREE_DECIMAL.has(c) ? 3 : 2;
-}
+export const stripeMinorDigits = defaultMinorUnitDigits;
 
 /**
  * Plans whose minorUnitDigits is not the scale Stripe uses for their currency. Stripe's amounts (invoice lines,
@@ -73,7 +68,8 @@ export function stripeScaleWarnings(plans: Record<string, { currency: string; mi
   const out: string[] = [];
   for (const [name, plan] of Object.entries(plans)) {
     const stripe = stripeMinorDigits(plan.currency);
-    const own = plan.minorUnitDigits ?? 2;
+    // A plan without minorUnitDigits uses the engine's default, which is Stripe's scale.
+    const own = plan.minorUnitDigits ?? defaultMinorUnitDigits(plan.currency);
     if (own !== stripe) {
       out.push(`Plan ${name}: Stripe counts ${plan.currency.toUpperCase()} amounts with ${stripe} decimal${stripe === 1 ? '' : 's'}, the plan says ${own} (minorUnitDigits). Amounts read from Stripe would be out by a factor of ${10 ** Math.abs(own - stripe)}: set minorUnitDigits: ${stripe}.`);
     }

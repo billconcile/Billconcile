@@ -61,6 +61,13 @@ export interface MeterConfig {
    * - billed_next_period: counted by timestamp, and billed on the next invoice: not lost, just later. Polar (source).
    */
   lateEvents: LateEvents;
+  /**
+   * Identifiers are unique across all of the account's meters, not per meter: an event for another meter in the send
+   * log takes its identifier, and a later event of this meter that repeats it is dropped. Stripe and Metronome
+   * document account-wide identifiers; Stripe's was verified across customers of one meter (2026-11-30, `billconcile
+   * stripe probe`), not yet across meters. Default false: identifiers are compared within this meter only.
+   */
+  identifiersAcrossMeters?: boolean;
 }
 
 export type LateEvents = 'not_counted' | 'counted_not_billed' | 'billed_next_period';
@@ -140,8 +147,8 @@ export type MeterProfile = (typeof METER_PROFILE_NAMES)[number];
  *   (server/polar/event/schemas.py, service.py, repository.py; models/event.py).
  */
 export const METER_PROFILES: Record<MeterProfile, Omit<MeterConfig, 'eventName'>> = {
-  stripe: { ...DEFAULT_METER, allowNegative: true, cancelWindowHours: 24, lateArrivalGraceSeconds: 3600, lateEvents: 'counted_not_billed' },
-  metronome: { ...DEFAULT_METER, dedupeWindowHours: 34 * 24, maxEventAgeDays: 34, maxFutureSkewMinutes: 24 * 60, batchAtomic: true, maxIdLength: 128, lateArrivalGraceSeconds: 24 * 3600, lateEvents: 'counted_not_billed' },
+  stripe: { ...DEFAULT_METER, allowNegative: true, cancelWindowHours: 24, lateArrivalGraceSeconds: 3600, lateEvents: 'counted_not_billed', identifiersAcrossMeters: true },
+  metronome: { ...DEFAULT_METER, identifiersAcrossMeters: true, dedupeWindowHours: 34 * 24, maxEventAgeDays: 34, maxFutureSkewMinutes: 24 * 60, batchAtomic: true, maxIdLength: 128, lateArrivalGraceSeconds: 24 * 3600, lateEvents: 'counted_not_billed' },
   lago: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 365 * 24 * 60, batchAtomic: true, allowNegative: true },
   orb: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 5 },
   openmeter: { ...DEFAULT_METER, dedupeWindowHours: 24, maxEventAgeDays: 3650, maxFutureSkewMinutes: 365 * 24 * 60, batchAtomic: true, allowNegative: true, lateArrivalGraceSeconds: 3600, lateEvents: 'counted_not_billed' },
@@ -319,7 +326,9 @@ export function processEvents(meter: MeterConfig, events: UsageEvent[], period: 
 
   const outcomes: EventOutcome[] = new Array(events.length);
   // Identifiers are account-wide (Stripe identifier, Metronome transaction_id), not per customer.
-  const seen = new Map<string, { eventId: string; customerId: string; receivedAt: number }>();
+  // With identifiersAcrossMeters, an event of another meter takes its identifier too (`meter` says which).
+  const seen = new Map<string, { eventId: string; customerId: string; receivedAt: number; meter?: string }>();
+  const withinDedupe = (prior: { receivedAt: number }, rcv: number) => meter.dedupeWindowHours === null || (meter.dedupeWindowHours > 0 && rcv - prior.receivedAt <= meter.dedupeWindowHours * HOUR);
   const counted: { customerId: string; quantity: Dec; ts: number; rcv: number; i: number; cancelled?: boolean }[] = [];
   // Latest accepted event per identifier, for corrections: its outcome index, arrival, and counted entry.
   const accepted = new Map<string, { i: number; rcv: number; ts: number; entry?: (typeof counted)[number]; cancelled?: boolean }>();
@@ -342,6 +351,12 @@ export function processEvents(meter: MeterConfig, events: UsageEvent[], period: 
     }
     if (ts === null || rcv === null) continue; // unreachable: validationError covers it
     if (e.eventName !== meter.eventName) {
+      if (meter.identifiersAcrossMeters) {
+        // Not this meter's, but its identifier is taken account-wide unless an earlier event already holds it.
+        const k = e.idempotencyKey ?? e.id;
+        const prior = seen.get(k);
+        if (!prior || !withinDedupe(prior, rcv)) seen.set(k, { eventId: e.id, customerId: e.customerId, receivedAt: rcv, meter: e.eventName });
+      }
       reject('wrong_event_name', `event name "${e.eventName}" does not match meter "${meter.eventName}"`);
       continue;
     }
@@ -393,17 +408,18 @@ export function processEvents(meter: MeterConfig, events: UsageEvent[], period: 
       // Inclusive: neither provider documents the boundary instant, and inclusive is the side that
       // cannot double-bill (with Metronome's 34-day dedupe = 34-day max age, no replay is ever counted twice).
       // A window of 0: the provider does not deduplicate at all (self-hosted OpenMeter's default).
-      const withinWindow = meter.dedupeWindowHours === null || (meter.dedupeWindowHours > 0 && rcv - prior.receivedAt <= meter.dedupeWindowHours * HOUR);
-      if (withinWindow) {
+      if (withinDedupe(prior, rcv)) {
         const otherCustomer = prior.customerId !== e.customerId;
         outcomes[i] = {
           ...base,
           status: 'duplicate',
           duplicateOf: prior.eventId,
           ...(otherCustomer ? { duplicateOfCustomer: prior.customerId } : {}),
-          message: otherCustomer
-            ? `identifier "${key}" was already used by customer ${prior.customerId} (event ${prior.eventId}); this customer's usage was dropped`
-            : `identifier "${key}" was already received (event ${prior.eventId}); dropped`,
+          message: prior.meter !== undefined
+            ? `identifier "${key}" was already used by an event for meter "${prior.meter}"${otherCustomer ? ` of customer ${prior.customerId}` : ''}; identifiers are account-wide, so this event was dropped`
+            : otherCustomer
+              ? `identifier "${key}" was already used by customer ${prior.customerId} (event ${prior.eventId}); this customer's usage was dropped`
+              : `identifier "${key}" was already received (event ${prior.eventId}); dropped`,
         };
         continue;
       }

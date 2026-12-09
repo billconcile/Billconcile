@@ -1,7 +1,7 @@
 /** The project pages: overview, findings and decisions, customers, evidence packs, runs, and connecting a project. */
 import { type Context } from 'hono';
 import { membershipsOf, ROLE_RANK } from '../auth.js';
-import { createOrganization, createToken, HubError, listMembers, listProjects } from '../orgs.js';
+import { createOrganization, createToken, HubError, listMembers, listProjects, redactComment } from '../orgs.js';
 import { ingestReport } from '../reports.js';
 import { reviewAnomaly } from '../anomalies.js';
 import { evidenceFor, evidenceForPeriod, readEvidence } from '../evidence.js';
@@ -183,7 +183,7 @@ export function registerDashboardRoutes(h: HubContext): void {
     return page(c, a.ctx(d.title, 'discrepancies', trail), discrepancyPage(a.base, found.x.d, found.x.history, found.digits, csrfFor(c.get('session')!), ROLE_RANK[a.m.role] >= ROLE_RANK.member,
       found.members.filter((m) => m.role !== 'viewer' && m.role !== 'auditor').map((m) => ({ id: m.user_id, email: m.email })), found.comments,
       // From an alert's link: one click to confirm, never a change on GET.
-      { action: c.req.query('do') === 'acknowledge' || c.req.query('do') === 'assign-me' ? c.req.query('do') as 'acknowledge' | 'assign-me' : null, userId: a.user.userId, requireSecond: found.requireSecond, ...(pack ? { evidenceId: pack.id } : {}), now: now(), events }));
+      { action: c.req.query('do') === 'acknowledge' || c.req.query('do') === 'assign-me' ? c.req.query('do') as 'acknowledge' | 'assign-me' : null, userId: a.user.userId, canRedact: ROLE_RANK[a.m.role] >= ROLE_RANK.admin, requireSecond: found.requireSecond, ...(pack ? { evidenceId: pack.id } : {}), now: now(), events }));
   });
 
   app.post('/o/:org/p/:project/discrepancies/:id/comments', async (c) => {
@@ -198,6 +198,13 @@ export function registerDashboardRoutes(h: HubContext): void {
         .catch((err: Error) => log.error('comment email failed', { error: errorText(err) }));
     }
     return c.redirect(`${a.base}/discrepancies/${id}#comments`, 303);
+  });
+
+  // An admin takes a comment's text out (personal information included by mistake). The comment stays, marked.
+  app.post('/o/:org/p/:project/discrepancies/:id/comments/:comment/redact', async (c) => {
+    const a = await projectAccess(c, 'admin');
+    await redactComment(db, a.m.orgId, a.user.userId, a.project.id, c.req.param('id'), c.req.param('comment'));
+    return c.redirect(`${a.base}/discrepancies/${c.req.param('id')}#comments`, 303);
   });
 
   app.post('/o/:org/p/:project/discrepancies/:id/assign', async (c) => {

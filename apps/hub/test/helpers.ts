@@ -14,8 +14,14 @@ export const EX = join(__dirname, '../../../examples/revenue-assurance');
  * the tests may create databases on), a fresh database on a real Postgres, so CI also runs everything there.
  */
 export async function testDb(): Promise<Db> {
+  const url = await testDatabaseUrl();
+  return url ? createPostgresDb(url) : createPgliteDb();
+}
+
+/** A new, empty database on HUB_TEST_DATABASE_URL's server, or undefined without one. */
+export async function testDatabaseUrl(): Promise<string | undefined> {
   const admin = process.env.HUB_TEST_DATABASE_URL;
-  if (!admin) return createPgliteDb();
+  if (!admin) return undefined;
   const { default: pg } = await import('pg');
   const name = `mt_test_${randomBytes(6).toString('hex')}`;
   const client = new pg.Client({ connectionString: admin });
@@ -24,11 +30,12 @@ export async function testDb(): Promise<Db> {
   await client.end();
   const url = new URL(admin);
   url.pathname = `/${name}`;
-  return createPostgresDb(url.toString());
+  return url.toString();
 }
 
-export async function startHub(extra: Partial<HubConfig> = {}) {
-  const db: Db = await testDb();
+/** A test hub; `opts.db` runs it on a database the test opened itself (the backup drill). */
+export async function startHub(extra: Partial<HubConfig> = {}, opts: { db?: Db } = {}) {
+  const db: Db = opts.db ?? await testDb();
   await migrate(db);
   const mailer = new MemoryMailer();
   // As server.ts does: the Enterprise Edition is loaded only when WorkOS is configured.
