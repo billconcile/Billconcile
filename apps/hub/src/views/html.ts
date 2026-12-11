@@ -150,7 +150,9 @@ const HEALTH_NOTE: Record<NonNullable<PageContext['integrations']>, { text: stri
 
 /**
  * Every page. Inside a project the header is the sidebar: organization and project, the main navigation, the account.
- * Elsewhere (sign-in, set-up, the Account page, errors) it is a plain bar across the top.
+ * On a narrow screen the navigation and the account are a menu: a popover the Menu button opens (no script), and the
+ * old scrolling row where a browser has no popovers. Elsewhere (sign-in, set-up, the Account page, errors) the header
+ * is a plain bar across the top.
  */
 export function layout(ctx: PageContext, body: Raw): string {
   const org = ctx.org;
@@ -165,6 +167,8 @@ export function layout(ctx: PageContext, body: Raw): string {
   const healthBadge = health ? html`<span class="nav-note ${health.kind}"><span class="sr">: </span>${health.text}</span>` : '';
   const projects = ctx.projects ?? [];
   const refresh = safeRefresh(ctx.refresh, ctx.refreshOrigins);
+  // The account: at the foot of the sidebar inside a project (in the menu on a narrow screen), in the bar elsewhere.
+  const who = ctx.user ? html`<form class="who" method="post" action="/logout"><input type="hidden" name="csrf" value="${ctx.csrf ?? ''}"><span class="avatar round" aria-hidden="true">${initial(ctx.user.email)}</span><a href="/account" title="Your account: sessions, passkeys, sign-in methods">${email(ctx.user.email)}</a><button class="link">Sign out</button> <button class="link" formaction="/logout-all" title="Ends every session of yours, on every device">Sign out everywhere</button></form>` : '';
   return `<!doctype html>${html`<html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -177,15 +181,19 @@ ${refresh ? html`<meta http-equiv="refresh" content="0;url=${refresh}">` : ''}
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="/">${MARK}Billconcile</a>
-  ${org && project ? html`<div class="crumbs"><span class="avatar" aria-hidden="true">${initial(org.name)}</span><span class="org">${org.name}</span>${projects.length > 1 ? html`<span class="projects">${projects.map((p) => html`<a href="/o/${org.id}/p/${p.slug}"${p.slug === project.slug ? raw` aria-current="page"` : ''}>${p.name}</a>`)}</span>` : html`<span class="project">${project.name}</span>`}</div>
+  ${org && project ? html`<button type="button" class="menu-btn" popovertarget="menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></svg>Menu</button>
+  <div class="crumbs"><span class="avatar" aria-hidden="true">${initial(org.name)}</span><span class="org">${org.name}</span>${projects.length > 1 ? html`<span class="projects">${projects.map((p) => html`<a href="/o/${org.id}/p/${p.slug}"${p.slug === project.slug ? raw` aria-current="page"` : ''}>${p.name}</a>`)}</span>` : html`<span class="project">${project.name}</span>`}</div>
+  <div class="menu" id="menu" popover>
+  <div class="menu-head"><span aria-hidden="true">Menu</span><button type="button" class="btn ghost" popovertarget="menu" popovertargetaction="hide">Close</button></div>
   <nav class="main" aria-label="Main">
     <span class="nav-label" aria-hidden="true">Billing</span>
     ${link('overview', base, 'Overview')}${link('discrepancies', `${base}/discrepancies?active=1`, 'Issues', issuesBadge)}${link('customers', `${base}/customers`, 'Customers')}
     ${link('runs', `${base}/runs`, 'Reconciliations')}${link('close', `${base}/close`, 'Month-end close')}${link('reports', `${base}/reports`, 'Reports')}
     <span class="nav-rule" aria-hidden="true"></span><span class="nav-label" aria-hidden="true">Workspace</span>
     ${link('connect', `${base}/connect`, 'Integrations', healthBadge)}${link('settings', `/o/${org.id}/settings`, 'Settings')}${['owner', 'admin', 'auditor'].includes(org.role) ? link('audit', `/o/${org.id}/audit`, 'Audit log') : ''}
-  </nav>` : ''}
-  ${ctx.user ? html`<form class="who" method="post" action="/logout"><input type="hidden" name="csrf" value="${ctx.csrf ?? ''}"><span class="avatar round" aria-hidden="true">${initial(ctx.user.email)}</span><a href="/account" title="Your account: sessions, passkeys, sign-in methods">${email(ctx.user.email)}</a><button class="link">Sign out</button> <button class="link" formaction="/logout-all" title="Ends every session of yours, on every device">Sign out everywhere</button></form>` : ''}
+  </nav>
+  ${who}
+  </div>` : who}
 </header>
 <main class="wrap" id="main">
 ${ctx.trail?.length ? html`<nav class="trail" aria-label="Breadcrumb"><ol>${ctx.trail.map((t, i) => html`<li>${t.href && i < ctx.trail!.length - 1 ? html`<a href="${t.href}">${t.label}</a>` : html`<span aria-current="page">${t.label}</span>`}</li>`)}</ol></nav>` : ''}

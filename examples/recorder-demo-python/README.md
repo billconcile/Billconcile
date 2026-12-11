@@ -8,6 +8,10 @@ network errors and 5xx. `test/test_usage.py` is the app's own test suite (stdlib
 2. drives the app code,
 3. asks Billconcile what Stripe would bill (`POST /__billconcile/expect`) and asserts on it.
 
+The recorder answers as Stripe does: the retry after a lost response gets HTTP 400, "An event already exists with
+identifier …", because Stripe took the first copy, and `usage_reporter.py` treats that 400 after an unanswered
+attempt as delivered. Each `reset` starts a new session, and each line of the recording carries its session's label.
+
 `billing-tests.yml` holds only the meter and the plan. In a real project `billconcile stripe import` writes it.
 
 ```bash
@@ -26,6 +30,6 @@ explanation in the test output:
 |---|---|
 | `identifier = uuid.uuid4().hex` | `test_retry_after_a_lost_response_is_billed_once`: usage 5, not 3 |
 | `identifier = request_id` | `test_two_customers_with_the_same_request_id_are_both_billed`: cus_demo_b billed 0 |
-| `"timestamp": str(int(self.now() * 1000))` | every test: Stripe expects unix seconds |
+| `"timestamp": str(int(self.now() * 1000))` | every test: each event is refused (400), Stripe expects unix seconds |
 
 `test/demo.test.ts` runs exactly these mutations in CI (skipped where python3 is missing).

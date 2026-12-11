@@ -21,7 +21,7 @@ describe('outcomes and chain coverage on the dashboard', () => {
     const [run] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ coverage: { checked: number; of: number } | null }>('select coverage from runs order by uploaded_at desc limit 1'));
     expect(run!.coverage).toMatchObject({ checked: 4, of: 4 });
     const page = (await b.get(`${org.base}/reports`)).text;
-    expect(page).toContain('Chain coverage, latest run: 4 of 4 links checked');
+    expect(page).toContain('Chain coverage: 4 of 4 links checked');
     expect(page).toContain('Sent → counted by the provider');
   });
 

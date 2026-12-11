@@ -84,6 +84,15 @@ check_metronome() {
   npx vitest run -c vitest.live.config.ts packages/metronome/test/live || return 1
   if [ "${METRONOME_SANDBOX:-}" = 1 ]; then node scripts/verify/metronome-probe.mjs; else echo "(ingest probe skipped: set METRONOME_SANDBOX=1 if the token is a sandbox's)"; fi
 }
+check_metronome-contracts() {
+  [ -n "${METRONOME_API_TOKEN:-}" ] && [ "${METRONOME_SANDBOX:-}" = 1 ] || return 77
+  build && node scripts/verify/metronome-contracts.mjs run
+}
+check_recorder-image() { CONTAINER_ENGINE="$ENGINE" node scripts/verify/recorder-image.mjs; }
+check_stripe-credit-notes() {
+  [[ "${STRIPE_SECRET_KEY:-}" =~ ^(sk|rk)_test_ ]] || return 77
+  build && node scripts/verify/stripe-credit-notes.mjs run
+}
 
 list() {
   cat <<'L'
@@ -103,8 +112,11 @@ reference       podman or docker              15 min   other projects' integrati
 lago            podman or docker              10 min   a real Lago (pinned): readers' contract and the LiteLLM run against it
 stripe          STRIPE_SECRET_KEY (test)      2 min    Stripe contract checks and ingest rules (stripe probe)
 stripe-drafts   STRIPE_SECRET_KEY (test)      10 min   draft invoices and mid-period price changes (V8, V2), with assure's amounts
-metronome       METRONOME_API_TOKEN           3 min    Metronome contract checks; with METRONOME_SANDBOX=1, 5 ingest rules probed
-Groups: offline = typecheck unit source release; sandbox = stripe stripe-drafts metronome lago; all = everything but mutation.
+metronome       METRONOME_API_TOKEN           6 min    Metronome contract checks; with METRONOME_SANDBOX=1, 9 ingest rules probed
+metronome-contracts  METRONOME_API_TOKEN + METRONOME_SANDBOX=1  5 min  overrides and credits end to end, through assure
+stripe-credit-notes  STRIPE_SECRET_KEY (test)     1 min    credit notes end to end: Stripe's fields, the reader, the finding
+recorder-image  podman or docker              3 min    the recording server's image: token required, records, prices, 404 hints, pytest plugin
+Groups: offline = typecheck unit source release; sandbox = stripe stripe-drafts stripe-credit-notes metronome metronome-contracts lago; all = everything but mutation.
 L
 }
 
@@ -114,8 +126,8 @@ CHECKS=()
 for a in "$@"; do
   case "$a" in
     offline) CHECKS+=(typecheck unit source release) ;;
-    sandbox) CHECKS+=(stripe stripe-drafts metronome lago) ;;
-    all)     CHECKS+=(typecheck unit e2e coverage accuracy release source drift container postgres reference lago stripe stripe-drafts metronome) ;;
+    sandbox) CHECKS+=(stripe stripe-drafts stripe-credit-notes metronome metronome-contracts lago) ;;
+    all)     CHECKS+=(typecheck unit e2e coverage accuracy release source drift container postgres reference recorder-image lago stripe stripe-drafts stripe-credit-notes metronome metronome-contracts) ;;
     *)       declare -F "check_$a" >/dev/null || { echo "unknown check: $a (scripts/verify.sh list)"; exit 2; }; CHECKS+=("$a") ;;
   esac
 done

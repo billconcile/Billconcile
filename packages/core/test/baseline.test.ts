@@ -28,7 +28,7 @@ describe('createBaseline', () => {
       scenarios: { 'two customers': { plan: 'p', customers: {
         cus_a: { currency: 'usd', usage: '500', billableUnits: '500', total: '5.00' },
         cus_b: { currency: 'usd', usage: '1000', billableUnits: '1000', total: '10.00' },
-      } } },
+      }, events: { counted: 2 } } },
     });
     expect(Object.keys(b.scenarios['two customers']!.customers)).toEqual(['cus_a', 'cus_b']);
     expect(serializeBaseline(b)).toBe(serializeBaseline(createBaseline(run('0.01'))));

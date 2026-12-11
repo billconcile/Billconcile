@@ -7,7 +7,7 @@
  * `billconcile stripe drift` then reports any later edit made in Stripe. Settings a Stripe price cannot express
  * (rounding, minimumCharge, maxBillableUnits) are kept from the existing plan.
  */
-import { isMap, parseDocument, type Document, type YAMLMap } from 'yaml';
+import { isMap, isScalar, parseDocument, type Document, type YAMLMap } from 'yaml';
 import { parseTestFileText } from '@billconcile/core';
 import type { UsagePrice } from '@billconcile/pricing-engine';
 import type { StripeClient } from './client.js';
@@ -169,6 +169,11 @@ export function mergeImport(existing: string | undefined, result: ImportResult, 
   const changes: string[] = [created ? `created ${sourceName}` : ''].filter(Boolean);
 
   const eventName = doc.getIn(['meter', 'eventName']);
+  // `billconcile init` marks the event name "# PLACEHOLDER" for a person to fill in, and `assure` refuses a file that
+  // still has the mark. The import has just filled it in, so the mark goes with the made-up value: left on the line,
+  // it would have `assure` refuse a config whose event name came from Stripe.
+  const eventNode = doc.getIn(['meter', 'eventName'], true);
+  if (isScalar(eventNode) && eventNode.comment && /^\s*PLACEHOLDER\b/.test(eventNode.comment)) eventNode.comment = null;
   if (created) doc.setIn(['meter', 'eventName'], result.meter.eventName);
   else if (eventName !== result.meter.eventName) {
     doc.setIn(['meter', 'eventName'], result.meter.eventName);

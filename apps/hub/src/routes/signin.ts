@@ -29,8 +29,8 @@ export async function startSession(h: HubContext, c: Context<Env>, o: { userId: 
 }
 
 /** Opens a session for a user who proved who they are by `method`, and starts it. */
-export async function signInAs(h: HubContext, c: Context<Env>, userId: string, method: SignInMethod, extra: { ssoOrgId?: string; created?: boolean } = {}): Promise<void> {
+export async function signInAs(h: HubContext, c: Context<Env>, userId: string, method: SignInMethod, extra: { ssoOrgId?: string; passkeyId?: string; created?: boolean } = {}): Promise<void> {
   const deviceHash = deviceHashOf(h, c);
-  const session = await h.db.system((tx) => openSession(tx, userId, { method, deviceHash, userAgent: userAgentOf(c), ssoOrgId: extra.ssoOrgId ?? null }, h.now()));
+  const session = await h.db.system((tx) => openSession(tx, userId, { method, deviceHash, userAgent: userAgentOf(c), ssoOrgId: extra.ssoOrgId ?? null, passkeyId: extra.passkeyId ?? null }, h.now()));
   await startSession(h, c, { userId, session, method, deviceHash, ...(extra.created ? { created: true } : {}) });
 }

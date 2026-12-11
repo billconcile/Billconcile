@@ -1,7 +1,7 @@
 # HTML rendering, redirects and the Content-Security-Policy
 
 The hub renders every page on the server with one tagged template, `html```, in `apps/hub/src/views/html.ts`.
-This page covers what it guarantees, what it leaves to whoever writes a template, and the checks that back
+This page covers what it does for every value, what it leaves to whoever writes a template, and the checks that back
 that up. Tests: `apps/hub/test/auth-pages.test.ts` and `apps/hub/test/html-hardening.test.ts`.
 
 ## `html``` escapes by default

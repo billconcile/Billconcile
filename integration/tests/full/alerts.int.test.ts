@@ -31,18 +31,18 @@ describe('Slack channel setup', () => {
     const [row] = await sql<{ target_encrypted: string; target_hint: string }>('hub_main', 'select target_encrypted, target_hint from notification_channels where org_id = $1', [org.orgId]);
     expect(row!.target_encrypted).toMatch(/^v2:/);
     expect(row!.target_encrypted).not.toContain(id);
-    expect((await owner.get(org.settings)).text).not.toContain(`ok${id}`);
+    expect((await owner.get(`${org.settings}/alerts`)).text).not.toContain(`ok${id}`);
   });
 });
 
 describe('alerts after an upload', () => {
   it('new confirmed findings reach email and Slack, each with a link back', async () => {
     expect((await assureUpload(org.token)).code).toBe(0);
-    const mail = await waitForEmail(ownerEmail, (m) => /new confirmed billing discrepanc/.test(m.subject));
-    expect(mail.subject).toMatch(/^3 new confirmed billing discrepancies/);
+    const mail = await waitForEmail(ownerEmail, (m) => /new confirmed billing issue/.test(m.subject));
+    expect(mail.subject).toMatch(/^3 new confirmed billing issues/);
     expect(mail.text).toContain(`/o/${org.orgId}/p/${org.slug}`);
     const posts = await waitFor('Slack alert', async () => (await slackPosts(hook)).length > 0 && slackPosts(hook));
-    expect(posts.at(-1)!.text).toMatch(/new confirmed billing discrepanc/);
+    expect(posts.at(-1)!.text).toMatch(/new confirmed billing issue/);
     expect(posts.at(-1)!.text).toContain(`/o/${org.orgId}/p/${org.slug}`);
   });
 
@@ -72,7 +72,7 @@ describe('channel rules and failures', () => {
     });
     expect(row!.last_error).not.toContain(`fail${id}`);
     expect(row!.last_error).not.toContain('hooks.slack.com/services');
-    expect((await owner.get(org.settings)).text).not.toContain(`fail${id}`);
+    expect((await owner.get(`${org.settings}/alerts`)).text).not.toContain(`fail${id}`);
   });
 
   it('a channel threshold above every finding keeps it quiet; removing a channel stops it', async () => {

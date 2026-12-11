@@ -20,7 +20,7 @@
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
         <a href="/#testing">Testing</a>
-        <a href="/#verification">Verification</a>
+        <a href="/#verification">Reconciliation</a>
         <a href="/docs/" aria-current="true">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +28,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="btn btn-small" href="/start/">Get started</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -39,7 +39,7 @@
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Documentation</a><span>Hosted hub</span></nav>
       <h1>Hosted hub</h1>
       <p class="lede">Run <code>billconcile assure --upload</code> on a schedule and the hub keeps the history: revenue at risk, every open finding with its status, and a timeline to each invoice close. Only the report is sent. Your provider keys and usage data stay where the command runs.</p>
-      <p class="callout">The hub is in early access. Self-hosting is free (MIT); the hosted service is the paid product. See <a href="/pricing/">pricing</a>.</p>
+      <p class="callout">The hub is in early access. Self-hosting is free: the hub is MIT licensed, except its single sign-on, which is under the Business Source License 1.1 and needs a licence. The hosted service is the paid product. See <a href="/pricing/">pricing</a>.</p>
       <!-- on-this-page -->
 
       <h2 id="hub">What the hub shows</h2>
@@ -50,6 +50,18 @@
         <li><strong>Run history</strong> and a dashboard of findings with their status. Statuses set in the hub are applied to the next run.</li>
       </ul>
       <p><code>billconcile scan --upload</code> sends a scan's findings too.</p>
+      <figure class="hub-film">
+        <div class="hub-frame">
+          <img src="/media/hub/hub-issue.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="An issue in the hub: 200.00 USD not billed for Cove Health, with what happened, the recommended action and the decision panel">
+        </div>
+        <figcaption class="shot-caption">One issue: what happened, the recommended action, how the amount was worked out, and the decision.</figcaption>
+      </figure>
+      <figure class="hub-film">
+        <div class="hub-frame">
+          <img src="/media/hub/hub-close.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="Month-end close in the hub: invoiced, expected and confirmed-not-billed totals for the period, and where the money went">
+        </div>
+        <figcaption class="shot-caption">Month-end close: the period's numbers, where the money went, and a sign-off. Both pictures show the built-in sample data; customers and amounts are made up.</figcaption>
+      </figure>
 
       <h2 id="workflow">Finding workflow</h2>
       <p>Findings move through New, Acknowledged, Investigating and Correction prepared. They end as Recovered (with how much), Accepted risk or False positive.</p>
@@ -105,14 +117,15 @@
           <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Billconcile
         </a>
-        <p>Billing testing and verification for usage-based software. Open source, read-only, and it runs where your data is.</p>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
       </div>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing testing</a>
-          <a href="/#verification">Billing verification</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
           <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>
           <a href="/pricing/">Pricing</a>
           <a href="/changelog/">Changelog</a>

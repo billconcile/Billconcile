@@ -133,7 +133,14 @@ export function closeWindow(report: AssuranceReport, opts: { rules: RecoveryRule
       afterClose: lag.filter((x) => x.at >= closes).length,
     };
     const graceText = grace ? duration(grace * 1000) : 'zero';
-    if (p95 > grace * 1000 && p95 >= 86_400_000) {
+    const late = lag.filter((x) => x.ms > grace * 1000);
+    if (lag.length < DELIVERY_PERCENTILE_MIN) {
+      // Too few events for a percentile to mean anything: count them instead ("1 of 7", not "5%").
+      if (late.length > 0) {
+        const worst = Math.max(...late.map((x) => x.ms));
+        notes.push(`${late.length} of ${lag.length} event${lag.length === 1 ? '' : 's'} took longer than the ${graceText} grace period to reach ${P} (the slowest ${duration(worst)}, ${delivery.slowest[0]!.id})${worst >= 86_400_000 ? ': that looks like a backlog, not end-of-period lag. Find what holds events back.' : ': an event that slow at the end of a period misses its invoice.'}`);
+      }
+    } else if (p95 > grace * 1000 && p95 >= 86_400_000) {
       notes.push(`5% of events take longer than ${duration(p95)} to reach ${P}, far more than the ${graceText} grace period: that is a backlog, not end-of-period lag, and whatever is in it at the end of a period misses the invoice. Find what holds events back (the slowest is ${delivery.slowest[0]!.id}).`);
     } else if (p95 > grace * 1000) {
       notes.push(`5% of events take longer than ${duration(p95)} to reach ${P}, more than the ${graceText} grace period: usage from the last ${duration(p95 - grace * 1000)} of a period is often too late for its invoice and never billed. Flush the queue when a period ends, ${LENGTHEN[rules.provider ?? ''] ?? 'or lengthen the provider\'s grace period'}.`);
@@ -161,6 +168,14 @@ export function closeWindow(report: AssuranceReport, opts: { rules: RecoveryRule
 }
 
 const day = (t: string) => `${t.slice(0, 16).replace('T', ' ')} UTC`;
+
+/** Below this many events, delivery is described by counts and the slowest event, never by a 95th percentile. */
+export const DELIVERY_PERCENTILE_MIN = 20;
+
+/** "median 4s · 95% within 2m · slowest 41 days", without the percentile when there are too few events for one. */
+export function deliverySummary(d: DeliveryStats, fmt: (seconds: number) => string, sep = ' · '): string {
+  return [`median ${fmt(d.p50Seconds)}`, ...(d.events >= DELIVERY_PERCENTILE_MIN ? [`95% within ${fmt(d.p95Seconds)}`] : []), `slowest ${fmt(d.maxSeconds)}`].join(sep);
+}
 
 /** The close window as text lines, for the terminal report. `m` formats minor units with the currency. */
 export function formatClose(r: AssuranceReport, m: (minor: number) => string): string[] {
@@ -194,7 +209,7 @@ export function formatClose(r: AssuranceReport, m: (minor: number) => string): s
   const d = c.delivery;
   if (d) {
     const slow = d.slowest[0];
-    out.push(`Delivery to ${P}: ${d.events} event${d.events === 1 ? '' : 's'} · median ${duration(d.p50Seconds * 1000)} · 95% within ${duration(d.p95Seconds * 1000)} · slowest ${duration(d.maxSeconds * 1000)}${slow ? ` (${slow.id}, ${slow.customer})` : ''}`);
+    out.push(`Delivery to ${P}: ${d.events} event${d.events === 1 ? '' : 's'} · ${deliverySummary(d, (x) => duration(x * 1000))}${slow ? ` (${slow.id}, ${slow.customer})` : ''}`);
   }
   for (const n of c.notes) out.push(`  ! ${n}`);
   return out;
@@ -211,7 +226,7 @@ export function formatCloseMarkdown(r: AssuranceReport, m: (minor: number) => st
     out.push(`**${P} closes this period's invoice at ${day(c.closesAt)}.** ${c.fixable.length ? `${c.fixable.length} finding${c.fixable.length === 1 ? '' : 's'} can still be fixed the normal way before then${c.fixableUnderMinor ? ` (${m(c.fixableUnderMinor)} not billed, confirmed)` : ''}.` : 'Nothing found that needs fixing before then.'}`);
   }
   if (c.notYetSent.events) out.push('', `${c.notYetSent.events} event${c.notYetSent.events === 1 ? ' is' : 's are'} not in the send log yet (newer than its last event).`);
-  if (c.delivery) out.push('', `Delivery to ${P}: median ${duration(c.delivery.p50Seconds * 1000)}, 95% within ${duration(c.delivery.p95Seconds * 1000)}, slowest ${duration(c.delivery.maxSeconds * 1000)}.`);
+  if (c.delivery) out.push('', `Delivery to ${P}: ${c.delivery.events} event${c.delivery.events === 1 ? '' : 's'}, ${deliverySummary(c.delivery, (x) => duration(x * 1000), ', ')}.`);
   for (const n of c.notes) out.push('', `> ${n}`);
   return out;
 }

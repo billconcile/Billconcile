@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createRecorder, FAULT_PRESETS, FAULT_PRESET_NAMES, resolveFaults, startRecordingServer } from '../src/index.js';
 
+/** The requests below carry fixed timestamps (January 2026): the provider's clock is set beside them, or they would be refused as too old. */
+const NOW = () => new Date('2026-01-15T12:00:00Z');
+
 const tmp = () => join(mkdtempSync(join(tmpdir(), 'billconcile-faults-')), 'usage.jsonl');
 const lines = (file: string) => readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { body: { identifier: string } });
 const event = (id: string) => new URLSearchParams({ event_name: 'api', identifier: id, timestamp: '1768478400', 'payload[stripe_customer_id]': 'cus_1', 'payload[value]': '1' });
@@ -15,7 +18,7 @@ const post = (f: typeof fetch, id: string, init: RequestInit = {}) => f(URL_, { 
 describe('in-process faults', () => {
   it('a timeout never reaches the provider: rejects when the caller\'s signal fires, or at once without one', async () => {
     const file = tmp();
-    const r = createRecorder({ file, timeoutRequests: [1, 2] });
+    const r = createRecorder({ now: NOW, file, timeoutRequests: [1, 2] });
     await expect(post(r.fetch, 'a', { signal: AbortSignal.timeout(20) })).rejects.toMatchObject({ name: 'TimeoutError' });
     await expect(post(r.fetch, 'b')).rejects.toMatchObject({ name: 'TimeoutError', message: expect.stringContaining('never reached the provider') });
     expect((await post(r.fetch, 'c')).status).toBe(200);
@@ -24,7 +27,7 @@ describe('in-process faults', () => {
 
   it('a rate-limited request gets 429 with Retry-After and is not recorded', async () => {
     const file = tmp();
-    const r = createRecorder({ file, rateLimitRequests: [1] });
+    const r = createRecorder({ now: NOW, file, rateLimitRequests: [1] });
     const res = await post(r.fetch, 'a');
     expect(res.status).toBe(429);
     expect(res.headers.get('retry-after')).toBe('1');
@@ -53,7 +56,7 @@ describe('in-process faults', () => {
     expect(() => resolveFaults({ outages: [{ from: '2026-02-01T00:00:00Z', to: '2026-01-01T00:00:00Z' }] })).toThrow(/to after from/);
 
     const file = tmp();
-    const r = createRecorder({ file, preset: 'flaky-network' });
+    const r = createRecorder({ now: NOW, file, preset: 'flaky-network' });
     const outcomes: string[] = [];
     for (let i = 1; i <= 8; i++) {
       try { outcomes.push(String((await post(r.fetch, `e${i}`)).status)); } catch (e) { outcomes.push((e as Error).name); }
@@ -77,7 +80,7 @@ describe('over HTTP', () => {
 
   it('reset takes presets, timeouts, rate limits and outages; a timeout holds the connection open', async () => {
     const file = tmp();
-    const s = await startRecordingServer({ file, port: 0 });
+    const s = await startRecordingServer({ now: NOW, file, port: 0 });
     try {
       const reset = (b: unknown) => call(s.url, '/__billconcile/reset', JSON.stringify(b), 'application/json');
       expect(await reset({ preset: 'nope' })).toMatchObject({ status: 400 });

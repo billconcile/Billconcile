@@ -51,7 +51,8 @@ export interface CloseCustomer {
   potentialOverMinor: number;
 }
 
-export interface AgeBucket { label: string; count: number; confirmedMinor: number }
+/** Open findings by how long ago they were first found. Not billed and over-billed are kept apart, never added. */
+export interface AgeBucket { label: string; count: number; confirmedUnderMinor: number; confirmedOverMinor: number }
 
 /** The numbers a sign-off records; a later difference in any of them shows as "changed since sign-off". */
 export interface CloseSnapshot {
@@ -68,13 +69,13 @@ export interface CloseSnapshot {
 }
 
 export const SNAPSHOT_LABELS: Record<keyof CloseSnapshot, string> = {
-  runId: 'a newer run for the period',
+  runId: 'a newer reconciliation for the period',
   expectedMinor: 'expected charges',
   invoicedMinor: 'invoiced',
   confirmedUnderOpenMinor: 'confirmed, not billed',
   confirmedOverOpenMinor: 'confirmed, over-billed',
   potentialOpenMinor: 'potential',
-  openCount: 'open findings',
+  openCount: 'open issues',
   recoveredMinor: 'recovered',
   creditedMinor: 'credited back',
   writtenOffMinor: 'written off',
@@ -202,9 +203,11 @@ export async function closeSummary(tx: Tx, projectId: string, p: PeriodKey, now:
      from discrepancies where ${inPeriod}`,
     [...params, materialityMinor],
   );
-  const ages = await tx.query<{ bucket: number; count: number; confirmed: string | number }>(
+  const ages = await tx.query<{ bucket: number; count: number; cu: string | number; co: string | number }>(
     `select case ${AGE_BUCKETS.slice(0, -1).map((b, i) => `when first_detected_at > $4::timestamptz - interval '${b.maxDays} days' then ${i}`).join(' ')} else ${AGE_BUCKETS.length - 1} end as bucket,
-       count(*)::int as count, coalesce(sum(abs(impact_minor)) filter (where confidence = 'confirmed'), 0)::bigint as confirmed
+       count(*)::int as count,
+       coalesce(sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor > 0), 0)::bigint as cu,
+       coalesce(-sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor < 0), 0)::bigint as co
      from discrepancies where ${inPeriod} and ${ACTIVE} group by 1`,
     [...params, now.toISOString()],
   );
@@ -263,7 +266,7 @@ export async function closeSummary(tx: Tx, projectId: string, p: PeriodKey, now:
       unrecoveredBp: basisPoints(addMinor(n(r.cu), n(r.written_off_under)), invoicedMinor),
       overBp: basisPoints(n(r.found_over), invoicedMinor),
     },
-    ageing: AGE_BUCKETS.map((b, i) => { const a = ages.find((x) => Number(x.bucket) === i); return { label: b.label, count: a?.count ?? 0, confirmedMinor: n(a?.confirmed) }; }),
+    ageing: AGE_BUCKETS.map((b, i) => { const a = ages.find((x) => Number(x.bucket) === i); return { label: b.label, count: a?.count ?? 0, confirmedUnderMinor: n(a?.cu), confirmedOverMinor: n(a?.co) }; }),
     small: { count: n(r.small), minor: n(r.small_minor) },
     materialityMinor,
     byCustomer,
@@ -294,7 +297,7 @@ export async function signOffPeriod(tx: Tx, orgId: string, projectId: string, us
   const s = await closeSummary(tx, projectId, p, now, materialityMinor);
   if (!s) throw new HubError('No run for this period', 404);
   const k = await materialOpen(tx, projectId, p, materialityMinor);
-  if (k > 0 && !text) throw new HubError(`${k} confirmed finding${k === 1 ? ' is' : 's are'} still open for this period: add a note saying why you are signing off anyway`);
+  if (k > 0 && !text) throw new HubError(`${k} confirmed issue${k === 1 ? ' is' : 's are'} still open for this period: add a note saying why you are signing off anyway`);
   const kind: SignoffKind = requireSecond ? 'prepared' : 'signed';
   await tx.query(
     'insert into period_signoffs (id, org_id, project_id, period_start, period_end, currency, signed_by, note, snapshot, kind) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',

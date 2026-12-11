@@ -11,6 +11,9 @@ import { startRecordingServer, type RecordingServer } from '../src/index.js';
 import { parseRecording } from '../../core/src/recorded.js';
 import { parseTestFileText } from '../../core/src/config.js';
 
+/** The requests below carry fixed timestamps (January 2026): the provider's clock is set beside them, or they would be refused as too old. */
+const NOW = () => new Date('2026-01-15T12:00:00Z');
+
 const tmp = () => join(mkdtempSync(join(tmpdir(), 'billconcile-srv-')), 'usage.jsonl');
 const lines = (file: string) => readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
@@ -44,13 +47,13 @@ describe('recording server', () => {
     expect(r).toEqual({ status: 200, body: { object: 'billing.meter_event', event_name: 'api', identifier: 'a', livemode: false } });
     expect(lines(file)[0]).toMatchObject({ provider: 'stripe', sentAt: '2026-01-15T12:00:05.000Z', request: 1 });
     expect(parseRecording(readFileSync(file, 'utf8'), 'usage.jsonl')).toEqual([
-      { id: 'a', customer: 'cus_1', eventName: 'api', quantity: '3', timestamp: '2026-01-15T12:00:00Z', receivedAt: '2026-01-15T12:00:05.000Z' },
+      { id: 'a', customer: 'cus_1', eventName: 'api', quantity: '3', timestamp: '2026-01-15T12:00:00Z', receivedAt: '2026-01-15T12:00:05.000Z', provider: 'stripe' },
     ]);
   });
 
   it('records a Metronome ingest request as one batch', async () => {
     const file = tmp();
-    server = await startRecordingServer({ file });
+    server = await startRecordingServer({ now: NOW, file });
     const body = JSON.stringify([{ transaction_id: 't1', customer_id: 'c', event_type: 'e', timestamp: '2026-01-15T12:00:00Z' }]);
     expect((await call(server.url, 'POST', '/v1/ingest', body, 'application/json')).status).toBe(200);
     expect(lines(file)[0]).toMatchObject({ provider: 'metronome', body: [{ transaction_id: 't1' }] });
@@ -58,23 +61,25 @@ describe('recording server', () => {
 
   it('a lost response is recorded and the connection drops, as a network error', async () => {
     const file = tmp();
-    server = await startRecordingServer({ file, loseResponses: [1] });
+    server = await startRecordingServer({ now: NOW, file, loseResponses: [1] });
     await expect(call(server.url, 'POST', '/v1/billing/meter_events', meterEvent('a'))).rejects.toThrow(/socket hang up|ECONNRESET/);
-    expect((await call(server.url, 'POST', '/v1/billing/meter_events', meterEvent('a'))).status).toBe(200);
-    expect(lines(file).map((l) => l.body.identifier)).toEqual(['a', 'a']);
+    // Stripe took the first copy, so the retry is refused as Stripe refuses it: 400, the identifier already exists.
+    const retry = await call(server.url, 'POST', '/v1/billing/meter_events', meterEvent('a'));
+    expect(retry).toMatchObject({ status: 400, body: { error: { type: 'invalid_request_error', message: 'An event already exists with identifier a.' } } });
+    expect(lines(file).map((l) => [l.body.identifier, l.status])).toEqual([['a', 200], ['a', 400]]);
     expect([server.requests, server.recorded]).toEqual([2, 2]);
   });
 
   it('a failed request is answered 503 and not recorded', async () => {
     const file = tmp();
-    server = await startRecordingServer({ file, failRequests: [1] });
+    server = await startRecordingServer({ now: NOW, file, failRequests: [1] });
     expect((await call(server.url, 'POST', '/v1/billing/meter_events', meterEvent('a'))).status).toBe(503);
     expect(lines(file)).toEqual([]);
   });
 
   it('answers any other request 404 and reports it, so nothing is silently faked', async () => {
     const seen: string[] = [];
-    server = await startRecordingServer({ file: tmp(), onUnexpected: (m, p) => seen.push(`${m} ${p}`) });
+    server = await startRecordingServer({ now: NOW, file: tmp(), onUnexpected: (m, p) => seen.push(`${m} ${p}`) });
     const r = await call(server.url, 'POST', '/v1/customers', 'email=x');
     expect(r.status).toBe(404);
     expect(JSON.stringify(r.body)).toMatch(/not a usage request/);
@@ -92,7 +97,7 @@ describe('recording server', () => {
     await call(server.url, 'POST', '/v1/billing/meter_events', meterEvent('a'));
     expect(lines(file)[0].sentAt).toBe('2026-01-15T12:00:02.000Z');
     expect((await call(server.url, 'PUT', '/__billconcile/clock', '{"now":"soon"}', 'application/json')).status).toBe(400);
-    expect((await call(server.url, 'GET', '/__billconcile/health')).body).toEqual({ ok: true, requests: 1, recorded: 1 });
+    expect((await call(server.url, 'GET', '/__billconcile/health')).body).toEqual({ ok: true, requests: 1, recorded: 1, session: '1' });
   });
 });
 
@@ -151,10 +156,10 @@ describe('billing assertions from the app\'s own tests', () => {
   });
 
   it('explains configuration problems with HTTP 400', async () => {
-    server = await startRecordingServer({ file: tmp() });
+    server = await startRecordingServer({ now: NOW, file: tmp() });
     expect(JSON.stringify((await call(server.url, 'GET', '/__billconcile/bill')).body)).toMatch(/--config billing-tests.yml/);
     await server.close();
-    server = await startRecordingServer({ file: tmp(), billing: { file: BILLING } });
+    server = await startRecordingServer({ now: NOW, file: tmp(), billing: { file: BILLING } });
     const unknownPlan = await call(server.url, 'GET', '/__billconcile/bill?plan=pro');
     expect(unknownPlan.status).toBe(400);
     expect((unknownPlan.body as { error: { message: string } }).error.message).toMatch(/Unknown plan "pro"/);

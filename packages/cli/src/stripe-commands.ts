@@ -1,9 +1,9 @@
-/** Stripe-only commands: `scan` and `drafts` (read-only, at the top level) and `stripe probe | webhooks | drift | import`. */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+
 import type { Command } from 'commander';
-import { ConfigError, loadTestFile } from '@billconcile/core';
-import { checkStripeDrift, formatDrafts, formatDrift, formatProbe, formatScan, formatWebhookChecks, importStripePlans, listStripeDrafts, mergeImport, parseImportArg, runStripeProbe, runWebhookChecks, scanStripe, scanToReports, StripeApiError, StripeClient, StripeImportError, StripeSafetyError, WebhookTargetError, type ImportSpec, type PayloadKeys } from '@billconcile/stripe';
+import { ConfigError, } from '@billconcile/core';
+import { formatDrafts, formatProbe, formatScan, formatWebhookChecks, listStripeDrafts, runStripeProbe, runWebhookChecks, scanStripe, scanToReports, StripeClient, WebhookTargetError, } from '@billconcile/stripe';
 import { makeStripeClient, providerAddress } from './assure.js';
+import { importFromStripe, runDrift } from './pricing-commands.js';
 import { hubRequest, hubTarget } from './hub-client.js';
 import { EXIT, nowOf, type Io } from './io.js';
 
@@ -104,64 +104,24 @@ export function registerStripeCommands(program: Command, io: Io, defaultConfig: 
 
   stripe
     .command('drift')
-    .description('Check that the Stripe prices and meters your plans link to (plan.stripe) still match the scenario file. Read-only; reads STRIPE_SECRET_KEY (test key, or rk_live_ with --allow-live-read).')
+    .description('The same as `billconcile drift --from stripe`: check that the Stripe prices and meters your plans link to (plan.stripe) still match the config. Read-only; reads STRIPE_SECRET_KEY (test key, or rk_live_ with --allow-live-read).')
     .argument('[file]', 'config with the plans', defaultConfig)
     .option('--plan <names...>', 'check only these plans')
     .option('--json', 'print the result as JSON')
     .option('--allow-live-read', 'allow a restricted LIVE key (rk_live_) for read-only access; nothing is ever written to a live account')
     .action(async (file: string, opts: { plan?: string[]; json?: boolean; allowLiveRead?: boolean }) => {
-      const payloadKeys: PayloadKeys[] = [];
-      const test = loadTestFile(file, {
-        recordingsOptional: true,
-        onEventsFile: (spec) => {
-          const keys = { customerKey: spec.customerKey ?? 'stripe_customer_id', valueKey: spec.valueKey ?? 'value', source: `eventsFile ${spec.path}` };
-          if (!payloadKeys.some((k) => k.customerKey === keys.customerKey && k.valueKey === keys.valueKey)) payloadKeys.push(keys);
-        },
-      });
-      for (const p of opts.plan ?? []) if (!(p in test.plans)) throw new ConfigError(`Unknown plan "${p}". Defined plans: ${Object.keys(test.plans).join(', ')}`);
-      const client = makeStripeClient(io, Boolean(opts.allowLiveRead));
-      let result;
-      try {
-        result = await checkStripeDrift(client, test, { payloadKeys, ...(opts.plan ? { plans: opts.plan } : {}) });
-      } catch (err) {
-        if (err instanceof StripeApiError || err instanceof StripeSafetyError) throw err;
-        if (err instanceof Error && /No plan is linked/.test(err.message)) throw new ConfigError(err.message);
-        throw err;
-      }
-      io.stdout(opts.json ? `${JSON.stringify(result, null, 2)}\n` : formatDrift(result));
-      setCode(result.ok ? EXIT.ok : EXIT.failed);
+      setCode(await runDrift(file, { ...opts, from: 'stripe' }, io));
     });
 
   stripe
     .command('import')
-    .description('Write plans into a scenario file from your Stripe prices (read-only). Creates the file if it does not exist. Reads STRIPE_SECRET_KEY (test key, or rk_live_ with --allow-live-read).')
+    .description('The same as `billconcile import --from stripe`: write plans into a config from your Stripe prices (read-only). Creates the file if it does not exist. Reads STRIPE_SECRET_KEY (test key, or rk_live_ with --allow-live-read).')
     .argument('[file]', 'config to create or update', defaultConfig)
     .requiredOption('--plan <name=price...>', 'plan name and its metered price: name=price_... or name=<lookup key>')
     .option('--base-price <name=price...>', 'flat recurring price charging a plan\'s base fee: name=price_...')
     .option('--dry-run', 'print the resulting file instead of writing it')
     .option('--allow-live-read', 'allow a restricted LIVE key (rk_live_) for read-only access; nothing is ever written to a live account')
     .action(async (file: string, opts: { plan: string[]; basePrice?: string[]; dryRun?: boolean; allowLiveRead?: boolean }) => {
-      const specs: ImportSpec[] = opts.plan.map((a) => { const { plan, ref } = parseImportArg(a, '--plan'); return { plan, ...ref }; });
-      for (const a of opts.basePrice ?? []) {
-        const { plan, ref } = parseImportArg(a, '--base-price');
-        const spec = specs.find((s) => s.plan === plan);
-        if (!spec) throw new StripeImportError(`--base-price ${plan}: no --plan ${plan}=...`);
-        if (!ref.price) throw new StripeImportError(`--base-price ${plan}: give the price ID (price_...)`);
-        spec.basePrice = ref.price;
-      }
-      const client = makeStripeClient(io, Boolean(opts.allowLiveRead));
-      const existing = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
-      const imported = await importStripePlans(client, specs);
-      const merged = mergeImport(existing, imported, file);
-      if (opts.dryRun) {
-        io.stdout(merged.text);
-        io.stderr(`${merged.changes.join('\n')}\n(dry run: ${file} not written)\n`);
-        return;
-      }
-      writeFileSync(file, merged.text);
-      io.stdout(`${merged.changes.join('\n')}\n`);
-      io.stdout(existing === undefined
-        ? `\nNext: run your app's tests under billconcile record --config ${file} and assert what each customer should owe (POST /__billconcile/expect), or add scenarios to the file.\n`
-        : `\nReview the change, then run billconcile run ${file}: scenarios that expected the old prices will now fail.\n`);
+      await importFromStripe(file, opts, io);
     });
 }

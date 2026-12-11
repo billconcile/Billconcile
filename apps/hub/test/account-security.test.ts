@@ -66,7 +66,7 @@ class Client {
     return v.body;
   }
   lastLink(email: string) {
-    const mail = this.hub.mailer.sent.filter((m) => m.to === email).at(-1)!;
+    const mail = this.hub.mailer.sent.filter((m) => m.to === email && m.text.includes('/auth/verify?token=')).at(-1)!;
     return new URL(/http:\/\/hub\.test(\/auth\/verify\?token=\S+)/.exec(mail.text)![1]!, BASE);
   }
   async signIn(email: string) {
@@ -189,13 +189,13 @@ describe('confirming it is you before sensitive actions', () => {
     const hub = await startHub({ now: () => new Date(t) });
     const c = await new Client(hub).signIn('owner@confirm.test');
     const orgId = await c.setUp('Confirm Co');
-    const projectId = /name="project"[^>]*>\s*<option value="([0-9a-f-]+)"/.exec((await c.get(`/o/${orgId}/settings`)).text)![1]!;
+    const projectId = /name="project"[^>]*>\s*<option value="([0-9a-f-]+)"/.exec((await c.get(`/o/${orgId}/settings/access`)).text)![1]!;
     // Right after signing in: allowed.
     expect((await c.post(`/o/${orgId}/settings/tokens`, { name: 'CI', project: projectId })).text).toContain('Copy this token now');
     t += 11 * 60_000;
     const refused = await c.post(`/o/${orgId}/settings/tokens`, { name: 'CI 2', project: projectId });
     expect(refused.res.status).toBe(303);
-    expect(refused.res.headers.get('location')).toBe(`/confirm?next=${encodeURIComponent(`/o/${orgId}/settings`)}`);
+    expect(refused.res.headers.get('location')).toBe(`/confirm?next=${encodeURIComponent(`/o/${orgId}/settings/access`)}`);
     // Members, exports and deletion are guarded the same way.
     expect((await c.post(`/o/${orgId}/settings/members`, { email: 'x@confirm.test', role: 'member' })).res.headers.get('location')).toMatch(/^\/confirm/);
     expect((await c.get(`/o/${orgId}/settings/export`)).res.headers.get('location')).toBe(`/confirm?next=${encodeURIComponent(`/o/${orgId}/settings/export`)}`);
@@ -301,7 +301,7 @@ describe('passkeys', () => {
     const o = await c.passkeyOptions('confirm', { next: `/o/${orgId}/settings` });
     expect((o.body.allowCredentials as unknown[]).length).toBe(1);
     expect((await c.passkeyVerify('confirm', pk.assert(o.body))).body).toEqual({ redirect: `/o/${orgId}/settings` });
-    expect((await c.post(`/o/${orgId}/settings/retention`, { days: '90' })).res.headers.get('location')).toBe(`/o/${orgId}/settings`);
+    expect((await c.post(`/o/${orgId}/settings/retention`, { days: '90' })).res.headers.get('location')).toBe(`/o/${orgId}/settings/data`);
     const id = /\/account\/passkeys\/([0-9a-f-]{36})\/remove/.exec((await c.get('/account')).text)![1]!;
     await c.post(`/account/passkeys/${id}/remove`, {});
     const account = (await c.get('/account')).text;
@@ -421,17 +421,99 @@ describe('organization sign-in rules', () => {
     const blocked = await member.get(`/o/${orgId}/settings`);
     expect(blocked.res.status).toBe(403);
     expect(blocked.text).toContain('Rules Co needs a stronger sign-in');
-    // Someone holding only the member's mailbox can sign in by link and add a passkey of their own: still refused.
+    // Someone holding only the member's mailbox can sign in by link and add a passkey of their own, and even use it:
+    // still refused, until an admin of the organization approves that passkey.
     const memberKey = await member.addPasskey();
     expect((await member.get(`/o/${orgId}/settings`)).res.status).toBe(403);
     await member.usePasskey(memberKey, `/o/${orgId}`);
+    const waiting = await member.get(`/o/${orgId}/settings`);
+    expect(waiting.res.status).toBe(403);
+    expect(waiting.text).toContain('waiting for an admin of Rules Co to approve it');
+    // The owner's passkey was approved with the rule, so the owner can approve the member's.
+    const settings = (await owner.get(`/o/${orgId}/settings`)).text;
+    expect(settings).toContain('Passkeys waiting for approval');
+    expect(settings).toContain('mem@rules.test');
+    const pending = /security\/passkeys\/([0-9a-f-]{36})\/approve/.exec(settings)![1]!;
+    expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${pending}/approve`, {})).res.status).toBe(303);
+    expect((await owner.get(`/o/${orgId}/settings`)).text).not.toContain('mem@rules.test</td>');
     expect((await member.get(`/o/${orgId}/settings`)).res.status).toBe(200);
     // An email-link session of the owner's is held to the rule too.
     const ownerByEmail = await new Client(hub, WIN).signIn('own@rules.test');
     expect((await ownerByEmail.get(`/o/${orgId}/audit`)).res.status).toBe(403);
     const log = (await owner.get(`/o/${orgId}/audit`)).text;
     expect(log).toContain('organization.sign_in_policy_changed');
+    expect(log).toContain('organization.passkey_approved');
     expect(log).toContain('member.signed_in');
+  }, 60_000);
+
+  it('a passkey added right after using an approved one is approved by the same organizations; one added after only an email confirmation is not', async () => {
+    const hub = await startHub();
+    const c = await new Client(hub).signIn('chain@rules.test');
+    const orgId = await c.setUp('Chain Co');
+    const first = await c.addPasskey('Laptop');
+    expect((await c.get('/account')).text).toContain('<td>none yet</td>');
+    await c.usePasskey(first);
+    expect((await c.post(`/o/${orgId}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
+    expect((await c.get('/account')).text).toContain('approved by 1 organization');
+    await c.usePasskey(first);
+    await c.addPasskey('Phone');
+    expect((await c.get('/account')).text.match(/approved by 1 organization/g)).toHaveLength(2);
+    // Another browser holding only the mailbox: its passkey is added, but no organization accepts it.
+    const other = await new Client(hub, WIN).signIn('chain@rules.test');
+    await other.addPasskey('Unknown');
+    expect((await other.get('/account')).text).toContain('<td>none yet</td>');
+    // The person hears of each passkey added, with what to do if it was not them.
+    const mails = hub.mailer.sent.filter((m) => m.to === 'chain@rules.test' && m.subject === 'A passkey was added to your Billconcile account');
+    expect(mails).toHaveLength(3);
+    expect(mails.at(-1)!.text).toContain('"Unknown"');
+    expect(mails.at(-1)!.text).toContain('sign out everywhere');
+    // The email is sent after the change: a mail provider that is down does not turn a passkey that was added, or
+    // removed, into an error page (addPasskey expects the redirect).
+    const send = hub.mailer.send.bind(hub.mailer);
+    hub.mailer.send = async () => { throw new Error('mail provider answered 503'); };
+    try {
+      await other.addPasskey('While mail is down');
+      const account = (await other.get('/account')).text;
+      expect(account).toContain('While mail is down');
+      const id = /\/account\/passkeys\/([0-9a-f-]{36})\/remove/.exec(account)![1]!;
+      const removed = await other.post(`/account/passkeys/${id}/remove`, {});
+      expect(removed.res.status).toBe(303);
+    } finally {
+      hub.mailer.send = send;
+    }
+  }, 60_000);
+
+  it('approving: only by an admin, only while a rule is on, only a member\'s passkey; removing an approved passkey stops it counting', async () => {
+    const hub = await startHub();
+    const owner = await new Client(hub).signIn('own@appr.test');
+    const orgId = await owner.setUp('Appr Co');
+    await owner.post(`/o/${orgId}/settings/members`, { email: 'mem@appr.test', role: 'member' });
+    const member = await new Client(hub).signIn('mem@appr.test');
+    const memberKey = await member.addPasskey();
+    const [{ id }] = await hub.db.system((tx) => tx.query<{ id: string }>("select p.id from passkeys p join users u on u.id = p.user_id where u.email = 'mem@appr.test'"));
+    // No rule yet: nothing to approve, and nothing listed.
+    expect((await owner.get(`/o/${orgId}/settings`)).text).not.toContain('Passkeys waiting for approval');
+    expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(409);
+    await owner.usePasskey(await owner.addPasskey());
+    expect((await owner.post(`/o/${orgId}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
+    // Another organization's owner, with a rule of its own, cannot approve a passkey of someone not in it.
+    const stranger = await new Client(hub).signIn('own@other.test');
+    const other = await stranger.setUp('Other Co');
+    await stranger.usePasskey(await stranger.addPasskey());
+    expect((await stranger.post(`/o/${other}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
+    expect((await stranger.post(`/o/${other}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(404);
+    expect((await stranger.get(`/o/${other}/settings`)).text).not.toContain('mem@appr.test');
+    // Nor can the member approve their own.
+    await member.usePasskey(memberKey);
+    expect((await member.post(`/o/${orgId}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(403);
+    expect(await hub.db.system((tx) => tx.query('select org_id from passkey_approvals where passkey_id = $1', [id]))).toEqual([]);
+    expect((await owner.post(`/o/${orgId}/settings/security/passkeys/${id}/approve`, {})).res.status).toBe(303);
+    expect((await member.get(`/o/${orgId}/settings`)).res.status).toBe(200);
+    expect((await member.get('/account')).text).toContain('An organization approved a passkey');
+    // Removed: the session that used it no longer meets the rule.
+    await member.post(`/account/passkeys/${id}/remove`, {});
+    expect((await member.get(`/o/${orgId}`)).res.status).toBe(403);
+    expect(hub.mailer.sent.some((m) => m.to === 'mem@appr.test' && m.subject === 'A passkey was removed from your Billconcile account')).toBe(true);
   }, 60_000);
 
   it('ends a session older than the organization allows', async () => {
@@ -450,7 +532,8 @@ describe('organization sign-in rules', () => {
   }, 60_000);
 
   it('policy rules: sso lets owners in with a passkey only, and an sso session counts for its own organization only', () => {
-    const s = (method: 'email' | 'passkey' | 'sso', ssoOrgId: string | null = null, passkeyAt: Date | null = method === 'passkey' ? new Date() : null) => ({ method, ssoOrgId, passkeyAt });
+    const approved = { id: 'k', approvedFor: ['A', 'B'] };
+    const s = (method: 'email' | 'passkey' | 'sso', ssoOrgId: string | null = null, passkeyAt: Date | null = method === 'passkey' ? new Date() : null, passkey: { id: string; approvedFor: string[] } | null = passkeyAt ? approved : null) => ({ method, ssoOrgId, passkeyAt, passkey });
     const m = (role: 'owner' | 'member', signInPolicy: 'any' | 'passkey' | 'sso') => ({ orgId: 'A', role, signInPolicy });
     expect(meetsPolicy(m('member', 'any'), s('email'))).toBe(true);
     expect(meetsPolicy(m('member', 'passkey'), s('email'))).toBe(false);
@@ -464,6 +547,13 @@ describe('organization sign-in rules', () => {
     expect(meetsPolicy(m('member', 'passkey'), s('passkey', null, null))).toBe(false);
     expect(meetsPolicy(m('member', 'passkey'), s('sso', 'B', new Date()))).toBe(true);
     expect(meetsPolicy(m('owner', 'sso'), s('sso', 'B', new Date()))).toBe(true);
+    // A passkey added with only an email confirmation counts only where an organization approved it.
+    const added = { id: 'k', approvedFor: ['B'] };
+    expect(meetsPolicy(m('member', 'passkey'), s('passkey', null, new Date(), added))).toBe(false);
+    expect(meetsPolicy(m('member', 'passkey'), s('passkey', null, new Date(), { ...added, approvedFor: ['B', 'A'] }))).toBe(true);
+    expect(meetsPolicy(m('owner', 'sso'), s('passkey', null, new Date(), added))).toBe(false);
+    // Removed since (passkey_id set null): used, but no passkey left to count.
+    expect(meetsPolicy(m('member', 'passkey'), s('passkey', null, new Date(), null))).toBe(false);
   });
 });
 
@@ -511,7 +601,7 @@ describe('single sign-on and directory sync (WorkOS)', () => {
     const cb = await c.get(`/sso/callback?state=${authorize.searchParams.get('state')}&code=c1`);
     expect(cb.res.headers.get('location')).toBe(`/o/${orgId}`);
     // Joined as the default role, by single sign-on, in the audit log.
-    expect((await c.get(`/o/${orgId}/settings`)).text).toContain('Settings · Acme');
+    expect((await c.get(`/o/${orgId}/settings`)).text).toContain('<h1>Settings</h1><p class="sub">Acme</p>');
     expect((await owner.get(`/o/${orgId}/audit`)).text).toContain('member.added');
 
     // A domain WorkOS has not verified: no sign-in by that email address; and if verification is withdrawn between
@@ -569,7 +659,7 @@ describe('single sign-on and directory sync (WorkOS)', () => {
     const staleBody = JSON.stringify({ id: 'event_0', event: 'dsync.user.created', data: user });
     expect((await hub.app.request(`${BASE}/api/webhooks/workos`, { method: 'POST', body: staleBody, headers: { 'WorkOS-Signature': signed(staleBody, stale) } })).status).toBe(401);
     expect((await send('dsync.user.created', user, 'event_1')).status).toBe(200);
-    expect((await owner.get(`/o/${orgId}/settings`)).text).toContain('dana@acme.test');
+    expect((await owner.get(`/o/${orgId}/settings/members`)).text).toContain('dana@acme.test');
 
     const dana = await new Client(hub).signIn('dana@acme.test');
     const laptop = await new Client(hub, WIN).signIn('dana@acme.test');
@@ -639,10 +729,10 @@ describe('single sign-on and directory sync (WorkOS)', () => {
     expect((await send()).status).toBe(500);
     await hub.db.system(async (tx) => { await tx.query('drop trigger fail_once on memberships'); await tx.query('drop function fail_once()'); });
     expect(await (await send()).json()).toEqual({ ok: true });
-    expect((await owner.get(`/o/${orgId}/settings`)).text).toContain('rita@acme.test');
+    expect((await owner.get(`/o/${orgId}/settings/members`)).text).toContain('rita@acme.test');
   }, 60_000);
 
-  it('a passkey used in a session opened by one organization\'s single sign-on counts for another\'s passkey rule', async () => {
+  it('a passkey added in a session opened by one organization\'s single sign-on is approved there; another organization\'s rule needs its own approval', async () => {
     const { w, hub, orgId } = await ssoHub();
     w.state.profile = { id: 'prof_cy', email: 'cy@acme.test', organization_id: 'org_ACME' };
     const cy = new Client(hub);
@@ -658,6 +748,11 @@ describe('single sign-on and directory sync (WorkOS)', () => {
     expect((await bOwner.post(`/o/${orgB}/settings/security/policy`, { policy: 'passkey' })).res.status).toBe(303);
     expect((await cy.get(`/o/${orgB}/settings`)).res.status).toBe(403);
     await cy.usePasskey(pk, `/o/${orgB}`);
+    expect((await cy.get(`/o/${orgB}/settings`)).text).toContain('waiting for an admin of B Co');
+    // Acme's single sign-on vouched for it, so it is approved for Acme, and B approves it for itself.
+    expect((await cy.get('/account')).text).toContain('approved by 1 organization');
+    const pending = /security\/passkeys\/([0-9a-f-]{36})\/approve/.exec((await bOwner.get(`/o/${orgB}/settings`)).text)![1]!;
+    expect((await bOwner.post(`/o/${orgB}/settings/security/passkeys/${pending}/approve`, {})).res.status).toBe(303);
     expect((await cy.get(`/o/${orgB}/settings`)).res.status).toBe(200);
     // Still signed in by single sign-on for Acme.
     expect((await cy.get(`/o/${orgId}/settings`)).res.status).toBe(200);
@@ -791,7 +886,7 @@ describe('single sign-on and directory sync (WorkOS)', () => {
     };
     const base = { id: 'directory_user_9', organization_id: 'org_ACME', state: 'active' };
     await send('dsync.user.created', { ...base, email: 'new@acme.test' }, 'event_new');
-    expect((await owner.get(`/o/${orgId}/settings`)).text).not.toContain('new@acme.test');
+    expect((await owner.get(`/o/${orgId}/settings/members`)).text).not.toContain('new@acme.test');
     await send('dsync.user.deleted', { ...base, email: 'm@acme.test' }, 'event_gone');
     expect((await owner.get(`/o/${orgId}/audit`)).text).toContain('member.removed');
   }, 60_000);

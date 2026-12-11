@@ -24,15 +24,15 @@ describe('chain coverage across projects', () => {
 
     const page = text((await owner.get(`/o/${org.orgId}/coverage`)).text);
     const c = p!.latest!.coverage!;
-    expect(page).toContain(`Latest runs, all projects: ${c.checked} of ${c.of} links checked`);
-    expect(page).toContain(`${p!.recent.checked.invoiced} of ${p!.recent.runs} runs`);
+    expect(page).toContain(`Latest reconciliations, all projects: ${c.checked} of ${c.of} links checked`);
+    expect(page).toContain(`${p!.recent.checked.invoiced} of ${p!.recent.runs} reconciliations`);
     expect(text((await owner.get(`${org.base}/reports`)).text)).toContain('Coverage across all projects');
   });
 
   it('a project without runs says so; a viewer can read the page; another organization cannot', async () => {
     const owner = await new hub.Browser().signIn('owner2@coverage.test');
     const org = await owner.setUp('Empty Coverage Co');
-    expect(text((await owner.get(`/o/${org.orgId}/coverage`)).text)).toContain('No runs yet.');
+    expect(text((await owner.get(`/o/${org.orgId}/coverage`)).text)).toContain('No reconciliations yet.');
     await owner.post(`/o/${org.orgId}/settings/members`, { email: 'viewer@coverage.test', role: 'viewer' });
     expect((await (await new hub.Browser().signIn('viewer@coverage.test')).get(`/o/${org.orgId}/coverage`)).res.status).toBe(200);
     expect((await (await new hub.Browser().signIn('owner@coverage.test')).get(`/o/${org.orgId}/coverage`)).res.status).toBe(404);

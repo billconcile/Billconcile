@@ -41,7 +41,7 @@ describe('alert rules', () => {
     const [finance] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>("select id from notification_channels where name = '#finance'"));
     expect((await owner.post(`/o/${org.orgId}/settings/channels/${finance!.id}/rule`, { min_amount: '500', min_confidence: 'confirmed' })).res.status).toBe(303);
     expect((await owner.post(`/o/${org.orgId}/settings/alert-rule`, { min_amount: '100', min_confidence: 'investigate' })).res.status).toBe(303);
-    const settings = (await owner.get(`/o/${org.orgId}/settings`)).text;
+    const settings = (await owner.get(`/o/${org.orgId}/settings/alerts`)).text;
     expect(settings).toContain('value="500"');
     expect(settings).toContain('Money alerts from');
 

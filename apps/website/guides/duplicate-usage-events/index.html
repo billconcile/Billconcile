@@ -20,7 +20,7 @@
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
         <a href="/#testing">Testing</a>
-        <a href="/#verification">Verification</a>
+        <a href="/#verification">Reconciliation</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +28,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="btn btn-small" href="/start/">Get started</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -97,7 +97,7 @@
       of one request, send the same idempotencyKey.</pre>
       <h3>Test your real retry code</h3>
       <p>Hand-written events show what the platform does. To check what <em>your</em> code does, run its own tests under the recording server and lose a response after the platform accepted it. That is the moment a retry double-bills. Point your Stripe SDK's base URL at the printed address, then assert on the recording with <code>eventsFile</code>:</p>
-<pre class="code"><span class="c">$ npx billconcile record -o recordings/usage.jsonl --lose-responses 2 -- pytest tests/test_usage.py</span>
+<pre class="code"><span class="c">$ npx billconcile record --lose-responses 2 -- pytest tests/test_usage.py</span>
 <span class="c">$ npx billconcile run</span>
 <span class="f">✗</span> every request is billed once
     customers.cus_a.usage: expected 6, got 8 <span class="f">(+2)</span>
@@ -128,14 +128,15 @@
           <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Billconcile
         </a>
-        <p>Billing testing and verification for usage-based software. Open source, read-only, and it runs where your data is.</p>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
       </div>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing testing</a>
-          <a href="/#verification">Billing verification</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
           <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>
           <a href="/pricing/">Pricing</a>
           <a href="/changelog/">Changelog</a>

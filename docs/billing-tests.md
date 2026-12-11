@@ -46,11 +46,11 @@ These are applied in arrival order (`receivedAt`, which defaults to `timestamp`)
 | Dedupe on `idempotencyKey` (falls back to `id`) within `dedupeWindowHours`, inclusive, **account-wide** (across customers) | 24h (`null` = forever) | Stripe meter `identifier` |
 | Reject when the timestamp is older than `maxEventAgeDays` relative to arrival | 35 days | Stripe |
 | Reject when the timestamp is more than `maxFutureSkewMinutes` ahead of arrival | 5 min | Stripe |
-| Reject non-numeric quantities; subtract negatives if `allowNegative`, else reject; reject fractions if `integerOnly` | `stripe`: negatives subtracted | Stripe: verified in test mode |
+| Reject non-numeric quantities; subtract negatives if `allowNegative`, else reject; reject fractions if `integerOnly` | `stripe`, `metronome`: negatives subtracted | Stripe: verified in test mode. Metronome: verified in a sandbox (a sum metric) |
 | Billing period is `[start, end)` | — | — |
 | Events arriving after `end + lateArrivalGraceSeconds` are `late` and not billed | 0s; `stripe`: 1h | Stripe's documented finalization grace period (1 hour by default, up to 72); set it to your account's |
 | `batchAtomic`: one invalid event (bad timestamp, too old, too far ahead, identifier too long) refuses every event with the same `batch` label | off | Metronome: 400 for the whole request |
-| `maxIdLength`: reject identifiers longer than this | none | Metronome: 128 |
+| `maxIdLength`: reject identifiers longer than this | none; `stripe`: 100 | Stripe: 100 characters (documented); Metronome: 128 |
 | `metricActiveFrom`: events *arriving* before it are stored but never counted, and still use up their identifier | unset | Metronome streaming metrics do not backfill |
 
 `meter.profile: metronome` switches the defaults to Metronome's documented rules: 34-day `transaction_id` dedupe, 34-day backdating, 24 hours of future skew, all-or-nothing requests (`batchAtomic`) and 128-character IDs. Label the events of one ingest request with `event.batch`; they must share a `receivedAt`. Timestamps are validated as real calendar instants, so `2026-02-29` is rejected instead of rolling over to March 1.
@@ -101,8 +101,9 @@ The whole story, from lost usage to the test that prevents it: [examples/demo-co
 `billconcile record --delay-requests 2=3600` (or `"delayRequests": {"2": 3600}` on `/__billconcile/reset`) delivers a
 request an hour late, so later requests overtake it. An event with `cancels: <identifier>` is a correction
 (Stripe's meter event adjustment, which the recorder also records): it removes the earlier event's usage if it
-arrives within `cancelWindowHours` (24 on the Stripe profile, from Stripe's docs, not yet confirmed in test mode)
-and before the invoice cutoff. [examples/backfill-and-corrections](../examples/backfill-and-corrections/billing-tests.yml)
+arrives within `cancelWindowHours` and before the invoice cutoff. On the Stripe profile a cancellation removing the
+event was measured in test mode on 2026-12-09 ([stripe-verification.md](stripe-verification.md)); the 24-hour limit
+itself is from Stripe's docs and has not been measured, because that needs an event a day old. [examples/backfill-and-corrections](../examples/backfill-and-corrections/billing-tests.yml)
 covers the cases: which copy wins when delivery is reordered, gauges, the 35-day backfill limit, closed periods,
 backfill re-runs inside and outside the dedupe window, and corrections that are on time, too late or after the
 invoice closed.

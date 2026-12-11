@@ -21,7 +21,7 @@ list (add a new docs page to `DOCS_PAGES` there and to `src/pages.ts`), and `<!-
 next page. The documentation was one page until December 2026; `src/docs-moved.ts` sends links to its old
 `/docs/#section` anchors to the page each section moved to.
 
-**Waitlist sign-ups:** set `VITE_SIGNUP_ENDPOINT` when building, or a `data-endpoint` attribute on a form, to a service that accepts `{"email","source"}` JSON POSTs. If neither is set, the form says sign-ups aren't connected and saves nothing.
+**Waitlist sign-ups:** set `VITE_SIGNUP_ENDPOINT` when building, or a `data-endpoint` attribute on a form, to a service that accepts `{"email","source"}` JSON POSTs. If neither is set, the form stays hidden and the page asks for an email to support@billconcile.com instead (the `data-signup-fallback` block beside the form).
 
 **Search and social metadata:** `src/seo.ts` adds a canonical URL, Open Graph and Twitter cards, structured data
 (JSON-LD), `sitemap.xml`, `robots.txt` and Cloudflare's `_headers` to every page in `src/pages.ts`. Each page's own
@@ -57,7 +57,7 @@ the 404 page). Settings in Cloudflare:
 | Build command | empty (`wrangler.jsonc` builds the site) |
 | Deploy command | `npx wrangler deploy` |
 | Root directory | the repository root (empty) |
-| Build variable `SITE_URL` | the site's https address. Without it every page is marked noindex |
+| Build variable `SITE_URL` | optional: `wrangler.jsonc` defaults it to `https://billconcile.com`. Set it only to build for another address |
 
 Node comes from `.node-version` (22).
 

@@ -10,13 +10,18 @@ node examples/recorder-demo/record.mjs
 npx billconcile run examples/recorder-demo/billing-tests.yml
 ```
 
+The recorder answers as Stripe does. The retry after the lost response gets HTTP 400, "An event already exists with
+identifier …", because Stripe took the first copy; the app treats that 400 after an unanswered attempt as delivered.
+Any other refusal is logged and the request is served anyway, as a request handler would: that is how usage is lost
+without anyone noticing, and what the billing assertions catch.
+
 Introduce one of these common bugs in `src/usage-reporter.mjs` and the run fails, explaining why:
 
 | Change | Result |
 |---|---|
 | `const identifier = crypto.randomUUID();` | The retry after the lost response is billed twice (usage 8, not 6) |
-| `const identifier = requestId;` | Identifiers are account-wide, so cus_demo_b's usage is dropped |
-| `timestamp: String(now().getTime())` | Every event is rejected: Stripe expects unix seconds |
+| `const identifier = requestId;` | Identifiers are account-wide, so cus_demo_b's event is refused (400) and its usage is dropped |
+| `timestamp: String(now().getTime())` | Every event is refused (400): Stripe expects unix seconds |
 
 `examples/recorder-demo/test/demo.test.ts` runs exactly these mutations in CI.
 

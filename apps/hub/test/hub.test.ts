@@ -63,7 +63,7 @@ class Browser {
     return { orgId: /\/o\/([0-9a-f-]+)\//.exec(loc)![1]!, base: loc };
   }
   async createToken(orgId: string): Promise<string> {
-    const { text } = await this.get(`/o/${orgId}/settings`);
+    const { text } = await this.get(`/o/${orgId}/settings/access`);
     const project = /<option value="([0-9a-f-]{36})">/.exec(text)![1]!;
     const created = await this.post(`/o/${orgId}/settings/tokens`, { name: 'CI', project });
     return /(bck_[0-9A-Za-z]{43})/.exec(created.text)![1]!;
@@ -196,7 +196,7 @@ describe('reports: upload, history, statuses and alerts', () => {
   it('shows a new token once and stores only its hash', async () => {
     const stored = await db.system((tx) => tx.query<{ token_hash: string; prefix: string }>('select token_hash, prefix from api_tokens'));
     expect(stored.some((t) => t.token_hash === token)).toBe(false);
-    expect((await owner.get(`/o/${org.orgId}/settings`)).text).not.toContain(token);
+    expect((await owner.get(`/o/${org.orgId}/settings/access`)).text).not.toContain(token);
   });
 
   it('uploads a report from the CLI and alerts on new confirmed findings', async () => {
@@ -206,7 +206,7 @@ describe('reports: upload, history, statuses and alerts', () => {
     expect(r.err).toMatch(/^Uploaded: http:\/\/hub\.test\/o\/.+\/runs\/[0-9a-f-]+ \(4 new, 3 new confirmed\)\n$/);
     expect(r.err).not.toContain(token);
     const alert = mailer.sent.find((m) => m.to === 'finance@acme.test')!;
-    expect(alert.subject).toBe('3 new confirmed billing discrepancies in Production billing');
+    expect(alert.subject).toBe('3 new confirmed billing issues in Production billing');
     expect(alert.text).toContain('Not billed: 300.00 USD. Over-billed: 120.00 USD.');
     const { text } = await owner.get(org.base);
     expect(text).toContain('300.00 USD');
@@ -237,7 +237,7 @@ describe('reports: upload, history, statuses and alerts', () => {
     const detail = await owner.get(`${org.base}/discrepancies/${ids[0]}`);
     expect(detail.text).toContain('Set to Recovered');
     expect(detail.text).toContain('finance@acme.test');
-    const audit = await owner.get(`/o/${org.orgId}/settings`);
+    const audit = await owner.get(`/o/${org.orgId}/settings/data`);
     expect(audit.text).toContain('discrepancy.status_changed');
     expect(audit.text).toContain('report.uploaded');
   });

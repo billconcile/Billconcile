@@ -10,7 +10,13 @@ export default defineConfig({
     // Live provider checks read real sandboxes: only `npm run test:live` runs them.
     exclude: ['**/node_modules/**', 'packages/*/test/live/**'],
     // Hub tests run the CLI against an in-memory Postgres; under a full parallel run some pass 5 s, the default.
-    testTimeout: 20_000,
+    // CI runs on a small self-hosted runner (4-core N100, with coverage on), several times slower than a desktop.
+    testTimeout: process.env.CI ? 90_000 : 20_000,
+    // The same for hooks: a beforeAll that starts a hub (Postgres and every migration) passes the default 10 s when
+    // the machine is busy, and the whole file then fails without running a test.
+    hookTimeout: process.env.CI ? 90_000 : 20_000,
+    // Each worker holds its own in-memory Postgres; four of them with coverage pass the runner's 3 GB job limit.
+    ...(process.env.CI ? { maxWorkers: 2 } : {}),
     // `npm run coverage`: which lines and branches no test reaches. The thresholds stop coverage from slipping.
     coverage: {
       provider: 'v8',

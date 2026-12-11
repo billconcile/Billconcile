@@ -27,16 +27,17 @@ import { z } from 'zod';
 import type { PricingModel } from '@billconcile/pricing-engine';
 import { ConfigError, resolveMeter, type TestFile } from './config.js';
 import { parseTimestamp, processEvents, type EventStatus, type MeterConfig, type UsageEvent } from './meter.js';
-import type { RecordedEvent } from './recorded.js';
+import { recordingProvider, type RecordedEvent } from './recorded.js';
 import type { LedgerRow } from './reconcile.js';
 import { formatAuditMarkdown } from './audit.js';
 import { causeInfo } from './causes.js';
 import { categoryLabel, type Recovery, type RecoveryRules } from './recovery.js';
 import { isStripeDashboardUrl } from './labels.js';
+import { closedInvoiceNote } from './native-fixes.js';
 import { createContext, D, pushTo } from './engine/context.js';
 import { readLedger } from './engine/ledger.js';
 import { matchEvents } from './engine/events.js';
-import { checkInvoices, collectInvoices } from './engine/invoices.js';
+import { checkInvoices, checkInvoiceTerms, collectInvoices } from './engine/invoices.js';
 import { compareTotals } from './engine/totals.js';
 import { priceFindings } from './engine/pricing.js';
 import { formatClose, formatCloseMarkdown, type CloseWindow } from './close.js';
@@ -121,6 +122,11 @@ export interface NormalizedInvoice {
   subscription?: string;
   lines: NormalizedInvoiceLine[];
   totalMinor: number;
+  /**
+   * Credited back on credit notes after the invoice was issued (Stripe: pre- and post-payment credit notes), in
+   * minor units. Not one of the lines: a credit note does not change the invoice's total.
+   */
+  creditNotesMinor?: number;
   /** e.g. "stripe" or a file name. */
   source: string;
 }
@@ -332,6 +338,18 @@ export interface AssuranceInput {
   creditBalances?: Record<string, { balance: string; expiresAt?: string }>;
   creditBalancesSource?: string;
   /**
+   * Customers whose price the plan may not describe, and why (a Metronome contract override Billconcile cannot
+   * model, say). Their amounts priced with the plan are not proven: findings that compare prices are only to
+   * investigate, and other findings keep their confidence but carry no amount.
+   */
+  priceUnknown?: Record<string, string>;
+  /**
+   * Postpaid commitments (minimum spend) whose term ends in the period, per customer, from the billing provider's
+   * contracts: the true-up billed at the term's end is checked against the commitment less what was used.
+   * `priceRef`: the one product the commitment counts spend on (invoice lines' `priceRef`), when it names one.
+   */
+  commitments?: Record<string, { id: string; name: string; amountMinor: number; termEnd: string; usedBeforeMinor: number; trueUpMinor: number | null; trueUpInvoice?: string; source: string; priceRef?: string }[]>;
+  /**
    * Usage per customer in an earlier report (`--previous`): a customer who had usage then, has none now and is still
    * invoiced may have a meter that went quiet (a broken export, a pipeline that stopped sending).
    */
@@ -431,6 +449,12 @@ export function buildGroups(discrepancies: Discrepancy[], scope?: { key: string;
  * provider would have done with it. Corrections are included with status `adjustment`.
  */
 export function submittedFromRecording(file: TestFile, recorded: RecordedEvent[], period: Period, source = 'recording', opts: { dimensionKey?: string; dimensionValues?: string[] } = {}): SubmittedEvent[] {
+  // A send log of one provider's requests read with another's rules explains nothing: refused, the unset default included.
+  try {
+    recordingProvider(recorded, file.meter.profile ?? 'stripe', source);
+  } catch (err) {
+    throw new ConfigError((err as Error).message);
+  }
   const meter = resolveMeter(file);
   const key = opts.dimensionKey;
   // Several meters (key event_name): one meter per value, for any provider. Each value's event name is a valid
@@ -482,6 +506,37 @@ export function submittedFromRecording(file: TestFile, recorded: RecordedEvent[]
 // Engine
 // ---------------------------------------------------------------------------------------------------------
 
+/** The summary's counts and amounts for a list of findings: by confidence, by category, and the money on each side. */
+export function tallyDiscrepancies(discrepancies: Discrepancy[]) {
+  const byConfidence: Record<Confidence, number> = { confirmed: 0, potential: 0, investigate: 0 };
+  const byCategory: AssuranceSummary['byCategory'] = {};
+  const sums = { cu: 0, co: 0, pu: 0, po: 0, inv: 0 };
+  for (const d of discrepancies) {
+    byConfidence[d.confidence]++;
+    byCategory[d.category] = (byCategory[d.category] ?? 0) + 1;
+    const a = d.impact.amountMinor ?? 0;
+    if (d.confidence === 'confirmed') { if (a > 0) sums.cu = addMinor(sums.cu, a); else sums.co = addMinor(sums.co, -a); }
+    else if (d.confidence === 'potential') { if (a > 0) sums.pu = addMinor(sums.pu, a); else sums.po = addMinor(sums.po, -a); }
+    else sums.inv = addMinor(sums.inv, Math.abs(a));
+  }
+  return { byConfidence, byCategory, sums };
+}
+
+/**
+ * The whole-invoice checks on their own (agreed discounts, prepaid credit, credit notes, postpaid commitments), for a
+ * run split by value: each value's part holds only its own usage lines, so these are made once, here, over the
+ * invoices as issued. `input.plan` only gives the currency. Findings carry no value: they are about the invoice.
+ */
+export function reconcileInvoiceTerms(input: AssuranceInput): { discrepancies: Discrepancy[]; notChecked: string[] } {
+  const ctx = createContext(input);
+  const layer = collectInvoices(ctx, null);
+  const customers = [...layer.invoicesFor.keys()].sort();
+  const before = ctx.notChecked.length;
+  checkInvoiceTerms(ctx, customers, layer.invoicesFor);
+  const { discrepancies } = priceFindings(ctx, customers, new Map(), null, new Map(), layer.invoiceClosed);
+  return { discrepancies, notChecked: ctx.notChecked.slice(before) };
+}
+
 export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
   const ctx = createContext(input);
   const { period, digits, currency, warnings, notChecked, fmt, planFor, price } = ctx;
@@ -490,7 +545,7 @@ export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
   const { ledgerRows, unmappedRows, ledger, undated, repeated } = readLedger(ctx);
 
   // ---- Layer 2: event-level matching ----
-  const { explained, modelTotals, modelDropped, lateNotInvoiced, afterLog, eventLevel } = matchEvents(ctx, ledgerRows);
+  const { explained, modelTotals, modelDropped, lateNotInvoiced, afterLog, absentFromLog, eventLevel } = matchEvents(ctx, ledgerRows);
 
   // ---- Layer 3: what was billed ----
   let billedSource: CustomerSummary['billedSource'] = null;
@@ -512,18 +567,20 @@ export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
 
   // ---- Layer 4: invoices ----
   const invoiceLayer = collectInvoices(ctx, billedSource);
-  const { invoicesFor, invoiceClosed, invoicedUsage } = invoiceLayer;
+  const { invoicesFor, invoiceClosed, invoicedUsage, invoicedUsageExact } = invoiceLayer;
   if (!billedSource && input.invoices) {
     billedSource = 'invoice';
     billed = invoicedUsage;
   }
 
   // ---- Totals: ledger against what was billed ----
-  const customers = compareTotals(ctx, { ledger, unmappedRows, billedSource, billed, invoicesFor, modelDropped, explained, eventLevel, afterLog, undated, repeated, unread });
+  const customers = compareTotals(ctx, { ledger, unmappedRows, billedSource, billed, invoicesFor, modelDropped, explained, eventLevel, afterLog, absentFromLog, invoicedUsage, invoicedUsageExact, undated, repeated, unread });
 
   // ---- Invoice checks ----
   const invoiceTotals = input.invoices ? checkInvoices(ctx, customers, ledger, billedSource, billed, invoiceLayer, lateNotInvoiced, unread) : new Map<string, number>();
   if (!input.invoices) notChecked.push('Invoices: none were given.');
+  const unknown = Object.entries(input.priceUnknown ?? {});
+  if (unknown.length) notChecked.push(`Prices for ${unknown.length} customer${unknown.length === 1 ? '' : 's'}, which the plan may not describe (${unknown.map(([c, why]) => `${c}: ${why}`).join('; ')}): their price comparisons are only to investigate and amounts priced with the plan are left out.`);
 
   // ---- Usage that went quiet ----
   // No usage at all while customers are still invoiced: an export or pipeline that stopped, not a quiet month.
@@ -556,17 +613,7 @@ export function reconcileRevenue(input: AssuranceInput): AssuranceReport {
   const { discrepancies, names, providerWord } = priceFindings(ctx, customers, ledger, billedSource, billed, invoiceClosed);
 
   // ---- Summary ----
-  const byConfidence: Record<Confidence, number> = { confirmed: 0, potential: 0, investigate: 0 };
-  const byCategory: AssuranceSummary['byCategory'] = {};
-  const sums = { cu: 0, co: 0, pu: 0, po: 0, inv: 0 };
-  for (const d of discrepancies) {
-    byConfidence[d.confidence]++;
-    byCategory[d.category] = (byCategory[d.category] ?? 0) + 1;
-    const a = d.impact.amountMinor ?? 0;
-    if (d.confidence === 'confirmed') { if (a > 0) sums.cu = addMinor(sums.cu, a); else sums.co = addMinor(sums.co, -a); }
-    else if (d.confidence === 'potential') { if (a > 0) sums.pu = addMinor(sums.pu, a); else sums.po = addMinor(sums.po, -a); }
-    else sums.inv = addMinor(sums.inv, Math.abs(a));
-  }
+  const { byConfidence, byCategory, sums } = tallyDiscrepancies(discrepancies);
   const perCustomer = new Map<string, number>();
   for (const d of discrepancies) perCustomer.set(d.customer, (perCustomer.get(d.customer) ?? 0) + 1);
   const ledgerUnits = [...ledger.values()].reduce((s, v) => s.plus(v), new D(0));
@@ -722,7 +769,19 @@ function exposureLines(e: Exposure, m: (minor: number) => string, md: boolean): 
   return [risk, 'How to recover it:', ...has.map((p) => `  ${PATH_LABEL[p].padEnd(w)}  ${money(e.paths[p])} · ${n(e.paths[p].count)}${e.paths[p].nextDeadline ? ` · first deadline ${day(e.paths[p].nextDeadline!)}` : ''}`), ...(settled ? [settled] : [])];
 }
 
-export function formatAssurance(r: AssuranceReport): string {
+/** How much of a report the terminal shows. Files, uploads and the exit code always cover the whole report. */
+export interface AssuranceView {
+  /** Only these customers' findings (their IDs or names); the totals stay those of the whole run. */
+  customers?: readonly string[];
+  /** Totals and causes only, no finding one by one. */
+  summaryOnly?: boolean;
+  /** Findings printed per cause (default 20; 0 for every one). The first three of each also show their evidence. */
+  perCause?: number;
+  /** What to run next, one line each: printed at the end under "Next:". */
+  next?: readonly string[];
+}
+
+export function formatAssurance(r: AssuranceReport, view: AssuranceView = {}): string {
   const cur = r.currency.toUpperCase();
   const m = (minor: number) => `${new D(minor).div(new D(10).pow(r.minorUnitDigits)).toFixed(r.minorUnitDigits)} ${cur}`;
   const unit = r.unit ?? 'units';
@@ -777,8 +836,22 @@ export function formatAssurance(r: AssuranceReport): string {
       if (g.advice) out.push(`     → ${g.advice}`);
     });
   }
-  for (const g of groups.length ? groups : [undefined]) {
-    const inGroup = g ? open.filter((d) => d.group === g.id) : open;
+  // A provider's way to correct a finalized invoice is the same sentence on every finding it applies to: said once, below.
+  const sharedNotes = [closedInvoiceNote('stripe', 'under'), closedInvoiceNote('metronome', 'under')].filter((n): n is string => Boolean(n));
+  const noteUses = new Map<string, number>();
+  const recoveryText = (text: string) => {
+    let t = text;
+    for (const n of sharedNotes) if (t.includes(n)) { t = t.replace(` ${n}`, '').replace(n, ''); noteUses.set(n, (noteUses.get(n) ?? 0) + 1); }
+    return t.trim();
+  };
+  const wanted = view.customers?.length ? new Set(view.customers) : null;
+  const shown = (d: Discrepancy) => !wanted || wanted.has(d.customer) || (d.customerName !== undefined && wanted.has(d.customerName));
+  const perCause = view.perCause ?? 20;
+  if (wanted) out.push('', `Showing the findings for ${[...wanted].join(', ')} only (${open.filter(shown).length} of ${open.length}); the totals above cover every customer.`);
+  for (const g of view.summaryOnly ? [] : groups.length ? groups : [undefined]) {
+    const inGroupAll = (g ? open.filter((d) => d.group === g.id) : open).filter(shown);
+    if (inGroupAll.length === 0) continue;
+    const inGroup = perCause > 0 ? inGroupAll.slice(0, perCause) : inGroupAll;
     if (g) out.push('', `── ${g.title} ──`);
     inGroup.forEach((d, i) => {
       const amount = d.impact.amountMinor === null ? 'not priced' : d.impact.amountMinor === 0 ? 'no money impact' : `${d.impact.amountMinor > 0 ? 'not billed' : 'over-billed'} ${m(Math.abs(d.impact.amountMinor))}`;
@@ -787,15 +860,20 @@ export function formatAssurance(r: AssuranceReport): string {
       out.push(`  ${d.title}`);
       // The first findings of a large group show their evidence; the rest are one line each.
       if (i < 3) for (const e of d.evidence) out.push(`  - ${e.kind} ${e.ref}: ${e.detail}${e.url ? ` (${e.url})` : ''}`);
-      if (d.recovery && i < 3) out.push(`  → How to recover: ${d.recovery.text}`);
+      if (d.recovery && i < 3) out.push(`  → How to recover: ${recoveryText(d.recovery.text)}`);
       out.push(`  ${d.id}`);
       if (i < inGroup.length - 1 && i < 3) out.push('');
     });
+    const hidden = inGroupAll.length - inGroup.length;
+    if (hidden > 0) out.push('', `  …and ${hidden} more in this cause. Every finding is in the JSON (-o report.json) and Markdown (--markdown) reports; --limit 0 prints them all here.`);
   }
+  if (view.summaryOnly && open.length) out.push('', `${open.length} open finding${open.length === 1 ? '' : 's'} not listed (--summary). Every finding is in the JSON (-o) and Markdown (--markdown) reports.`);
+  for (const [n, uses] of noteUses) out.push('', `For ${uses === 1 ? 'the finding' : `the ${uses} findings`} above whose invoice is finalized: ${n}`);
   const closed = r.discrepancies.length - open.length;
   if (closed > 0) out.push('', `${closed} ${closed === 1 ? 'discrepancy' : 'discrepancies'} marked resolved or ignored ${closed === 1 ? 'is' : 'are'} not shown.`);
   if (r.noLongerDetected.length > 0) out.push('', `No longer detected since the previous report: ${r.noLongerDetected.join(', ')}`);
   if (r.warnings.length > 0) out.push('', 'Warnings:', ...r.warnings.map((w) => `  - ${w}`));
+  if (view.next?.length) out.push('', 'Next:', ...view.next.map((l) => `  ${l}`));
   if (r.audit) { const bad = r.audit.ties.filter((t) => !t.ok); out.push(`Audit: ${r.audit.inputs.length} input${r.audit.inputs.length === 1 ? '' : 's'} fingerprinted (SHA-256); ${bad.length ? `✗ ${bad.length} control total${bad.length === 1 ? ' does' : 's do'} not tie: ${bad.map((t) => t.check).join('; ')}` : `control totals tie (${r.audit.ties.length} checks)`}. Details in the JSON or Markdown report.`); }
   return `${out.join('\n')}\n`;
 }
@@ -822,6 +900,7 @@ const invoiceSchema = z.strictObject({
     dimension: z.string().optional(),
   })),
   totalMinor: z.number().int(),
+  creditNotesMinor: z.number().int().nonnegative().optional(),
   source: z.string().optional(),
 });
 

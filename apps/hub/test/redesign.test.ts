@@ -43,7 +43,7 @@ describe('the overview', () => {
     const page = text((await b.get(org.base)).text);
     expect(page).toContain('Billing is accounted for.');
     expect(page).toContain('Billing overview');
-    expect((await b.get(`${org.base}/runs`)).text).toContain('No discrepancies');
+    expect((await b.get(`${org.base}/runs`)).text).toContain('No issues');
   });
 
   it('leads with a failed run, on the overview, in the navigation and on Integrations', async () => {
@@ -52,7 +52,7 @@ describe('the overview', () => {
     await upload(org.token, report([]));
     await hub.app.request('http://hub.test/api/v1/failures', { method: 'POST', headers: { Authorization: `Bearer ${org.token}` }, body: JSON.stringify({ message: 'HTTP 401 from Stripe (invalid API key)' }) });
     const overview = (await b.get(org.base)).text;
-    expect(text(overview)).toContain('Data is not arriving: the last run failed');
+    expect(text(overview)).toContain('Data is not arriving: the last reconciliation failed');
     expect(overview).toContain('<span class="nav-note fail"><span class="sr">: </span>Failing</span>');
     const integrations = text((await b.get(`${org.base}/connect`)).text);
     expect(integrations).toContain('A source is failing.');

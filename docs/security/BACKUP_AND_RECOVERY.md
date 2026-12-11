@@ -35,6 +35,9 @@ DATABASE_URL=postgres://... BACKUP_PASSPHRASE_FILE=/secure/backup.pass BACKUP_RE
 - `pg_dump` (custom format) streams straight into `gpg --symmetric` (AES-256, integrity protection forced, a strong
   passphrase-to-key function): the unencrypted dump never touches the disk. The passphrase comes from a file
   (at least 20 characters; generate one with `openssl rand -base64 32`), never from the command line.
+- The database password is not on a command line either, where other users of the machine could read it: the scripts
+  take it out of the address and pass it to `pg_dump`, `psql` and `pg_restore` in the environment (`PGPASSWORD`). An
+  address without a password works with `~/.pgpass` or a `PGPASSWORD` of your own.
 - Next to it: a **manifest** (table row counts, each organization's audit log head hash, the migrations applied; no
   row content) and a **checksum file**. Files are created with mode 600 in a directory with mode 700.
 - Needs `pg_dump` of at least the server's major version, `gpg`, `node`, and the hub built (`npm run build`).
@@ -107,7 +110,7 @@ Deletions in the hub are immediate and final: there is no undo and no soft delet
   The audit log shows what it was.
 - **An organization deleted:** restore the latest backup from before the deletion into a **scratch** database
   (`restore.sh`), run a hub against it locally (local mode, no `HUB_REMOTE_ACCESS`), and have the owner export the
-  organization (Settings → Export everything). Bringing the organization back into the live database is a manual
+  organization (Settings → Data → Export everything). Bringing the organization back into the live database is a manual
   copy of its rows by an operator; there is no import tool. Do **not** restore the whole backup over production:
   that would undo every other organization's work since the backup.
 - **An account deleted:** treated as final (it is a person's erasure request). A restore is not used to bring it back.
@@ -124,7 +127,7 @@ Deletions in the hub are immediate and final: there is no undo and no soft delet
 |---|---|---|
 | The database or a backup, **without** the encryption key | Nothing stored there is usable as-is: API tokens, sessions and sign-in links are hashes; credentials are encrypted. Emails, findings and customer data are exposed: follow the operator's incident response plan. | Rotate the backup passphrase if a backup leaked. |
 | `HUB_ENCRYPTION_KEY` (the environment, the host) | Treat stored Slack webhooks and Stripe connections as exposed: admins revoke and re-add each webhook in Slack, disconnect and reconnect Stripe (Settings). | Rotate the key (`KEY_MANAGEMENT.md`). Rotate every other secret in the same environment (mailer, sign-in providers, WorkOS, database password). |
-| A hub API token | An admin revokes it (Settings → API tokens). | Create a new one for the CI that used it. |
+| A hub API token | An admin revokes it (Settings → API access). | Create a new one for the CI that used it. |
 | A session or a member's email account | The person uses "Sign out everywhere" (Account), or an admin removes them. | Organizations can require passkeys or single sign-on (Settings → Security). |
 | The database password | Change it at the provider, update `DATABASE_URL`, restart. | |
 | The backup passphrase | Generate a new one; new backups use it. | Old backups remain readable with the old passphrase until they expire: destroy them early if the backups themselves may have leaked. |

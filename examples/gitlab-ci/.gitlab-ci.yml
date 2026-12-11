@@ -6,8 +6,12 @@
 #   revenue-assurance   on a pipeline schedule (Build > Pipeline schedules): reconcile the closing period against
 #                       the live provider, read-only, and upload the report to the hub.
 #
-# Keys: add STRIPE_SECRET_KEY (a restricted rk_live_ key, read-only) and BILLCONCILE_HUB_TOKEN as masked, protected
-# CI/CD variables. The merge-request job needs no keys: nothing in it reaches a provider.
+# Keys: add STRIPE_SECRET_KEY (a restricted rk_live_ key, read-only) as a masked, protected CI/CD variable, and
+# BILLCONCILE_HUB_URL and BILLCONCILE_HUB_PROJECT (the hub project's id; neither is a secret). No hub token is
+# stored: the job's ID token (id_tokens below) is exchanged at the hub for one that lasts 30 minutes, once the hub
+# trusts this project (Settings → API access → CI without a stored token; branch main, protected), which is also
+# where the project's id is shown. Or store BILLCONCILE_HUB_TOKEN instead and drop id_tokens.
+# The merge-request job needs no keys: nothing in it reaches a provider.
 
 stages: [test, assure]
 
@@ -35,6 +39,9 @@ revenue-assurance:
   image: node:22
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+  id_tokens:
+    BILLCONCILE_ID_TOKEN:
+      aud: https://hub.example.com   # your hub's address, exactly as Settings shows it (no path)
   script:
     - ./scripts/export-usage.sh > usage.csv   # or: npx billconcile ledger sql --dialect postgres --table usage_events | psql ...
     - npx --yes billconcile assure --period closing --allow-live-read --corrections corrections --markdown summary.md --upload --fail-on never

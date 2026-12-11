@@ -17,7 +17,7 @@ const P_REQ = '0ddfb2f4-9c7d-403b-9051-3361ebe6bcf3';
 const P_TOK = 'f0a300c2-35b9-4a95-863a-9fb1e06bcc75';
 const USD = { id: 'c', name: 'USD (cents)' };
 
-function fake() {
+function fake(contracts?: unknown[]) {
   const calls: string[] = [];
   const fetch = async (url: string, init: { method: string; body?: string }) => {
     const u = new URL(url);
@@ -39,6 +39,7 @@ function fake() {
           ] },
         ], next_page: null };
       }
+      if (u.pathname === '/v2/contracts/list' && contracts) return { data: contracts, next_page: null };
       return undefined;
     })();
     return body === undefined ? { status: 404, text: async () => '{"message":"not found"}' } : { status: 200, text: async () => JSON.stringify(body) };
@@ -46,8 +47,10 @@ function fake() {
   return { calls, fetch };
 }
 
-describe('several meters on Metronome (dimension by event_name, one billable metric per plan)', () => {
-  it('reads each metric, takes each event type\'s quantity from its own metric, and confirms the lost token event fixable before the close', async () => {
+type MultiReport = { discrepancies: { confidence: string; cause: string; customer: string; dimension?: { value: string }; impact: { amountMinor: number | null }; recovery: { action: string } }[]; warnings: string[]; notChecked: string[]; close: { state: string } };
+
+/** The run; `contracts` is what POST /v2/contracts/list answers (left out: 404, as an account without contracts access). */
+async function runMulti(contracts?: unknown[]): Promise<{ code: number; r: MultiReport; err: string; calls: string[] }> {
     const dir = mkdtempSync(join(tmpdir(), 'billconcile-metronome-multi-'));
     writeFileSync(join(dir, 'ledger.csv'), 'id,customer,event_name,quantity,timestamp\nmt-dec,mt-acme,api_requests,50,2026-12-02T12:00:00Z\nmt-req-9,mt-acme,api_requests,10,2026-12-03T04:17:51Z\nmt-tok-1,mt-acme,api_tokens,5000,2026-12-03T04:16:51Z\nmt-tok-lost,mt-acme,api_tokens,1000,2026-12-02T09:00:00Z\n');
     writeFileSync(join(dir, 'sent.jsonl'), [
@@ -62,15 +65,42 @@ plans:
   tokens: { currency: usd, usage: { type: per_unit, unitPrice: "0.002" }, metronome: { billableMetric: ${TOK}, product: ${P_TOK} } }
 assure: { ledger: ledger.csv, period: this-month, recording: sent.jsonl, usage: metronome, invoices: metronome, allowLiveRead: true, failOn: never }
 `);
-    const { calls, fetch } = fake();
+    const { calls, fetch } = fake(contracts);
     let out = '';
-    const io = { stdout: (s: string) => { out += s; }, stderr: () => {}, color: false, now: () => new Date('2026-12-03T05:00:00Z'), env: { METRONOME_API_TOKEN: 'tok' }, metronomeFetch: fetch };
-    expect(await main(['assure', '-c', join(dir, 'billconcile.yml'), '--json'], io)).toBe(0);
-    const r = JSON.parse(out) as { discrepancies: { confidence: string; cause: string; customer: string; dimension?: { value: string }; impact: { amountMinor: number }; recovery: { action: string } }[]; warnings: string[]; close: { state: string } };
+    let err = '';
+    const io = { stdout: (s: string) => { out += s; }, stderr: (s: string) => { err += s; }, color: false, now: () => new Date('2026-12-03T05:00:00Z'), env: { METRONOME_API_TOKEN: 'tok' }, metronomeFetch: fetch };
+    const code = await main(['assure', '-c', join(dir, 'billconcile.yml'), '--json'], io);
+    return { code, r: (out ? JSON.parse(out) : {}) as MultiReport, err, calls };
+}
+
+describe('several meters on Metronome (dimension by event_name, one billable metric per plan)', () => {
+  it('reads each metric, takes each event type\'s quantity from its own metric, and confirms the lost token event fixable before the close', async () => {
+    const { code, r, calls } = await runMulti();
+    expect(code).toBe(0);
     expect(r.discrepancies).toEqual([expect.objectContaining({ confidence: 'confirmed', cause: 'never_sent', dimension: { key: 'event_name', value: 'api_tokens' }, impact: expect.objectContaining({ amountMinor: 200 }), recovery: expect.objectContaining({ action: 'resend' }) })]);
     expect(r.close.state).toBe('period_open'); // a DRAFT invoice is not a closed one
     expect(r.warnings.join('\n')).not.toMatch(/several plans|counted as 1 each|inv-nov/);
     expect(calls).toContain(`GET /v1/billable-metrics/${TOK}`);
-    expect(calls.every((c) => c.startsWith('GET ') || c === 'POST /v1/usage')).toBe(true);
+    expect(calls.every((c) => c.startsWith('GET ') || c === 'POST /v1/usage' || c === 'POST /v2/contracts/list')).toBe(true);
+  });
+
+  // The run has no single plan, and the contracts call used to be answered 404 in this file: once Metronome answered
+  // it, the run stopped with 'Unknown plan "undefined"'.
+  it('runs when Metronome answers the contracts call, with or without contracts', async () => {
+    for (const contracts of [[], [{ id: 'con-1', starting_at: '2026-01-01T00:00:00Z', ending_before: null, overrides: [], commits: [], credits: [] }]]) {
+      const { code, r, err } = await runMulti(contracts);
+      expect(err).not.toMatch(/Unknown plan/);
+      expect(code).toBe(0);
+      expect(r.discrepancies.map((d) => [d.confidence, d.cause, d.impact.amountMinor])).toEqual([['confirmed', 'never_sent', 200]]);
+    }
+  });
+
+  it('an override on one value\'s product leaves that customer\'s prices unknown: no amount priced with the plan', async () => {
+    const override = { id: 'ov-1', created_at: '2026-01-02T00:00:00Z', starting_at: '2026-01-01T00:00:00Z', ending_before: null, product: { id: P_TOK }, type: 'MULTIPLIER', multiplier: 0.5 };
+    const { code, r } = await runMulti([{ id: 'con-1', starting_at: '2026-01-01T00:00:00Z', ending_before: null, overrides: [override], commits: [], credits: [] }]);
+    expect(code).toBe(0);
+    expect(r.notChecked.join('\n')).toMatch(/Prices for 1 customer[\s\S]*override ov-1[\s\S]*dimension pricing/);
+    // The event is still missing (confirmed), but what it is worth is not the plan's to say.
+    expect(r.discrepancies.map((d) => [d.cause, d.impact.amountMinor])).toEqual([['never_sent', null]]);
   });
 });

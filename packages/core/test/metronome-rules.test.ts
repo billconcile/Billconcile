@@ -91,6 +91,14 @@ describe('all-or-nothing requests', () => {
   });
 });
 
+describe('negative values (Metronome sandbox, 2026-12-09: a sum metric subtracts them)', () => {
+  it('counts 5, 1 and -2 as 4', () => {
+    const r = processEvents(metronome, [ev('n1', { quantity: 5 }), ev('n2', { quantity: 1 }), ev('n3', { quantity: -2 })], nov);
+    expect(statuses(r)).toEqual(['counted', 'counted', 'counted']);
+    expect(r.usageByCustomer).toEqual({ cus_a: '4' });
+  });
+});
+
 describe('transaction_id length (Metronome: 1-128 characters)', () => {
   it('128 characters is accepted, 129 is refused; the limit applies to idempotencyKey when set', () => {
     const r = processEvents(metronome, [
@@ -99,7 +107,8 @@ describe('transaction_id length (Metronome: 1-128 characters)', () => {
       ev('short', { idempotencyKey: 'z'.repeat(129) }),
     ], nov);
     expect(reasons(r)).toEqual([undefined, 'invalid_id', 'invalid_id']);
-    expect(statuses(processEvents(stripe, [ev('y'.repeat(129))], nov))).toEqual(['counted']);
+    // Stripe's own limit is 100 characters (meter event create, read 2026-12-09).
+    expect(reasons(processEvents(stripe, [ev('y'.repeat(100)), ev('z'.repeat(101))], nov))).toEqual([undefined, 'invalid_id']);
   });
 });
 

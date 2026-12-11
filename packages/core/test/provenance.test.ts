@@ -69,8 +69,8 @@ describe('provider rules provenance table', () => {
 
   it('marks what is assumed as assumed, and every known gap between the model and the provider', () => {
     const rule = (name: string) => providerRules().find((r) => r.rule === name)!;
-    // Stripe's docs give no scope for identifiers across meters, and no probe has sent one to two meters.
-    expect(rule('stripe.identifier_scope')).toMatchObject({ verified: 'none', value: true });
+    // Stripe's docs give no scope for identifiers across meters; the probe sent one to two meters on 2026-12-09.
+    expect(rule('stripe.identifier_scope')).toMatchObject({ verified: 'experiment', value: true });
     // Providers that deduplicate across meters while the profile compares within each meter.
     for (const p of ['lago', 'orb', 'openmeter', 'polar']) {
       expect(rule(`${p}.identifier_scope`).value, p).toBe(false);

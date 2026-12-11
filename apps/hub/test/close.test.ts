@@ -50,14 +50,14 @@ describe('Close page', () => {
     const page = await b.get(`${org.base}/close`);
     expect(page.res.status).toBe(200);
     const t = text(page.text);
-    expect(t).toContain('Month-end close: 2026-01-01 → 2026-02-01');
+    expect(t).toContain('Month-end close: January 2026');
     expect(t).toContain('Not signed off yet');
     expect(t).toMatch(/Invoiced 567\.00 USD what Stripe charged/);
     expect(t).toMatch(/Expected from your records 567\.00 USD/);
     expect(t).toMatch(/Confirmed, not billed 300\.00 USD found this period, 52\.91% of invoiced/);
     expect(t).toContain('Over-billed, found 120.00 USD (21.16% of invoiced)');
     // Potential is shown apart and never added to confirmed amounts.
-    expect(t).toContain('Not counted above: potential findings , not yet confirmed: 180.00 USD over-billed.');
+    expect(t).toContain('Not counted above: potential issues , not yet confirmed: 180.00 USD over-billed.');
   });
 
   it('never nets customers against each other: a total difference of zero still names who was billed less and more', async () => {
@@ -67,8 +67,10 @@ describe('Close page', () => {
 
   it('lists customers with expected, invoiced and the difference, and a total', async () => {
     const t = text((await b.get(`${org.base}/close`)).text);
-    expect(t).toMatch(/cus_cove 249\.00 49\.00 −200\.00 200\.00/);
-    expect(t).toMatch(/Total, USD 567\.00 567\.00 0 300\.00 120\.00/);
+    expect(t).toMatch(/cus_cove 249\.00 49\.00 200\.00 less 200\.00/);
+    // Less and more are each named in the total: a net of zero would hide both.
+    expect(t).toMatch(/Total, USD 567\.00 567\.00 300\.00 less ?300\.00 more 300\.00 120\.00/);
+    expect(t).not.toMatch(/[−+]\d/);
   });
 
   it('downloads a CSV per customer with a total row, potential split by direction', async () => {
@@ -86,7 +88,7 @@ describe('Close page', () => {
     const p = periodOf((await b.get(`${org.base}/close`)).text);
     const refused = await b.post(`${org.base}/close/sign-off`, { period: p, note: '' });
     expect(refused.res.status).toBe(400);
-    expect(text(refused.text)).toContain('3 confirmed findings are still open for this period: add a note');
+    expect(text(refused.text)).toContain('3 confirmed issues are still open for this period: add a note');
     const ok = await b.post(`${org.base}/close/sign-off`, { period: p, note: 'Billing cus_cove and cus_acme by hand; FIN-12' });
     expect(ok.res.status).toBe(303);
     const t = text((await b.get(`${org.base}/close`)).text);
@@ -104,7 +106,7 @@ describe('Close page', () => {
     await b.post(`${org.base}/discrepancies/${d!.id}/status`, { status: 'recovered', resolution: 'invoiced', reference: 'ii_1QxCloseTest', note: '' });
     const t = text((await b.get(`${org.base}/close`)).text);
     expect(t).toContain('Changed since sign-off');
-    expect(t).toContain('confirmed, not billed, open findings, recovered');
+    expect(t).toContain('confirmed, not billed, open issues, recovered');
     expect(t).toMatch(/Billed after , with the provider's invoice 100\.00 USD/);
   });
 
@@ -156,7 +158,7 @@ describe('materiality', () => {
     expect((await b.post(`/o/${org.orgId}/settings/projects/${projectId}/materiality`, { amount: '150' })).res.status).toBe(303);
     const [p] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ materiality_minor: string }>('select materiality_minor from projects'));
     expect(Number(p!.materiality_minor)).toBe(15_000);
-    expect((await b.get(`/o/${org.orgId}/settings`)).text).toContain('value="150.00"');
+    expect((await b.get(`/o/${org.orgId}/settings/rules`)).text).toContain('value="150.00"');
     await b.post(`/o/${org.orgId}/settings/members`, { email: 'viewer@material.test', role: 'viewer' });
     const v = await new hub.Browser().signIn('viewer@material.test');
     expect((await v.post(`/o/${org.orgId}/settings/projects/${projectId}/materiality`, { amount: '0' })).res.status).toBe(403);
@@ -166,7 +168,7 @@ describe('materiality', () => {
 
   it('folds small open findings into one line in the list, with a link to show them; material ones stay', async () => {
     const t = text((await b.get(`${org.base}/discrepancies`)).text);
-    expect(t).toContain('2 open findings under 150.00 USD each, 220.00 USD in all. Show them');
+    expect(t).toContain('2 open issues under 150.00 USD each, 220.00 USD in all. Show them');
     // Causes are their own view of the list.
     expect(text((await b.get(`${org.base}/discrepancies?active=1&view=causes`)).text)).toContain('2 smaller causes under 150.00 USD each, 220.00 USD in all.');
     expect(t).toContain('200.00 USD not billed');
@@ -187,15 +189,15 @@ describe('materiality', () => {
     expect(overview).toContain('2 smaller causes under 150.00 USD each, 220.00 USD in all.');
     expect(overview).not.toContain('1 event was never sent to the provider');
     const cust = text((await b.get(`${org.base}/customers/cus_acme`)).text);
-    expect(cust).toContain('1 open finding under 150.00 USD each, 100.00 USD in all. Show it');
+    expect(cust).toContain('1 open issue under 150.00 USD each, 100.00 USD in all. Show it');
     expect(text((await b.get(`${org.base}/customers/cus_acme?small=1`)).text)).toContain('Event evt_3 was never sent');
   });
 
   it('the close page counts what is folded, and the sign-off note is required only for material confirmed findings', async () => {
     const page = await b.get(`${org.base}/close`);
-    expect(text(page.text)).toContain('2 open findings are below your materiality threshold of 150.00 USD: 220.00 USD in all');
+    expect(text(page.text)).toContain('2 open issues are below your materiality threshold of 150.00 USD: 220.00 USD in all');
     const refused = await b.post(`${org.base}/close/sign-off`, { period: periodOf(page.text), note: '' });
-    expect(text(refused.text)).toContain('1 confirmed finding is still open for this period');
+    expect(text(refused.text)).toContain('1 confirmed issue is still open for this period');
   });
 });
 
@@ -208,7 +210,8 @@ describe('plain language for finance', () => {
     const page = await b.get(`${org.base}/discrepancies/${d!.id}`);
     const t = text(page.text);
     expect(t).toContain('Type Late usage');
-    expect(t).toContain('Should have been 2000 units, was 0 units. The difference is priced with your plan, at the tier where those units fall: 200.00 USD not billed. Your data proves this difference.');
+    expect(t).toContain('Should have been 2000 units, was 0 units. The difference is priced with your plan, at the tier where those units fall: 200.00 USD not billed.');
+    expect(t).toContain('Confirmed. Your data proves this difference.');
     expect(t).toContain('Technical detail');
     expect(t).toContain('Your usage records');
     expect(t).not.toMatch(/<span class="chip neutral">ledger<\/span>/);

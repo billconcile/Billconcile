@@ -1503,7 +1503,7 @@ var require_stringify = __commonJS({
         props.push(doc.directives.tagString(tag2));
       return props.join(" ");
     }
-    function stringify(item, ctx, onComment, onChompKeep) {
+    function stringify2(item, ctx, onComment, onChompKeep) {
       if (identity.isPair(item))
         return item.toString(ctx, onComment, onChompKeep);
       if (identity.isAlias(item)) {
@@ -1532,7 +1532,7 @@ var require_stringify = __commonJS({
 ${ctx.indent}${str2}`;
     }
     exports2.createStringifyContext = createStringifyContext;
-    exports2.stringify = stringify;
+    exports2.stringify = stringify2;
   }
 });
 
@@ -1542,7 +1542,7 @@ var require_stringifyPair = __commonJS({
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
-    var stringify = require_stringify();
+    var stringify2 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyPair({ key, value }, ctx, onComment, onChompKeep) {
       const { allNullValues, doc, indent, indentStep, options: { commentString, indentSeq, simpleKeys } } = ctx;
@@ -1564,7 +1564,7 @@ var require_stringifyPair = __commonJS({
       });
       let keyCommentDone = false;
       let chompKeep = false;
-      let str2 = stringify.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
+      let str2 = stringify2.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
       if (!explicitKey && !ctx.inFlow && str2.length > 1024) {
         if (simpleKeys)
           throw new Error("With simple keys, single line scalar must not span more than 1024 characters");
@@ -1616,7 +1616,7 @@ ${indent}:`;
         ctx.indent = ctx.indent.substring(2);
       }
       let valueCommentDone = false;
-      const valueStr = stringify.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
+      const valueStr = stringify2.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
       let ws = " ";
       if (keyComment || vsb || vcb) {
         ws = vsb ? "\n" : "";
@@ -1757,7 +1757,7 @@ var require_addPairToJSMap = __commonJS({
     "use strict";
     var log3 = require_log();
     var merge2 = require_merge();
-    var stringify = require_stringify();
+    var stringify2 = require_stringify();
     var identity = require_identity();
     var toJS = require_toJS();
     function addPairToJSMap(ctx, map2, { key, value }) {
@@ -1793,7 +1793,7 @@ var require_addPairToJSMap = __commonJS({
       if (typeof jsKey !== "object")
         return String(jsKey);
       if (identity.isNode(key) && ctx?.doc) {
-        const strCtx = stringify.createStringifyContext(ctx.doc, {});
+        const strCtx = stringify2.createStringifyContext(ctx.doc, {});
         strCtx.anchors = /* @__PURE__ */ new Set();
         for (const node2 of ctx.anchors.keys())
           strCtx.anchors.add(node2.anchor);
@@ -1860,12 +1860,12 @@ var require_stringifyCollection = __commonJS({
   "../../node_modules/yaml/dist/stringify/stringifyCollection.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var stringify = require_stringify();
+    var stringify2 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyCollection(collection, ctx, options) {
       const flow = ctx.inFlow ?? collection.flow;
-      const stringify2 = flow ? stringifyFlowCollection : stringifyBlockCollection;
-      return stringify2(collection, ctx, options);
+      const stringify3 = flow ? stringifyFlowCollection : stringifyBlockCollection;
+      return stringify3(collection, ctx, options);
     }
     function stringifyBlockCollection({ comment, items }, ctx, { blockItemPrefix, flowChars, itemIndent, onChompKeep, onComment }) {
       const { indent, options: { commentString } } = ctx;
@@ -1890,7 +1890,7 @@ var require_stringifyCollection = __commonJS({
           }
         }
         chompKeep = false;
-        let str3 = stringify.stringify(item, itemCtx, () => comment2 = null, () => chompKeep = true);
+        let str3 = stringify2.stringify(item, itemCtx, () => comment2 = null, () => chompKeep = true);
         if (comment2)
           str3 += stringifyComment.lineComment(str3, itemIndent, commentString(comment2));
         if (chompKeep && comment2)
@@ -1957,7 +1957,7 @@ ${indent}${line}` : "\n";
         }
         if (comment)
           reqNewline = true;
-        let str2 = stringify.stringify(item, itemCtx, () => comment = null);
+        let str2 = stringify2.stringify(item, itemCtx, () => comment = null);
         reqNewline || (reqNewline = lines.length > linesAtValue || str2.includes("\n"));
         if (i < items.length - 1) {
           str2 += ",";
@@ -3318,7 +3318,7 @@ var require_stringifyDocument = __commonJS({
   "../../node_modules/yaml/dist/stringify/stringifyDocument.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var stringify = require_stringify();
+    var stringify2 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyDocument(doc, options) {
       const lines = [];
@@ -3333,7 +3333,7 @@ var require_stringifyDocument = __commonJS({
       }
       if (hasDirectives)
         lines.push("---");
-      const ctx = stringify.createStringifyContext(doc, options);
+      const ctx = stringify2.createStringifyContext(doc, options);
       const { commentString } = ctx.options;
       if (doc.commentBefore) {
         if (lines.length !== 1)
@@ -3355,7 +3355,7 @@ var require_stringifyDocument = __commonJS({
           contentComment = doc.contents.comment;
         }
         const onChompKeep = contentComment ? void 0 : () => chompKeep = true;
-        let body = stringify.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
+        let body = stringify2.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
         if (contentComment)
           body += stringifyComment.lineComment(body, "", commentString(contentComment));
         if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
@@ -3363,7 +3363,7 @@ var require_stringifyDocument = __commonJS({
         } else
           lines.push(body);
       } else {
-        lines.push(stringify.stringify(doc.contents, ctx));
+        lines.push(stringify2.stringify(doc.contents, ctx));
       }
       if (doc.directives?.docEnd) {
         if (doc.comment) {
@@ -5499,7 +5499,7 @@ var require_cst_scalar = __commonJS({
 var require_cst_stringify = __commonJS({
   "../../node_modules/yaml/dist/parse/cst-stringify.js"(exports2) {
     "use strict";
-    var stringify = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
+    var stringify2 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
     function stringifyToken(token) {
       switch (token.type) {
         case "block-scalar": {
@@ -5552,7 +5552,7 @@ var require_cst_stringify = __commonJS({
         res += stringifyToken(value);
       return res;
     }
-    exports2.stringify = stringify;
+    exports2.stringify = stringify2;
   }
 });
 
@@ -7282,7 +7282,7 @@ var require_public_api = __commonJS({
       }
       return doc.toJS(Object.assign({ reviver: _reviver }, options));
     }
-    function stringify(value, replacer, options) {
+    function stringify2(value, replacer, options) {
       let _replacer = null;
       if (typeof replacer === "function" || Array.isArray(replacer)) {
         _replacer = replacer;
@@ -7307,7 +7307,7 @@ var require_public_api = __commonJS({
     exports2.parse = parse3;
     exports2.parseAllDocuments = parseAllDocuments;
     exports2.parseDocument = parseDocument2;
-    exports2.stringify = stringify;
+    exports2.stringify = stringify2;
   }
 });
 
@@ -9573,10 +9573,10 @@ var DEFAULT_METER = {
 };
 var METER_PROFILE_NAMES = ["stripe", "metronome", "lago", "orb", "openmeter", "polar"];
 var METER_PROFILES = {
-  stripe: { ...DEFAULT_METER, allowNegative: true, cancelWindowHours: 24, lateArrivalGraceSeconds: 3600, lateEvents: "counted_not_billed" },
-  metronome: { ...DEFAULT_METER, dedupeWindowHours: 34 * 24, maxEventAgeDays: 34, maxFutureSkewMinutes: 24 * 60, batchAtomic: true, maxIdLength: 128, lateArrivalGraceSeconds: 24 * 3600, lateEvents: "counted_not_billed" },
-  lago: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 365 * 24 * 60, batchAtomic: true, allowNegative: true },
-  orb: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 5 },
+  stripe: { ...DEFAULT_METER, allowNegative: true, maxIdLength: 100, cancelWindowHours: 24, lateArrivalGraceSeconds: 3600, lateEvents: "counted_not_billed", identifiersAcrossMeters: true },
+  metronome: { ...DEFAULT_METER, identifiersAcrossMeters: true, allowNegative: true, dedupeWindowHours: 34 * 24, maxEventAgeDays: 34, maxFutureSkewMinutes: 24 * 60, batchAtomic: true, maxIdLength: 128, lateArrivalGraceSeconds: 24 * 3600, lateEvents: "counted_not_billed" },
+  lago: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 365 * 24 * 60, batchAtomic: true, batchRefusesRepeats: true, allowNegative: true },
+  orb: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 5, allowNegative: true, lateArrivalGraceSeconds: 12 * 3600 },
   openmeter: { ...DEFAULT_METER, dedupeWindowHours: 24, maxEventAgeDays: 3650, maxFutureSkewMinutes: 365 * 24 * 60, batchAtomic: true, allowNegative: true, lateArrivalGraceSeconds: 3600, lateEvents: "counted_not_billed" },
   polar: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 5 / 60, batchAtomic: true, allowNegative: true, lateEvents: "billed_next_period" }
 };
@@ -9625,6 +9625,36 @@ function parseUtcSeconds(v) {
 }
 var HOUR = 36e5;
 var fmtHours = (ms) => ms < HOUR ? `${Math.round(ms / 6e4)}min` : ms < 48 * HOUR ? `${(ms / HOUR).toFixed(1).replace(/\.0$/, "")}h` : `${(ms / (24 * HOUR)).toFixed(1).replace(/\.0$/, "")} days`;
+function arrivalError(meter, e, ts, rcv) {
+  if (ts === null || rcv === null) {
+    const after = (mark) => e.timestamp.startsWith(mark) ? e.timestamp.slice(mark.length) : null;
+    const unreadable = after("unreadable request: ");
+    if (unreadable !== null)
+      return ["batch_rejected", `the request could not be read as usage events, so nothing in it was counted: ${unreadable}`];
+    const lagoRaw = after("not unix seconds: ");
+    if (lagoRaw !== null)
+      return ["invalid_timestamp", `Lago takes timestamps in unix seconds only and refuses "${lagoRaw}"`];
+    const stripeRaw = after("Stripe: not unix seconds: ");
+    if (stripeRaw !== null)
+      return ["invalid_timestamp", `Stripe takes timestamps in whole unix seconds only and refuses ${stripeRaw}`];
+    if (e.timestamp === "(missing timestamp)")
+      return ["invalid_timestamp", "the event has no timestamp, and the provider requires one"];
+    return ["invalid_timestamp", `timestamp/receivedAt must be ISO-8601 with a timezone (got "${e.timestamp}")`];
+  }
+  const missing = e.idempotencyKey === void 0 ? /^missing-(transaction-id|idempotency-key):/.exec(e.id) : null;
+  if (missing)
+    return ["invalid_id", missing[1] === "transaction-id" ? "transaction_id is required (1-128 characters)" : "idempotency_key is required"];
+  const key = e.cancels ?? (e.idempotencyKey === void 0 && e.id.startsWith("auto:") ? null : e.idempotencyKey ?? e.id);
+  if (key !== null && meter.maxIdLength !== null && key.length > meter.maxIdLength) {
+    return ["invalid_id", `identifier is ${key.length} characters; limit is ${meter.maxIdLength}`];
+  }
+  if (rcv - ts > meter.maxEventAgeDays * 24 * HOUR)
+    return ["too_old", `the event was ${fmtHours(rcv - ts)} old when it arrived; the limit is ${meter.maxEventAgeDays} days`];
+  if (ts - rcv > meter.maxFutureSkewMinutes * 6e4) {
+    return ["too_far_in_future", `timestamp is ${fmtHours(ts - rcv)} ahead of arrival; limit is ${fmtHours(meter.maxFutureSkewMinutes * 6e4)}`];
+  }
+  return null;
+}
 function processEvents(meter, events, period) {
   const periodStart = parseTimestamp(period.start);
   const periodEnd = parseTimestamp(period.end);
@@ -9644,22 +9674,7 @@ function processEvents(meter, events, period) {
     return { e, i, ts, rcv };
   });
   const arrivalOrder = [...indexed].sort((a, b) => (a.rcv ?? 0) - (b.rcv ?? 0) || a.i - b.i);
-  const validationError = ({ e, ts, rcv }) => {
-    if (ts === null || rcv === null) {
-      const lagoRaw = e.timestamp.startsWith("not unix seconds: ") ? e.timestamp.slice(18) : null;
-      return ["invalid_timestamp", lagoRaw !== null ? `Lago takes timestamps in unix seconds only and refuses "${lagoRaw}"` : `timestamp/receivedAt must be ISO-8601 with a timezone (got "${e.timestamp}")`];
-    }
-    const key = e.idempotencyKey ?? e.id;
-    if (meter.maxIdLength !== null && key.length > meter.maxIdLength) {
-      return ["invalid_id", `identifier is ${key.length} characters; limit is ${meter.maxIdLength}`];
-    }
-    if (rcv - ts > meter.maxEventAgeDays * 24 * HOUR)
-      return ["too_old", `the event was ${fmtHours(rcv - ts)} old when it arrived; the limit is ${meter.maxEventAgeDays} days`];
-    if (ts - rcv > meter.maxFutureSkewMinutes * 6e4) {
-      return ["too_far_in_future", `timestamp is ${fmtHours(ts - rcv)} ahead of arrival; limit is ${fmtHours(meter.maxFutureSkewMinutes * 6e4)}`];
-    }
-    return null;
-  };
+  const validationError = ({ e, ts, rcv }) => arrivalError(meter, e, ts, rcv);
   const failedBatches = /* @__PURE__ */ new Map();
   if (meter.batchAtomic) {
     for (const x of indexed) {
@@ -9667,8 +9682,17 @@ function processEvents(meter, events, period) {
         failedBatches.set(x.e.batch, x.e.id);
     }
   }
+  const byBatch = /* @__PURE__ */ new Map();
+  if (meter.batchRefusesRepeats) {
+    for (const x of indexed)
+      if (x.e.batch !== void 0)
+        byBatch.set(x.e.batch, [...byBatch.get(x.e.batch) ?? [], x]);
+  }
+  const repeatChecked = /* @__PURE__ */ new Set();
+  const repeatBatches = /* @__PURE__ */ new Map();
   const outcomes = new Array(events.length);
   const seen = /* @__PURE__ */ new Map();
+  const withinDedupe = (prior, rcv) => meter.dedupeWindowHours === null || meter.dedupeWindowHours > 0 && rcv - prior.receivedAt <= meter.dedupeWindowHours * HOUR;
   const counted = [];
   const accepted = /* @__PURE__ */ new Map();
   for (const { e, i, ts, rcv } of arrivalOrder) {
@@ -9688,7 +9712,32 @@ function processEvents(meter, events, period) {
     }
     if (ts === null || rcv === null)
       continue;
+    if (meter.batchRefusesRepeats && e.batch !== void 0) {
+      if (!repeatChecked.has(e.batch)) {
+        repeatChecked.add(e.batch);
+        const repeat2 = (byBatch.get(e.batch) ?? []).find((x) => {
+          if (x.e.cancels !== void 0 || x.rcv === null)
+            return false;
+          const held2 = seen.get(x.e.idempotencyKey ?? x.e.id);
+          return held2 !== void 0 && withinDedupe(held2, x.rcv);
+        });
+        if (repeat2)
+          repeatBatches.set(e.batch, repeat2.e.id);
+      }
+      const repeat = repeatBatches.get(e.batch);
+      const held = seen.get(e.idempotencyKey ?? e.id);
+      if (repeat !== void 0 && !(held !== void 0 && withinDedupe(held, rcv))) {
+        reject("batch_rejected", `the whole request (batch "${e.batch}") was refused because event ${repeat} repeats an identifier the provider already has; resend the other events without it`);
+        continue;
+      }
+    }
     if (e.eventName !== meter.eventName) {
+      if (meter.identifiersAcrossMeters) {
+        const k = e.idempotencyKey ?? e.id;
+        const prior2 = seen.get(k);
+        if (!prior2 || !withinDedupe(prior2, rcv))
+          seen.set(k, { eventId: e.id, customerId: e.customerId, receivedAt: rcv, meter: e.eventName });
+      }
       reject("wrong_event_name", `event name "${e.eventName}" does not match meter "${meter.eventName}"`);
       continue;
     }
@@ -9736,15 +9785,14 @@ function processEvents(meter, events, period) {
     const prior = seen.get(key);
     let windowExpiredFor;
     if (prior) {
-      const withinWindow = meter.dedupeWindowHours === null || meter.dedupeWindowHours > 0 && rcv - prior.receivedAt <= meter.dedupeWindowHours * HOUR;
-      if (withinWindow) {
+      if (withinDedupe(prior, rcv)) {
         const otherCustomer = prior.customerId !== e.customerId;
         outcomes[i] = {
           ...base,
           status: "duplicate",
           duplicateOf: prior.eventId,
           ...otherCustomer ? { duplicateOfCustomer: prior.customerId } : {},
-          message: otherCustomer ? `identifier "${key}" was already used by customer ${prior.customerId} (event ${prior.eventId}); this customer's usage was dropped` : `identifier "${key}" was already received (event ${prior.eventId}); dropped`
+          message: prior.meter !== void 0 ? `identifier "${key}" was already used by an event for meter "${prior.meter}"${otherCustomer ? ` of customer ${prior.customerId}` : ""}; identifiers are account-wide, so this event was dropped` : otherCustomer ? `identifier "${key}" was already used by customer ${prior.customerId} (event ${prior.eventId}); this customer's usage was dropped` : `identifier "${key}" was already received (event ${prior.eventId}); dropped`
         };
         continue;
       }
@@ -9813,6 +9861,106 @@ function processEvents(meter, events, period) {
   }
   return { outcomes, usageByCustomer };
 }
+
+// ../core/dist/native-fixes.js
+var ORB_BACKFILL_MAX_DAYS = 31;
+var METRONOME_PREVIEW_MAX_EVENTS = 500;
+var NATIVE_FIXES = {
+  stripe: [
+    {
+      id: "stripe.cancel",
+      name: "Meter event adjustment (cancel)",
+      what: "Cancels one meter event by its identifier, so it is left off the invoice.",
+      limits: ["Only within 24 hours of Stripe receiving the event.", "Usage already on a finalized invoice is not corrected."],
+      ref: "https://docs.stripe.com/billing/subscriptions/usage-based/meters/configure",
+      checked: "2026-12-09"
+    },
+    {
+      id: "stripe.invoice_revision",
+      name: "Invoice revision",
+      what: "Replaces a finalized invoice with a corrected copy: Stripe makes a draft copy to edit, and voids the original when the revision is finalized.",
+      limits: [
+        "Only an invoice that is open or uncollectible; not a paid or void one, and not one with a credit note.",
+        "For subscription invoices it is in public preview: the subscription must use flexible billing mode and the invoice send_invoice collection, and in live mode the Billing plan must include it.",
+        "Stripe's documentation does not say whether a metered line's quantity can be changed in a revision: plan on adding or crediting the amount as an invoice item on the revision."
+      ],
+      ref: "https://docs.stripe.com/invoicing/invoice-edits",
+      checked: "2026-12-10"
+    }
+  ],
+  metronome: [
+    {
+      id: "metronome.preview_events",
+      name: "Preview events",
+      what: "Returns the draft invoices a customer would have with a set of events added, without ingesting them: a way to price a correction before sending it.",
+      limits: [
+        `At most ${METRONOME_PREVIEW_MAX_EVENTS} events per request, 8 requests a second.`,
+        "Not for customers on SQL billable metrics (the request is refused).",
+        "In merge mode an event whose transaction_id Metronome already has (in the last 34 days) is not counted again."
+      ],
+      ref: "https://docs.metronome.com/api-reference/invoices/preview-events",
+      checked: "2026-12-10"
+    },
+    {
+      id: "metronome.void_regenerate",
+      name: "Void and regenerate",
+      what: "A finalized invoice can be voided and regenerated, so it is rated again with the usage Metronome now has.",
+      limits: ["Usage older than 34 days is not accepted at ingest, so it cannot be added this way."],
+      ref: "https://docs.metronome.com/guides/implement-metronome/core-concepts/how-invoicing-works",
+      checked: "2026-12-10"
+    },
+    {
+      id: "metronome.unbillable_rules",
+      name: "Unbillable invoice rules",
+      what: "Rules on a customer's billing provider configuration that hold matching invoices back: they still finalize in Metronome, marked unbillable, but are not sent to the billing provider until someone sends them.",
+      limits: [
+        "A rule matches by invoice type (usage or scheduled) and an optional maximum amount, not one chosen invoice.",
+        "Set through the API for Stripe-connected accounts, and enabled by Metronome on request."
+      ],
+      ref: "https://docs.metronome.com/guides/customers-billing/manage-customers/manage-unbillable-invoices",
+      checked: "2026-12-10"
+    }
+  ],
+  orb: [
+    {
+      id: "orb.backfill",
+      name: "Backfill",
+      what: "Adds events older than the grace period for reporting usage: create a backfill for a timeframe, ingest the events with its ID, then close it. Orb reflects the usage in invoice amounts once it is closed.",
+      limits: [
+        `A backfill covers at most ${ORB_BACKFILL_MAX_DAYS} days by default.`,
+        "replace_existing_events defaults to true, which replaces every existing event in the timeframe: the files Billconcile writes set it to false, so events are only added.",
+        "Idempotency keys in a backfill are not compared with events sent the normal way: a backfilled event that did arrive earlier is counted twice. A backfill can be reverted.",
+        "An issued invoice does not change. For a customer on the credit ledger, Orb advises against backfilling before the current billing period."
+      ],
+      ref: "https://docs.withorb.com/events-and-metrics/reporting-errors",
+      checked: "2026-12-10"
+    },
+    {
+      id: "orb.amend",
+      name: "Amend event",
+      what: "Replaces one event, found by its idempotency key, with a corrected one; the original is archived.",
+      limits: [
+        "The amendment replaces the whole event: every property must be given again. The timestamp and the customer cannot change.",
+        "Only for an event in the customer's current billing period, or within the grace period of the one before.",
+        "By default at most 100 amendments per customer in 100 days; beyond that, use a backfill."
+      ],
+      ref: "https://docs.withorb.com/api-reference/event/amend-event",
+      checked: "2026-12-10"
+    },
+    {
+      id: "orb.deprecate",
+      name: "Deprecate event",
+      what: "Marks one event, found by its idempotency key, as ignored for billing.",
+      limits: [
+        "Only for an event in the customer's current billing period, or within the grace period of the one before; never for a period already invoiced.",
+        "By default at most 100 per customer in 100 days.",
+        "A deprecated event's idempotency key cannot be used again."
+      ],
+      ref: "https://docs.withorb.com/api-reference/event/deprecate-event",
+      checked: "2026-12-10"
+    }
+  ]
+};
 
 // ../core/dist/config.js
 var import_yaml = __toESM(require_dist(), 1);
@@ -29534,6 +29682,288 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
+// ../core/dist/recorded.js
+var stringProps = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, str(v)]));
+var RecordingError = class extends Error {
+  name = "RecordingError";
+};
+var str = (v) => v === void 0 || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+var secondsHint = (digits) => Number(digits) > 253402300799 ? `(Stripe expects unix SECONDS; this looks like ${digits.length >= 13 ? "milliseconds" : "a value beyond year 9999"})` : null;
+var secondsToIso = (digits) => new Date(Number(digits) * 1e3).toISOString().replace(".000Z", "Z");
+function unixToIso(v) {
+  const s = str(v).trim();
+  if (!/^\d+$/.test(s))
+    return s;
+  const hint = secondsHint(s);
+  return hint ? `${s} ${hint}` : secondsToIso(s);
+}
+var STRIPE_NOT_UNIX_SECONDS = "Stripe: not unix seconds: ";
+function stripeSeconds(v) {
+  const s = str(v).trim();
+  if (!/^\d+$/.test(s))
+    return `${STRIPE_NOT_UNIX_SECONDS}"${s}"`;
+  const hint = secondsHint(s);
+  return hint ? `${STRIPE_NOT_UNIX_SECONDS}"${s}" ${hint}` : secondsToIso(s);
+}
+function parseRecording(text, source, opts = {}) {
+  const quantityOf2 = (props, eventName) => {
+    const p = opts.quantityProperties?.[eventName] ?? opts.quantityProperty;
+    return p ? str(props[p]) : "1";
+  };
+  const customerKey = opts.customerKey ?? "stripe_customer_id";
+  const valueKey = opts.valueKey ?? "value";
+  const out = [];
+  let request = 0;
+  const sessions = [];
+  text.split(/\r?\n/).forEach((raw, idx) => {
+    const line = raw.trim();
+    if (!line)
+      return;
+    const where = `${source}:${idx + 1}`;
+    let rec;
+    try {
+      rec = JSON.parse(line);
+    } catch (err) {
+      throw new RecordingError(`${where}: not valid JSON (${err.message})`);
+    }
+    if (typeof rec !== "object" || rec === null || Array.isArray(rec))
+      throw new RecordingError(`${where}: expected a JSON object`);
+    const session = rec.session === void 0 || rec.session === null ? "" : str(rec.session);
+    if (!sessions.includes(session))
+      sessions.push(session);
+    if (opts.session !== void 0 && session !== opts.session)
+      return;
+    if (opts.provider !== void 0 && rec.provider !== void 0 && rec.provider !== opts.provider)
+      return;
+    let sentAt;
+    if (rec.sentAt !== void 0) {
+      sentAt = str(rec.sentAt);
+      if (parseTimestamp(sentAt) === null)
+        throw new RecordingError(`${where}: sentAt "${sentAt}" is not an ISO-8601 time with a timezone`);
+    }
+    const arrival = sentAt === void 0 ? {} : { receivedAt: sentAt };
+    const refusedOutcome = rec.outcome === "rejected" || rec.outcome === "failed" ? rec.outcome : void 0;
+    if (refusedOutcome && !opts.keepRefused)
+      return;
+    const before = out.length;
+    if (typeof rec.unreadable === "string") {
+      request++;
+      out.push({ id: `unreadable:${where}`, customer: "(unreadable request)", eventName: "(unreadable request)", quantity: "0", timestamp: `unreadable request: ${rec.unreadable}`, ...arrival });
+    } else {
+      parseLine(rec, where, arrival, sentAt);
+    }
+    for (let k = before; k < out.length; k++) {
+      if (out[k].timestamp === "")
+        out[k].timestamp = "(missing timestamp)";
+    }
+    if (typeof rec.provider === "string")
+      for (let k = before; k < out.length; k++)
+        out[k].provider = rec.provider;
+    if (refusedOutcome) {
+      const status = typeof rec.status === "number" ? rec.status : Number.isInteger(Number(rec.status)) && rec.status !== void 0 ? Number(rec.status) : void 0;
+      for (let k = before; k < out.length; k++)
+        out[k] = { ...out[k], refused: { outcome: refusedOutcome, ...status !== void 0 ? { status } : {}, ref: where } };
+    }
+  });
+  const named = sessions.filter((n) => n !== "");
+  if (opts.session !== void 0 && !sessions.includes(opts.session)) {
+    throw new RecordingError(`${source}: no session "${opts.session}"${named.length ? ` (it holds: ${named.join(", ")})` : " (its lines name no session)"}`);
+  }
+  if (opts.session === void 0 && sessions.length > 1) {
+    throw new RecordingError(`${source} holds ${sessions.length} sessions (${sessions.map((n) => n || "(unnamed)").join(", ")}). Each session is a separate test against a fresh account, so they are not read as one: say which with \`session\` (a scenario's eventsFile: { path, session }; for assure, --recording-session <name>)`);
+  }
+  return out;
+  function parseLine(rec, where, arrival, sentAt) {
+    if (rec.provider === "stripe") {
+      request++;
+      const body = rec.body ?? {};
+      if (body.type === "cancel") {
+        if (sentAt === void 0)
+          throw new RecordingError(`${where}: a Stripe cancellation needs sentAt (it has no timestamp of its own)`);
+        const target = str(body.cancel?.identifier);
+        out.push({
+          id: `cancel:${target || "(missing identifier)"}@${where}`,
+          customer: "(correction)",
+          eventName: str(body.event_name) || "(missing event name)",
+          quantity: "0",
+          timestamp: sentAt,
+          receivedAt: sentAt,
+          cancels: target || "(missing identifier)"
+        });
+        return;
+      }
+      if (Array.isArray(body.events)) {
+        for (const [i, raw] of body.events.entries()) {
+          const e = raw ?? {};
+          const payload2 = e.payload ?? {};
+          const timestamp3 = e.timestamp === void 0 || e.timestamp === null ? sentAt : str(e.timestamp);
+          if (timestamp3 === void 0)
+            throw new RecordingError(`${where}: Stripe event ${i + 1} has no timestamp and the line has no sentAt`);
+          out.push({
+            id: e.identifier === void 0 || e.identifier === null ? `auto:${where}#${i}` : str(e.identifier),
+            customer: str(payload2[customerKey]) || "(missing customer)",
+            eventName: str(e.event_name) || "(missing event name)",
+            quantity: str(payload2[valueKey]),
+            timestamp: timestamp3,
+            ...arrival,
+            ...opts.keepProperties ? { metadata: stringProps(payload2) } : {}
+          });
+        }
+        return;
+      }
+      const payload = body.payload ?? {};
+      const identifier = body.identifier === void 0 ? void 0 : str(body.identifier);
+      const timestamp2 = body.timestamp === void 0 ? sentAt : stripeSeconds(body.timestamp);
+      if (timestamp2 === void 0)
+        throw new RecordingError(`${where}: Stripe event has no timestamp and the line has no sentAt`);
+      out.push({
+        // Stripe generates a unique identifier when none is sent, so such events never collide.
+        id: identifier ?? `auto:${where}`,
+        customer: str(payload[customerKey]) || "(missing customer)",
+        eventName: str(body.event_name) || "(missing event name)",
+        quantity: str(payload[valueKey]),
+        timestamp: timestamp2,
+        ...arrival,
+        ...opts.keepProperties ? { metadata: stringProps(payload) } : {}
+      });
+    } else if (rec.provider === "metronome") {
+      request++;
+      if (!Array.isArray(rec.body)) {
+        throw new RecordingError(`${where}: Metronome ingest body must be a bare JSON array of events (a wrapped body such as {"usage": [...]} is a 400 at Metronome)`);
+      }
+      const batch = `request-${request}`;
+      for (const [i, e] of rec.body.entries()) {
+        const props = e?.properties ?? {};
+        out.push({
+          id: str(e?.transaction_id) || `missing-transaction-id:${where}#${i}`,
+          customer: str(e?.customer_id) || "(missing customer)",
+          eventName: str(e?.event_type) || "(missing event type)",
+          quantity: quantityOf2(props, str(e?.event_type)),
+          timestamp: str(e?.timestamp),
+          ...arrival,
+          batch,
+          ...opts.keepProperties ? { metadata: stringProps(props) } : {}
+        });
+      }
+    } else if (rec.provider === "orb") {
+      request++;
+      const events = rec.body?.events;
+      if (!Array.isArray(events))
+        throw new RecordingError(`${where}: Orb ingest body must be { "events": [...] }`);
+      const batch = `request-${request}`;
+      for (const [i, e] of events.entries()) {
+        const props = e?.properties ?? {};
+        out.push({
+          id: str(e?.idempotency_key) || `missing-idempotency-key:${where}#${i}`,
+          customer: str(e?.external_customer_id ?? e?.customer_id) || "(missing customer)",
+          eventName: str(e?.event_name) || "(missing event name)",
+          quantity: quantityOf2(props, str(e?.event_name)),
+          timestamp: str(e?.timestamp),
+          ...arrival,
+          batch,
+          ...opts.keepProperties ? { metadata: stringProps(props) } : {}
+        });
+      }
+    } else if (rec.provider === "lago") {
+      request++;
+      const b = rec.body ?? {};
+      const events = b.event ? [b.event] : Array.isArray(b.events) ? b.events : null;
+      if (!events)
+        throw new RecordingError(`${where}: Lago body must be { "event": {...} } or { "events": [...] }`);
+      const batch = `request-${request}`;
+      for (const [i, e] of events.entries()) {
+        const props = e?.properties ?? {};
+        const tx = str(e?.transaction_id) || `missing-transaction-id:${where}#${i}`;
+        const sub2 = str(e?.external_subscription_id);
+        const ts = e?.timestamp === void 0 || e?.timestamp === null ? sentAt ?? "" : /^\d+(\.\d+)?$/.test(str(e.timestamp)) ? new Date(Math.round(Number(e.timestamp) * 1e3)).toISOString().replace(".000Z", "Z") : `not unix seconds: ${str(e.timestamp)}`;
+        out.push({
+          id: tx,
+          ...sub2 ? { idempotencyKey: `${tx}|${sub2}` } : {},
+          customer: str(e?.external_customer_id ?? e?.external_subscription_id) || "(missing customer)",
+          eventName: str(e?.code) || "(missing code)",
+          quantity: quantityOf2(props, str(e?.code)),
+          timestamp: ts,
+          ...arrival,
+          ...b.events ? { batch } : {},
+          ...opts.keepProperties ? { metadata: stringProps(props) } : {}
+        });
+      }
+    } else if (rec.provider === "polar") {
+      request++;
+      const events = rec.body?.events;
+      if (!Array.isArray(events))
+        throw new RecordingError(`${where}: Polar ingest body must be { "events": [...] }`);
+      const batch = `request-${request}`;
+      for (const [i, e] of events.entries()) {
+        const props = e?.metadata ?? {};
+        const externalId = str(e?.external_id);
+        out.push({
+          id: externalId || `no-external-id:${where}#${i}`,
+          customer: str(e?.external_customer_id ?? e?.customer_id) || "(missing customer)",
+          eventName: str(e?.name) || "(missing name)",
+          quantity: quantityOf2(props, str(e?.name)),
+          timestamp: e?.timestamp === void 0 || e?.timestamp === null ? sentAt ?? "" : unixToIso(e.timestamp),
+          ...arrival,
+          batch,
+          ...opts.keepProperties ? { metadata: stringProps(props) } : {}
+        });
+      }
+    } else if (rec.provider === "openmeter") {
+      request++;
+      const body = rec.body;
+      const events = Array.isArray(body) ? body : body && typeof body === "object" ? [body] : null;
+      if (!events)
+        throw new RecordingError(`${where}: OpenMeter body must be a CloudEvent or an array of them`);
+      const batch = `request-${request}`;
+      const prop = opts.quantityProperty?.replace(/^\$\./, "");
+      for (const [i, e] of events.entries()) {
+        const data = e?.data ?? {};
+        const id = str(e?.id) || `missing-id:${where}#${i}`;
+        out.push({
+          id,
+          idempotencyKey: `${str(e?.source)}|${id}`,
+          customer: str(e?.subject) || "(missing subject)",
+          eventName: str(e?.type) || "(missing type)",
+          quantity: prop ? str(data[prop]) : "1",
+          timestamp: e?.time === void 0 || e?.time === null ? sentAt ?? "" : str(e.time),
+          ...arrival,
+          ...Array.isArray(body) ? { batch } : {},
+          ...opts.keepProperties ? { metadata: stringProps(data) } : {}
+        });
+      }
+    } else if (rec.provider === void 0) {
+      if (typeof rec.id !== "string" || typeof rec.customer !== "string" || typeof rec.timestamp !== "string") {
+        throw new RecordingError(`${where}: a Billconcile event needs string id, customer and timestamp (or set "provider" to stripe or metronome)`);
+      }
+      out.push({
+        id: rec.id,
+        customer: rec.customer,
+        eventName: str(rec.eventName),
+        quantity: rec.quantity === void 0 ? "1" : str(rec.quantity),
+        timestamp: rec.timestamp,
+        ...rec.receivedAt !== void 0 ? { receivedAt: str(rec.receivedAt) } : arrival,
+        ...rec.idempotencyKey !== void 0 ? { idempotencyKey: str(rec.idempotencyKey) } : {},
+        ...rec.batch !== void 0 ? { batch: str(rec.batch) } : {}
+      });
+    } else {
+      throw new RecordingError(`${where}: unknown provider "${str(rec.provider)}" (expected stripe, metronome, lago, orb, openmeter or polar)`);
+    }
+  }
+}
+function recordingProvider(events, declared, where) {
+  const providers = [...new Set(events.map((e) => e.provider).filter((p) => p !== void 0))];
+  if (providers.length === 0)
+    return void 0;
+  if (providers.length > 1) {
+    throw new RecordingError(`${where} holds requests for ${providers.join(" and ")}. One check applies one provider's rules: pick one with \`provider\` (eventsFile: { path, provider })`);
+  }
+  const provider = providers[0];
+  if (declared !== void 0 && declared !== provider) {
+    throw new RecordingError(`${where} holds ${provider} requests, but meter.profile is ${declared}. A ${provider} recording is judged by ${provider}'s rules: set meter.profile: ${provider} (single settings such as dedupeWindowHours can still be overridden)`);
+  }
+  return provider;
+}
+
 // ../core/dist/ledger-columns.js
 var D2 = Decimal.clone({ precision: 50, rounding: Decimal.ROUND_HALF_EVEN });
 function tokenize(src, where) {
@@ -29823,6 +30253,8 @@ var testFileSchema = external_exports.strictObject({
     plan: external_exports.string().min(1).optional(),
     /** What your app sent (billconcile record), for event-by-event explanations. */
     recording: external_exports.string().min(1).optional(),
+    /** The session to read, when the recording holds several (write it in quotes: "2"). */
+    recordingSession: external_exports.string().min(1).optional(),
     stripeMeterErrors: external_exports.string().min(1).optional(),
     /** What the provider counted: read from stripe or metronome, or a file. */
     usage: external_exports.union([external_exports.enum(PROVIDER_SOURCES), external_exports.strictObject({ file: external_exports.string().min(1) })]).optional(),
@@ -29899,7 +30331,11 @@ var eventsFileSpec = external_exports.union([
     path: external_exports.string().min(1),
     customerKey: external_exports.string().min(1).optional(),
     valueKey: external_exports.string().min(1).optional(),
-    quantityProperty: external_exports.string().min(1).optional()
+    quantityProperty: external_exports.string().min(1).optional(),
+    /** One session of a recording that holds several (the recorder starts one at each reset). */
+    session: external_exports.string().min(1).optional(),
+    /** One provider's requests, when the app reports to two. */
+    provider: external_exports.enum(METER_PROFILE_NAMES).optional()
   })
 ]);
 function expandEventsFiles(raw, sourceName, opts) {
@@ -29912,7 +30348,7 @@ function expandEventsFiles(raw, sourceName, opts) {
     const where = `${sourceName}: scenarios[${i}].eventsFile`;
     const spec = eventsFileSpec.safeParse(eventsFile);
     if (!spec.success)
-      throw new ConfigError(`${where}: expected a path or { path, customerKey?, valueKey?, quantityProperty? }
+      throw new ConfigError(`${where}: expected a path or { path, customerKey?, valueKey?, quantityProperty?, session?, provider? }
 ${external_exports.prettifyError(spec.error)}`);
     if (!opts.resolveEventsFile)
       throw new ConfigError(`${where}: recorded events can only be loaded from disk (the CLI or the GitHub Action)`);
@@ -29922,8 +30358,17 @@ ${external_exports.prettifyError(spec.error)}`);
     } catch (err) {
       throw new ConfigError(`${where}: ${err.message}`);
     }
+    const profileOf = (m) => typeof m === "object" && m !== null && typeof m.profile === "string" ? m.profile : void 0;
+    const declared = profileOf(rest.meter) ?? profileOf(raw.meter);
+    let provider;
+    try {
+      provider = recordingProvider(recorded, declared, spec.data.path);
+    } catch (err) {
+      throw new ConfigError(`${where}: ${err.message}`);
+    }
+    const meter = provider !== void 0 && declared === void 0 ? { meter: { ...typeof rest.meter === "object" && rest.meter !== null ? rest.meter : {}, profile: provider } } : {};
     const inline = Array.isArray(rest.events) ? rest.events : [];
-    return { ...rest, events: [...inline, ...recorded] };
+    return { ...rest, ...meter, events: [...inline, ...recorded.map(({ provider: _provider, ...e }) => e)] };
   });
   return { ...raw, scenarios };
 }
@@ -30002,12 +30447,24 @@ function resolveMeter(file2, s = {}) {
   const profile = s.meter?.profile ?? file2.meter.profile ?? "stripe";
   return { ...METER_PROFILES[profile], ...strip(file2.meter), ...strip(s.meter) };
 }
+function meterNames(file2) {
+  const extra = file2.dimension?.key === "event_name" ? Object.keys(file2.dimension.plans) : [];
+  return [.../* @__PURE__ */ new Set([file2.meter.eventName, ...extra])];
+}
 function resolvePlan(file2, name) {
   const p = file2.plans[name];
   if (!p)
     throw new ConfigError(`Unknown plan "${name}". Defined plans: ${Object.keys(file2.plans).join(", ")}`);
   const { stripe: _stripe, metronome: _metronome, ...model } = p;
   return model;
+}
+
+// ../pricing-engine/dist/currency.js
+var ZERO_DECIMAL = /* @__PURE__ */ new Set(["bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga", "pyg", "rwf", "vnd", "vuv", "xaf", "xof", "xpf"]);
+var THREE_DECIMAL = /* @__PURE__ */ new Set(["bhd", "jod", "kwd", "omr", "tnd"]);
+function defaultMinorUnitDigits(currency) {
+  const c = currency.toLowerCase();
+  return ZERO_DECIMAL.has(c) ? 0 : THREE_DECIMAL.has(c) ? 3 : 2;
 }
 
 // ../pricing-engine/dist/calculate.js
@@ -30022,7 +30479,7 @@ function dec(value, field) {
   if (typeof value === "number" && !Number.isFinite(value)) {
     throw new PricingError(`${field} must be a finite number, got ${value}`);
   }
-  if (typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+  if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
     throw new PricingError(`${field} is ${value}, a whole number too large to be exact as a number (above ${Number.MAX_SAFE_INTEGER}): pass the exact value as a decimal string`);
   }
   if (typeof value === "string" && !/^-?\d+(\.\d+)?$/.test(value.trim())) {
@@ -30046,13 +30503,14 @@ function parseTiers(tiers, field) {
   tiers.forEach((t, i) => {
     const name = `${field}[${i}]`;
     const isLast = i === tiers.length - 1;
+    let upTo = null;
     if (t.upTo === "inf") {
       if (!isLast)
         throw new PricingError(`${name}.upTo is 'inf' but it is not the last tier`);
     } else {
       if (isLast)
         throw new PricingError(`${name}: the last tier must have upTo: 'inf'`);
-      const upTo = nonNegative(t.upTo, `${name}.upTo`);
+      upTo = nonNegative(t.upTo, `${name}.upTo`);
       if (prev !== null && !upTo.greaterThan(prev)) {
         throw new PricingError(`${name}.upTo (${upTo.toString()}) must be greater than the previous tier's (${prev.toString()})`);
       }
@@ -30062,7 +30520,7 @@ function parseTiers(tiers, field) {
       throw new PricingError(`${name} needs a unitPrice, a flatFee, or both`);
     }
     parsed.push({
-      upTo: t.upTo === "inf" ? null : dec(t.upTo, `${name}.upTo`),
+      upTo,
       unitPrice: nonNegative(t.unitPrice, `${name}.unitPrice`),
       flatFee: nonNegative(t.flatFee, `${name}.flatFee`)
     });
@@ -30077,19 +30535,37 @@ function assertSafeMinor(minor, what) {
 function roundingConst(mode) {
   return mode === "half_even" ? D3.ROUND_HALF_EVEN : D3.ROUND_HALF_UP;
 }
+var plain = (d) => d.toFixed();
 function fmtRange(lowerExclusive, upTo) {
-  const from = lowerExclusive.plus(1).toString();
-  return upTo === null ? `${from}+` : `${from}\u2013${upTo.toString()}`;
+  if (lowerExclusive.isZero())
+    return upTo === null ? "all units" : `up to ${plain(upTo)}`;
+  return upTo === null ? `over ${plain(lowerExclusive)}` : `over ${plain(lowerExclusive)}, up to ${plain(upTo)}`;
+}
+function invariant(ok, what) {
+  if (!ok)
+    throw new PricingError(`Pricing invariant broken: ${what}. This is a bug in the pricing engine; report it with the plan and the usage.`);
+}
+function checkInvariants(s) {
+  const sumMinor = (ls) => ls.reduce((acc, l) => acc.plus(l.amountMinor), new D3(0));
+  invariant(s.lines.every((l) => Number.isInteger(l.amountMinor)), "every line is a whole number of minor units");
+  invariant(sumMinor(s.lines).equals(s.totalMinor), "total equals the sum of the lines (credit included)");
+  invariant(sumMinor(s.lines.filter((l) => l.kind !== "credit")).equals(s.subtotalMinor), "subtotal equals the sum of the lines before credit");
+  invariant(s.lines.every((l) => l.kind === "credit" ? l.amountMinor < 0 : l.amountMinor >= 0), "only the credit line is negative");
+  invariant(!s.totalMinor.isNegative(), "total is never negative");
+  invariant(s.appliedMinor.dividedBy(s.minorFactor).lessThanOrEqualTo(s.credits) && !s.creditsRemaining.isNegative(), "credit applied never exceeds the credit available");
+  invariant(s.capped.lessThanOrEqualTo(s.totalUsage) && !s.overLimit.isNegative(), "cappedUsage \u2264 totalUsage");
+  invariant(s.billable.lessThanOrEqualTo(s.capped) && s.includedUsed.lessThanOrEqualTo(s.included), "billableUnits \u2264 cappedUsage, and the allowance used \u2264 the allowance");
+  invariant(s.billable.plus(s.includedUsed).plus(s.overLimit).equals(s.totalUsage), "billable + allowance used + over the cap = total usage");
 }
 function calculateInvoice(model, input2) {
-  const digits = model.minorUnitDigits ?? 2;
+  const digits = model.minorUnitDigits ?? defaultMinorUnitDigits(model.currency);
   if (!Number.isInteger(digits) || digits < 0 || digits > 6) {
     throw new PricingError(`minorUnitDigits must be an integer 0\u20136, got ${digits}`);
   }
   if (!/^[a-z]{3}$/.test(model.currency)) {
     throw new PricingError(`currency must be a lowercase ISO code like "usd", got "${model.currency}"`);
   }
-  const rounding = roundingConst(model.rounding ?? "half_up");
+  const rounding = roundingConst(model.rounding);
   const minorFactor = new D3(10).pow(digits);
   const totalUsage = nonNegative(input2.usage, "usage");
   const included = nonNegative(model.includedUnits, "includedUnits");
@@ -30113,12 +30589,12 @@ function calculateInvoice(model, input2) {
       description,
       amount: minor.dividedBy(minorFactor).toFixed(digits),
       amountMinor: minor.toNumber(),
-      exactAmount: exact.toString()
+      exactAmount: plain(exact)
     };
     if (extra.quantity !== void 0)
-      line.quantity = extra.quantity.toString();
+      line.quantity = plain(extra.quantity);
     if (extra.unitPrice !== void 0)
-      line.unitPrice = extra.unitPrice.toString();
+      line.unitPrice = plain(extra.unitPrice);
     if (extra.tier !== void 0)
       line.tier = extra.tier;
     lines.push(line);
@@ -30129,7 +30605,7 @@ function calculateInvoice(model, input2) {
   switch (usage.type) {
     case "per_unit": {
       const price = nonNegative(usage.unitPrice, "usage.unitPrice");
-      addLine("usage", `${billable.toString()} units \xD7 ${price.toString()}`, billable.times(price), {
+      addLine("usage", `${plain(billable)} units \xD7 ${plain(price)}`, billable.times(price), {
         quantity: billable,
         unitPrice: price
       });
@@ -30142,22 +30618,20 @@ function calculateInvoice(model, input2) {
       const price = nonNegative(usage.packagePrice, "usage.packagePrice");
       const raw = billable.dividedBy(size);
       const packages = usage.round === "up" ? raw.ceil() : raw.floor();
-      addLine("usage", `${packages.toString()} package(s) of ${size.toString()} units (${billable.toString()} units, rounded ${usage.round}) \xD7 ${price.toString()}`, packages.times(price), { quantity: packages, unitPrice: price });
+      addLine("usage", `${plain(packages)} package(s) of ${plain(size)} units (${plain(billable)} units, rounded ${usage.round}) \xD7 ${plain(price)}`, packages.times(price), { quantity: packages, unitPrice: price });
       break;
     }
     case "graduated": {
       const tiers = parseTiers(usage.tiers, "usage.tiers");
-      let lower = new D3(0);
       tiers.forEach((t, i) => {
+        const lower = i === 0 ? new D3(0) : tiers[i - 1].upTo;
         const top = t.upTo === null ? billable : D3.min(billable, t.upTo);
         const units = D3.max(top.minus(lower), 0);
         if (units.greaterThan(0)) {
-          addLine("usage", `Tier ${i + 1} (${fmtRange(lower, t.upTo)}): ${units.toString()} units \xD7 ${t.unitPrice.toString()}`, units.times(t.unitPrice), { quantity: units, unitPrice: t.unitPrice, tier: i + 1 });
+          addLine("usage", `Tier ${i + 1} (${fmtRange(lower, t.upTo)}): ${plain(units)} units \xD7 ${plain(t.unitPrice)}`, units.times(t.unitPrice), { quantity: units, unitPrice: t.unitPrice, tier: i + 1 });
           if (!t.flatFee.isZero())
             addLine("tier_flat_fee", `Tier ${i + 1} flat fee`, t.flatFee, { tier: i + 1 });
         }
-        if (t.upTo !== null)
-          lower = t.upTo;
       });
       break;
     }
@@ -30166,7 +30640,7 @@ function calculateInvoice(model, input2) {
       const idx = tiers.findIndex((t2) => t2.upTo === null || billable.lessThanOrEqualTo(t2.upTo));
       const t = tiers[idx];
       const lowerBound = idx === 0 ? new D3(0) : tiers[idx - 1].upTo;
-      addLine("usage", `Volume tier ${idx + 1} (${fmtRange(lowerBound, t.upTo)}) applied to all ${billable.toString()} units \xD7 ${t.unitPrice.toString()}`, billable.times(t.unitPrice), { quantity: billable, unitPrice: t.unitPrice, tier: idx + 1 });
+      addLine("usage", `Volume tier ${idx + 1} (${fmtRange(lowerBound, t.upTo)}) applied to all ${plain(billable)} units \xD7 ${plain(t.unitPrice)}`, billable.times(t.unitPrice), { quantity: billable, unitPrice: t.unitPrice, tier: idx + 1 });
       if (billable.greaterThan(0) && !t.flatFee.isZero()) {
         addLine("tier_flat_fee", `Volume tier ${idx + 1} flat fee`, t.flatFee, { tier: idx + 1 });
       }
@@ -30193,20 +30667,24 @@ function calculateInvoice(model, input2) {
   const totalMinor = subtotalMinor.minus(appliedMinor);
   assertSafeMinor(subtotalMinor, "Invoice subtotal");
   const toMajor = (minor) => minor.dividedBy(minorFactor).toFixed(digits);
+  const creditsRemaining = credits.minus(appliedMinor.dividedBy(minorFactor));
+  checkInvariants({ lines, totalMinor, subtotalMinor, appliedMinor, minorFactor, credits, creditsRemaining, totalUsage, capped, overLimit, included, includedUsed, billable });
   return {
     currency: model.currency,
-    totalUsage: totalUsage.toString(),
-    cappedUsage: capped.toString(),
-    unitsOverLimit: overLimit.toString(),
-    includedUnitsUsed: includedUsed.toString(),
-    billableUnits: billable.toString(),
+    totalUsage: plain(totalUsage),
+    cappedUsage: plain(capped),
+    unitsOverLimit: plain(overLimit),
+    includedUnitsUsed: plain(includedUsed),
+    billableUnits: plain(billable),
     lines,
     subtotal: toMajor(subtotalMinor),
     creditsApplied: toMajor(appliedMinor),
-    creditsRemaining: credits.minus(appliedMinor.dividedBy(minorFactor)).toString(),
+    creditsRemaining: plain(creditsRemaining),
     total: toMajor(totalMinor),
     totalMinor: totalMinor.toNumber(),
-    effectiveUnitPrice: totalUsage.isZero() ? null : usageMinor.dividedBy(minorFactor).dividedBy(totalUsage).toDecimalPlaces(10).toString()
+    // Usage charges per unit CONSUMED (totalUsage), not per unit charged: see the Invoice type and
+    // docs/pricing-engine.md, "Effective unit price".
+    effectiveUnitPrice: totalUsage.isZero() ? null : plain(usageMinor.dividedBy(minorFactor).dividedBy(totalUsage).toDecimalPlaces(10, D3.ROUND_HALF_UP))
   };
 }
 
@@ -30370,8 +30848,13 @@ function runScenario(file2, s) {
   try {
     const meter = resolveMeter(file2, s);
     const plan2 = resolvePlan(file2, s.plan);
-    const events = toEvents(s, meter.eventName);
-    const { outcomes, usageByCustomer } = processEvents(meter, events, s.period);
+    const all = toEvents(s, meter.eventName);
+    const processed = processEvents(meter, all, s.period);
+    const { usageByCustomer } = processed;
+    const siblings = new Set(meterNames(file2).filter((n) => n !== meter.eventName));
+    const mine = all.map((e) => !siblings.has(e.eventName));
+    const events = all.filter((_, i) => mine[i]);
+    const outcomes = processed.outcomes.filter((_, i) => mine[i]);
     result.outcomes = outcomes;
     for (const o of outcomes)
       result.eventCounts[o.status]++;
@@ -30450,7 +30933,7 @@ function runScenario(file2, s) {
 }
 function runTestFile(file2, opts = {}) {
   if (file2.scenarios.length === 0) {
-    throw new ConfigError("The file has no scenarios to run. It can still configure `billconcile record --config` (assertions in your own tests) and `billconcile stripe drift`.");
+    throw new ConfigError("The file has no scenarios to run. It can still configure `billconcile record --config` (assertions in your own tests) and `billconcile drift`.");
   }
   const selected = opts.only?.length ? file2.scenarios.filter((s) => opts.only.includes(s.name)) : file2.scenarios;
   const scenarios = selected.map((s) => runScenario(file2, s));
@@ -30524,11 +31007,11 @@ function formatJunit(run, suiteName = "billconcile", baseline) {
     const open2 = `    <testcase classname="${xmlEscape(suiteName)}" name="${xmlEscape(s.name)}" time="${time3(s.durationMs)}"`;
     if (s.status === "passed")
       return `${open2}/>`;
-    const plain = scenarioBlock(s, (_c, t) => t, true);
+    const plain2 = scenarioBlock(s, (_c, t) => t, true);
     const tag2 = s.status === "failed" ? "failure" : "error";
     const message = s.status === "failed" ? s.mismatches.map((m) => `${m.path}: expected ${m.expected}, got ${m.actual}`).join("; ") : s.error ?? "";
     return `${open2}>
-      <${tag2} message="${xmlEscape(message)}">${xmlEscape(plain)}</${tag2}>
+      <${tag2} message="${xmlEscape(message)}">${xmlEscape(plain2)}</${tag2}>
     </testcase>`;
   });
   const baselineSuite = [];
@@ -30628,6 +31111,7 @@ function formatMarkdown(run, cmp, opts = {}) {
 }
 
 // ../core/dist/baseline.js
+var BASELINE_EVENTS = "(events)";
 function sortKeys(o) {
   return Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
 }
@@ -30645,7 +31129,8 @@ function createBaseline(run, previous) {
         total: c.invoice.total
       };
     }
-    scenarios[s.name] = { plan: s.plan, customers: sortKeys(customers) };
+    const events = sortKeys(Object.fromEntries(Object.entries(s.eventCounts).filter(([, n]) => n > 0)));
+    scenarios[s.name] = { plan: s.plan, customers: sortKeys(customers), events };
   }
   return { format: "billconcile-baseline", version: 1, scenarios: sortKeys(scenarios) };
 }
@@ -30657,6 +31142,9 @@ function parseBaseline(raw, source = "baseline") {
   for (const [name, s] of Object.entries(b.scenarios)) {
     if (!s || typeof s !== "object" || typeof s.customers !== "object" || s.customers === null) {
       throw new ConfigError(`${source}: scenario "${name}" is malformed`);
+    }
+    if (s.events !== void 0 && (typeof s.events !== "object" || s.events === null || Object.values(s.events).some((n) => !Number.isInteger(n) || n < 0))) {
+      throw new ConfigError(`${source}: scenarios["${name}"].events must map event states to whole numbers`);
     }
     for (const [cid, c] of Object.entries(s.customers)) {
       for (const f of ["currency", "usage", "billableUnits", "total"]) {
@@ -30685,6 +31173,15 @@ function compareBaseline(baseline, run, opts = {}) {
     for (const cid of Object.keys(prev.customers).sort()) {
       if (!(cid in now.customers))
         result.removed.push({ scenario: s.name, customer: cid });
+    }
+    if (prev.events) {
+      for (const state of [.../* @__PURE__ */ new Set([...Object.keys(prev.events), ...Object.keys(now.events ?? {})])].sort()) {
+        const before = prev.events[state] ?? 0;
+        const after = now.events?.[state] ?? 0;
+        if (before === after)
+          continue;
+        result.changes.push({ scenario: s.name, customer: BASELINE_EVENTS, field: state, previous: String(before), current: String(after), difference: `${after > before ? "+" : ""}${after - before}`, percent: null, regression: true });
+      }
     }
     for (const [cid, c] of Object.entries(now.customers)) {
       const p = prev.customers[cid];
@@ -30728,220 +31225,6 @@ function compareBaseline(baseline, run, opts = {}) {
   return result;
 }
 
-// ../core/dist/recorded.js
-var stringProps = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, str(v)]));
-var RecordingError = class extends Error {
-  name = "RecordingError";
-};
-var str = (v) => v === void 0 || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
-function unixToIso(v) {
-  const s = str(v).trim();
-  if (!/^\d+$/.test(s))
-    return s;
-  if (Number(s) > 253402300799)
-    return `${s} (Stripe expects unix SECONDS; this looks like ${s.length >= 13 ? "milliseconds" : "a value beyond year 9999"})`;
-  return new Date(Number(s) * 1e3).toISOString().replace(".000Z", "Z");
-}
-function parseRecording(text, source, opts = {}) {
-  const quantityOf2 = (props, eventName) => {
-    const p = opts.quantityProperties?.[eventName] ?? opts.quantityProperty;
-    return p ? str(props[p]) : "1";
-  };
-  const customerKey = opts.customerKey ?? "stripe_customer_id";
-  const valueKey = opts.valueKey ?? "value";
-  const out = [];
-  let request = 0;
-  text.split(/\r?\n/).forEach((raw, idx) => {
-    const line = raw.trim();
-    if (!line)
-      return;
-    const where = `${source}:${idx + 1}`;
-    let rec;
-    try {
-      rec = JSON.parse(line);
-    } catch (err) {
-      throw new RecordingError(`${where}: not valid JSON (${err.message})`);
-    }
-    if (typeof rec !== "object" || rec === null || Array.isArray(rec))
-      throw new RecordingError(`${where}: expected a JSON object`);
-    let sentAt;
-    if (rec.sentAt !== void 0) {
-      sentAt = str(rec.sentAt);
-      if (parseTimestamp(sentAt) === null)
-        throw new RecordingError(`${where}: sentAt "${sentAt}" is not an ISO-8601 time with a timezone`);
-    }
-    const arrival = sentAt === void 0 ? {} : { receivedAt: sentAt };
-    const refusedOutcome = rec.outcome === "rejected" || rec.outcome === "failed" ? rec.outcome : void 0;
-    if (refusedOutcome && !opts.keepRefused)
-      return;
-    const before = out.length;
-    parseLine(rec, where, arrival, sentAt);
-    if (refusedOutcome) {
-      const status = typeof rec.status === "number" ? rec.status : Number.isInteger(Number(rec.status)) && rec.status !== void 0 ? Number(rec.status) : void 0;
-      for (let k = before; k < out.length; k++)
-        out[k] = { ...out[k], refused: { outcome: refusedOutcome, ...status !== void 0 ? { status } : {}, ref: where } };
-    }
-  });
-  return out;
-  function parseLine(rec, where, arrival, sentAt) {
-    if (rec.provider === "stripe") {
-      request++;
-      const body = rec.body ?? {};
-      if (body.type === "cancel") {
-        if (sentAt === void 0)
-          throw new RecordingError(`${where}: a Stripe cancellation needs sentAt (it has no timestamp of its own)`);
-        const target = str(body.cancel?.identifier);
-        out.push({
-          id: `cancel:${target || "(missing identifier)"}@${where}`,
-          customer: "(correction)",
-          eventName: str(body.event_name) || "(missing event name)",
-          quantity: "0",
-          timestamp: sentAt,
-          receivedAt: sentAt,
-          cancels: target || "(missing identifier)"
-        });
-        return;
-      }
-      const payload = body.payload ?? {};
-      const identifier = body.identifier === void 0 ? void 0 : str(body.identifier);
-      const timestamp2 = body.timestamp === void 0 ? sentAt : unixToIso(body.timestamp);
-      if (timestamp2 === void 0)
-        throw new RecordingError(`${where}: Stripe event has no timestamp and the line has no sentAt`);
-      out.push({
-        // Stripe generates a unique identifier when none is sent, so such events never collide.
-        id: identifier ?? `auto:${where}`,
-        customer: str(payload[customerKey]) || "(missing customer)",
-        eventName: str(body.event_name) || "(missing event name)",
-        quantity: str(payload[valueKey]),
-        timestamp: timestamp2,
-        ...arrival,
-        ...opts.keepProperties ? { metadata: stringProps(payload) } : {}
-      });
-    } else if (rec.provider === "metronome") {
-      request++;
-      if (!Array.isArray(rec.body)) {
-        throw new RecordingError(`${where}: Metronome ingest body must be a bare JSON array of events (a wrapped body such as {"usage": [...]} is a 400 at Metronome)`);
-      }
-      const batch = `request-${request}`;
-      for (const [i, e] of rec.body.entries()) {
-        const props = e?.properties ?? {};
-        out.push({
-          id: str(e?.transaction_id) || `missing-transaction-id:${where}#${i}`,
-          customer: str(e?.customer_id) || "(missing customer)",
-          eventName: str(e?.event_type) || "(missing event type)",
-          quantity: quantityOf2(props, str(e?.event_type)),
-          timestamp: str(e?.timestamp),
-          ...arrival,
-          batch,
-          ...opts.keepProperties ? { metadata: stringProps(props) } : {}
-        });
-      }
-    } else if (rec.provider === "orb") {
-      request++;
-      const events = rec.body?.events;
-      if (!Array.isArray(events))
-        throw new RecordingError(`${where}: Orb ingest body must be { "events": [...] }`);
-      const batch = `request-${request}`;
-      for (const [i, e] of events.entries()) {
-        const props = e?.properties ?? {};
-        out.push({
-          id: str(e?.idempotency_key) || `missing-idempotency-key:${where}#${i}`,
-          customer: str(e?.external_customer_id ?? e?.customer_id) || "(missing customer)",
-          eventName: str(e?.event_name) || "(missing event name)",
-          quantity: quantityOf2(props, str(e?.event_name)),
-          timestamp: str(e?.timestamp),
-          ...arrival,
-          batch,
-          ...opts.keepProperties ? { metadata: stringProps(props) } : {}
-        });
-      }
-    } else if (rec.provider === "lago") {
-      request++;
-      const b = rec.body ?? {};
-      const events = b.event ? [b.event] : Array.isArray(b.events) ? b.events : null;
-      if (!events)
-        throw new RecordingError(`${where}: Lago body must be { "event": {...} } or { "events": [...] }`);
-      const batch = `request-${request}`;
-      for (const [i, e] of events.entries()) {
-        const props = e?.properties ?? {};
-        const tx = str(e?.transaction_id) || `missing-transaction-id:${where}#${i}`;
-        const sub2 = str(e?.external_subscription_id);
-        const ts = e?.timestamp === void 0 || e?.timestamp === null ? sentAt ?? "" : /^\d+(\.\d+)?$/.test(str(e.timestamp)) ? new Date(Math.round(Number(e.timestamp) * 1e3)).toISOString().replace(".000Z", "Z") : `not unix seconds: ${str(e.timestamp)}`;
-        out.push({
-          id: tx,
-          ...sub2 ? { idempotencyKey: `${tx}|${sub2}` } : {},
-          customer: str(e?.external_customer_id ?? e?.external_subscription_id) || "(missing customer)",
-          eventName: str(e?.code) || "(missing code)",
-          quantity: quantityOf2(props, str(e?.code)),
-          timestamp: ts,
-          ...arrival,
-          ...b.events ? { batch } : {},
-          ...opts.keepProperties ? { metadata: stringProps(props) } : {}
-        });
-      }
-    } else if (rec.provider === "polar") {
-      request++;
-      const events = rec.body?.events;
-      if (!Array.isArray(events))
-        throw new RecordingError(`${where}: Polar ingest body must be { "events": [...] }`);
-      const batch = `request-${request}`;
-      for (const [i, e] of events.entries()) {
-        const props = e?.metadata ?? {};
-        const externalId = str(e?.external_id);
-        out.push({
-          id: externalId || `no-external-id:${where}#${i}`,
-          customer: str(e?.external_customer_id ?? e?.customer_id) || "(missing customer)",
-          eventName: str(e?.name) || "(missing name)",
-          quantity: quantityOf2(props, str(e?.name)),
-          timestamp: e?.timestamp === void 0 || e?.timestamp === null ? sentAt ?? "" : unixToIso(e.timestamp),
-          ...arrival,
-          batch,
-          ...opts.keepProperties ? { metadata: stringProps(props) } : {}
-        });
-      }
-    } else if (rec.provider === "openmeter") {
-      request++;
-      const body = rec.body;
-      const events = Array.isArray(body) ? body : body && typeof body === "object" ? [body] : null;
-      if (!events)
-        throw new RecordingError(`${where}: OpenMeter body must be a CloudEvent or an array of them`);
-      const batch = `request-${request}`;
-      const prop = opts.quantityProperty?.replace(/^\$\./, "");
-      for (const [i, e] of events.entries()) {
-        const data = e?.data ?? {};
-        const id = str(e?.id) || `missing-id:${where}#${i}`;
-        out.push({
-          id,
-          idempotencyKey: `${str(e?.source)}|${id}`,
-          customer: str(e?.subject) || "(missing subject)",
-          eventName: str(e?.type) || "(missing type)",
-          quantity: prop ? str(data[prop]) : "1",
-          timestamp: e?.time === void 0 || e?.time === null ? sentAt ?? "" : str(e.time),
-          ...arrival,
-          ...Array.isArray(body) ? { batch } : {},
-          ...opts.keepProperties ? { metadata: stringProps(data) } : {}
-        });
-      }
-    } else if (rec.provider === void 0) {
-      if (typeof rec.id !== "string" || typeof rec.customer !== "string" || typeof rec.timestamp !== "string") {
-        throw new RecordingError(`${where}: a Billconcile event needs string id, customer and timestamp (or set "provider" to stripe or metronome)`);
-      }
-      out.push({
-        id: rec.id,
-        customer: rec.customer,
-        eventName: str(rec.eventName),
-        quantity: rec.quantity === void 0 ? "1" : str(rec.quantity),
-        timestamp: rec.timestamp,
-        ...rec.receivedAt !== void 0 ? { receivedAt: str(rec.receivedAt) } : arrival,
-        ...rec.idempotencyKey !== void 0 ? { idempotencyKey: str(rec.idempotencyKey) } : {},
-        ...rec.batch !== void 0 ? { batch: str(rec.batch) } : {}
-      });
-    } else {
-      throw new RecordingError(`${where}: unknown provider "${str(rec.provider)}" (expected stripe, metronome, lago, orb, openmeter or polar)`);
-    }
-  }
-}
-
 // ../core/dist/reconcile.js
 var D4 = Decimal.clone({ precision: 50 });
 
@@ -30967,11 +31250,14 @@ var invoiceSchema = external_exports.strictObject({
     dimension: external_exports.string().optional()
   })),
   totalMinor: external_exports.number().int(),
+  creditNotesMinor: external_exports.number().int().nonnegative().optional(),
   source: external_exports.string().optional()
 });
 
 // ../core/dist/providers-matrix.js
 var STRIPE_PROBE = "billconcile stripe probe, test mode, 2026-11-30 (docs/stripe-verification.md)";
+var METRONOME_PROBE = "Metronome sandbox, 9 December 2026 (scripts/verify/metronome-probe.mjs, docs/metronome-verification.md)";
+var STRIPE_PROBE_2 = "billconcile stripe probe, test mode, 2026-12-09 (docs/stripe-verification.md)";
 var LAGO_RUN = "Lago v1.57.0 run locally, 2026-12-01 (docs/open-source-verification.md)";
 var OPENMETER_SRC = "openmeterio/openmeter @ b39e088";
 var POLAR_SRC = "polarsource/polar @ 4dcc4ee";
@@ -30981,17 +31267,18 @@ var PROVIDER_MATRIX = [
     label: "Stripe",
     modelled: true,
     facts: {
-      dedupeKey: { value: "The identifier, account-wide; the first value is kept and a repeat gets HTTP 400", basis: "verified", note: STRIPE_PROBE },
-      dedupeWindow: { value: "At least 24 hours (rolling)", basis: "docs", note: "The window's length is not measured: it needs two runs a day apart.", ref: "https://docs.stripe.com/billing/subscriptions/usage-based/recording-usage-api", model: 24 },
-      maxAge: { value: "35 days before the send time, exactly", basis: "verified", note: STRIPE_PROBE, model: 35 },
-      futureSkew: { value: "5 minutes after the send time, exactly", basis: "verified", note: STRIPE_PROBE, model: 5 },
-      batch: { value: "Not modelled as all-or-nothing", basis: "unknown", note: "The probe sends one event per request.", model: false },
-      negatives: { value: "Accepted and subtracted; decimals accepted", basis: "verified", note: STRIPE_PROBE, model: true },
-      idLength: { value: "No limit modelled", basis: "unknown", model: null },
-      cancellation: { value: "Meter event adjustments of type cancel, within 24 hours of receipt", basis: "docs", note: "Not yet measured in test mode.", ref: "https://docs.stripe.com/api/billing/meter-event-adjustment", model: 24 },
-      invoiceClose: { value: "1 hour after the period ends by default; configurable up to 72 hours in Billing settings. Usage arriving later is on no invoice. A price change mid-period bills the part before it when the change is made", basis: "verified", note: "Test mode, 2026-12-05: drafts created at the period end carried automatically_finalizes_at one hour later and finalized then; usage sent while a draft was billed on it, usage sent after was not. With a price change, usage before it was billed at the old price on a proration line (or not at all with proration_behavior none), and usage for that part arriving after the change was never billed (docs/stripe-verification.md). The 72-hour maximum is from Stripe's docs. Set lateArrivalGraceSeconds if your account's grace is not the default.", ref: "https://docs.stripe.com/billing/subscriptions/usage-based/configure-grace-period", model: 3600 },
-      lateEvents: { value: "Counted in the meter's summaries, billed on no invoice (this one or the next)", basis: "verified", note: "Seen in a sandbox on 2026-12-03: an event sent after finalization made the meter count 1800 against 1100 invoiced (docs/stripe-verification.md). Also in Stripe's docs.", ref: "https://docs.stripe.com/billing/subscriptions/usage-based/configure-grace-period", model: "counted_not_billed" },
-      reads: { value: "Meter event summaries, invoices and line items, subscriptions, prices, customers (for mapping), and meter error reports (v2 events, by meter). GET only with a live key, which must be restricted (rk_live_) and needs --allow-live-read; sk_live_ is always refused", basis: "verified", note: "Enforced in packages/stripe and covered by tests. A real meter error report was read in a sandbox on 2026-12-03 (docs/stripe-verification.md); `npm run test:live` re-checks the shapes." }
+      dedupeKey: { value: "The identifier, whichever customer or meter sends it; the first value is kept and a repeat gets HTTP 400", basis: "verified", checked: "2026-12-09", doc: "docs/stripe-verification.md", note: STRIPE_PROBE_2 },
+      identifierScope: { value: "Unique across the account: an identifier already used on another meter, by the same customer, gets HTTP 400 and is not counted there", basis: "verified", checked: "2026-12-09", doc: "docs/stripe-verification.md", note: `${STRIPE_PROBE_2}. Stripe's docs give no scope.`, ref: "https://docs.stripe.com/api/billing/meter-event/create", model: true },
+      dedupeWindow: { value: "At least 24 hours (rolling)", basis: "docs", checked: "2026-12-09", note: "The window's length is not measured: it needs two runs a day apart.", ref: "https://docs.stripe.com/api/billing/meter-event/create", model: 24 },
+      maxAge: { value: "35 days before the send time, exactly", basis: "verified", checked: "2026-11-30", doc: "docs/stripe-verification.md", note: STRIPE_PROBE, model: 35 },
+      futureSkew: { value: "5 minutes after the send time, exactly", basis: "verified", checked: "2026-11-30", doc: "docs/stripe-verification.md", note: STRIPE_PROBE, model: 5 },
+      batch: { value: "One event per request. The v2 stream takes up to 100 events per request and checks them afterwards, so a bad event comes back as a meter error report, not as a refused request", basis: "docs", checked: "2026-12-09", note: 'The v2 reference says "Events are processed asynchronously, including validation"; it does not say what a malformed request gets. The probe sends one event per request.', ref: "https://docs.stripe.com/api/v2/billing/meter-event-stream/create", model: false },
+      negatives: { value: "Accepted and subtracted; decimals accepted", basis: "verified", checked: "2026-11-30", doc: "docs/stripe-verification.md", note: STRIPE_PROBE, model: true },
+      idLength: { value: 'identifier: at most 100 characters; 101 gets HTTP 400 ("must be at most 100 characters")', basis: "verified", checked: "2026-12-09", doc: "docs/stripe-verification.md", note: STRIPE_PROBE_2, ref: "https://docs.stripe.com/api/billing/meter-event/create", model: 100 },
+      cancellation: { value: "A meter event adjustment cancels one event, named by its identifier, within 24 hours of receipt. Usage already on a finalized invoice is not corrected", basis: "docs", checked: "2026-12-09", note: `That a cancellation removes the event from the meter's summaries is measured: one sent 75 seconds after its event showed in the summary within about 70 seconds (probe, 2026-12-09, docs/stripe-verification.md). The 24-hour limit is not: it is on the meter configuration page ("You can only cancel events sent to Stripe within the last 24 hours"), where cancelling a time range is "not supported yet".`, ref: "https://docs.stripe.com/billing/subscriptions/usage-based/meters/configure", model: 24 },
+      invoiceClose: { value: "1 hour after the period ends by default; configurable up to 72 hours in Billing settings. Usage arriving later is on no invoice. A price change mid-period bills the part before it when the change is made", basis: "verified", checked: "2026-12-05", doc: "docs/stripe-verification.md", note: "Test mode, 2026-12-05: drafts created at the period end carried automatically_finalizes_at one hour later and finalized then; usage sent while a draft was billed on it, usage sent after was not. With a price change, usage before it was billed at the old price on a proration line (or not at all with proration_behavior none), and usage for that part arriving after the change was never billed (docs/stripe-verification.md). The 72-hour maximum is from Stripe's docs. Set lateArrivalGraceSeconds if your account's grace is not the default.", ref: "https://docs.stripe.com/billing/subscriptions/usage-based/configure-grace-period", model: 3600 },
+      lateEvents: { value: "Counted in the meter's summaries, billed on no invoice (this one or the next)", basis: "verified", checked: "2026-12-03", doc: "docs/stripe-verification.md", note: "Seen in a sandbox on 2026-12-03: an event sent after finalization made the meter count 1800 against 1100 invoiced (docs/stripe-verification.md). Also in Stripe's docs.", ref: "https://docs.stripe.com/billing/subscriptions/usage-based/configure-grace-period", model: "counted_not_billed" },
+      reads: { value: "Meter event summaries, invoices and line items, subscriptions, prices, customers (for mapping), and meter error reports (v2 events, by meter). GET only with a live key, which must be restricted (rk_live_) and needs --allow-live-read; sk_live_ is always refused", basis: "verified", checked: "2026-12-05", doc: "docs/stripe-verification.md", note: "Enforced in packages/stripe and covered by tests. A real meter error report was read in a sandbox on 2026-12-03 (docs/stripe-verification.md); `npm run test:live` re-checks the shapes." }
     }
   },
   {
@@ -30999,17 +31286,18 @@ var PROVIDER_MATRIX = [
     label: "Metronome",
     modelled: true,
     facts: {
-      dedupeKey: { value: "transaction_id; a repeat is accepted (200) and dropped, and the first value is kept", basis: "verified", note: "Metronome sandbox, 3 December 2026.", ref: "https://docs.metronome.com/api-reference/usage/ingest-events" },
-      dedupeWindow: { value: "34 days", basis: "docs", ref: "https://docs.metronome.com/guides/events/send-usage-events", model: 34 * 24 },
-      maxAge: { value: 'Backdated up to 34 days; older is refused (400 "more than 34 days in the past")', basis: "verified", note: "Metronome sandbox, 3 December 2026.", ref: "https://docs.metronome.com/guides/events/send-usage-events", model: 34 },
-      futureSkew: { value: "Up to 24 hours ahead", basis: "docs", ref: "https://docs.metronome.com/api-reference/usage/ingest-events", model: 24 * 60 },
-      batch: { value: "One out-of-range event fails the whole request (400)", basis: "verified", note: "Metronome sandbox, 3 December 2026: an in-range event in the same request was not counted.", ref: "https://docs.metronome.com/api-reference/usage/ingest-events", model: true },
-      negatives: { value: "Not documented; the model refuses them", basis: "unknown", model: false },
-      idLength: { value: "transaction_id 1-128 characters", basis: "docs", ref: "https://docs.metronome.com/api-reference/usage/ingest-events", model: 128 },
-      cancellation: { value: "No per-event cancellation modelled", basis: "unknown", model: null },
-      invoiceClose: { value: "Usage invoices finalize after a grace period, 24 hours by default; changed through Metronome support", basis: "docs", note: "Set lateArrivalGraceSeconds if yours differs.", ref: "https://docs.metronome.com/guides/implement-metronome/core-concepts/how-invoicing-works", model: 24 * 3600 },
-      lateEvents: { value: "The usage query counts it; the finalized invoice does not, and it is not moved to the next one. To bill it, void and regenerate the invoice", basis: "verified", note: "Checked in a Metronome sandbox on 3 December 2026.", ref: "https://docs.metronome.com/guides/implement-metronome/core-concepts/how-invoicing-works", model: "counted_not_billed" },
-      reads: { value: "Billable metric usage, billable metrics, customers, invoices, and prices (rate cards and products, for drift and import). Every token is treated as live: --allow-live-read is required, and only GET and named read queries that Metronome exposes as POST (usage, rates, rate cards, products) are sent", basis: "verified", note: "Enforced in the client and covered by tests. Sandbox, 2026-12-03: a TIERED rate bills graduated by tier width; a rate change mid-period splits the invoice line at the change, each event priced by its timestamp (priceChanges); a DRAFT invoice is reported in upper case (docs/metronome-verification.md)." }
+      dedupeKey: { value: "transaction_id; a repeat is accepted (200) and dropped, and the first value is kept", basis: "verified", checked: "2026-12-03", doc: "docs/metronome-verification.md", note: "Metronome sandbox, 3 December 2026.", ref: "https://docs.metronome.com/api-reference/usage/ingest-events" },
+      identifierScope: { value: "Unique across billable metrics: a transaction_id already used for one metric is accepted (200) and dropped for another", basis: "verified", checked: "2026-12-09", doc: "docs/metronome-verification.md", note: `${METRONOME_PROBE}: 5 sent to one metric, then 7 with the same transaction_id and another event type; the second metric counted only its control event. Neither the guide nor the ingest reference gives a scope.`, ref: "https://docs.metronome.com/guides/events/send-usage-events", model: true },
+      dedupeWindow: { value: "34 days", basis: "docs", checked: "2026-12-09", ref: "https://docs.metronome.com/guides/events/send-usage-events", model: 34 * 24 },
+      maxAge: { value: 'Backdated up to 34 days; older is refused (400 "more than 34 days in the past")', basis: "verified", checked: "2026-12-03", doc: "docs/metronome-verification.md", note: "Metronome sandbox, 3 December 2026.", ref: "https://docs.metronome.com/api-reference/usage/ingest-events", model: 34 },
+      futureSkew: { value: "Up to 24 hours ahead: 23 hours accepted, 25 hours refused (400)", basis: "verified", checked: "2026-12-09", doc: "docs/metronome-verification.md", note: `${METRONOME_PROBE}. The exact boundary is from the documentation.`, ref: "https://docs.metronome.com/guides/events/send-usage-events", model: 24 * 60 },
+      batch: { value: "One out-of-range event fails the whole request (400)", basis: "verified", checked: "2026-12-03", doc: "docs/metronome-verification.md", note: "Metronome sandbox, 3 December 2026: an in-range event in the same request was not counted.", ref: "https://docs.metronome.com/api-reference/usage/ingest-events", model: true },
+      negatives: { value: "Accepted (200) and subtracted by a sum billable metric: 5, 1 and -2 counted as 4", basis: "verified", checked: "2026-12-09", doc: "docs/metronome-verification.md", note: `${METRONOME_PROBE}. Not in Metronome's documentation; only a sum metric was run.`, model: true },
+      idLength: { value: "transaction_id 1-128 characters: 128 accepted, 129 refused (400)", basis: "verified", checked: "2026-12-09", doc: "docs/metronome-verification.md", note: METRONOME_PROBE, ref: "https://docs.metronome.com/api-reference/usage/ingest-events", model: 128 },
+      cancellation: { value: "No way to cancel or change a sent event is documented; the model has none", basis: "unknown", checked: "2026-12-09", note: "The docs describe voiding and regenerating a finalized invoice, not removing an event (send-usage guide, ingest reference, how invoicing works; read 2026-12-09).", model: null },
+      invoiceClose: { value: "Usage invoices finalize after a grace period, 24 hours by default; changed through Metronome support. A finalized invoice does not change, even if more usage is reported for its period", basis: "docs", checked: "2026-12-09", note: "Set lateArrivalGraceSeconds if yours differs.", ref: "https://docs.metronome.com/guides/implement-metronome/core-concepts/how-invoicing-works", model: 24 * 3600 },
+      lateEvents: { value: "The usage query counts it; the finalized invoice does not, and it is not moved to the next one. To bill it, void and regenerate the invoice", basis: "verified", checked: "2026-12-03", doc: "docs/metronome-verification.md", note: "Checked in a Metronome sandbox on 3 December 2026.", ref: "https://docs.metronome.com/guides/implement-metronome/core-concepts/how-invoicing-works", model: "counted_not_billed" },
+      reads: { value: "Billable metric usage, billable metrics, customers, invoices, and prices (rate cards and products, for drift and import). Every token is treated as live: --allow-live-read is required, and only GET and named read queries that Metronome exposes as POST (usage, rates, rate cards, products) are sent", basis: "verified", checked: "2026-12-03", doc: "docs/metronome-verification.md", note: "Enforced in the client and covered by tests. Sandbox, 2026-12-03: a TIERED rate bills graduated by tier width; a rate change mid-period splits the invoice line at the change, each event priced by its timestamp (priceChanges); a DRAFT invoice is reported in upper case (docs/metronome-verification.md)." }
     }
   },
   {
@@ -31017,17 +31305,18 @@ var PROVIDER_MATRIX = [
     label: "Lago",
     modelled: true,
     facts: {
-      dedupeKey: { value: "transaction_id per subscription; a repeat gets 422 value_already_exist and the first value is kept; the same ID on another subscription counts", basis: "verified", note: `${LAGO_RUN}. With Lago's ClickHouse event store the latest copy replaces the earlier one instead; the profile does not model that.` },
-      dedupeWindow: { value: "Forever (Postgres event store)", basis: "verified", note: LAGO_RUN, model: null },
-      maxAge: { value: "No limit documented; an event from 2020 was accepted", basis: "verified", note: LAGO_RUN, model: 3650 },
-      futureSkew: { value: "No limit documented; an event 7 days ahead was accepted", basis: "verified", note: LAGO_RUN, model: 365 * 24 * 60 },
-      batch: { value: "One bad event refuses the whole batch (422)", basis: "verified", note: LAGO_RUN, model: true },
-      negatives: { value: "Accepted and subtracted; decimals summed", basis: "verified", note: LAGO_RUN, model: true },
-      idLength: { value: "No limit modelled", basis: "unknown", model: null },
-      cancellation: { value: "No per-event cancellation modelled", basis: "unknown", model: null },
-      invoiceClose: { value: "Grace period set in the invoicing settings", basis: "account", note: "The profile uses 0; set lateArrivalGraceSeconds to yours.", model: 0 },
-      lateEvents: { value: "In neither: closed periods are read from the invoiced fees, which are fixed when the invoice is finalized", basis: "source", ref: "getlago/lago-api @ 1833318 (app/queries/past_usage_query.rb, invoices/refresh_draft_service.rb)", model: "not_counted" },
-      reads: { value: "Customer usage (past_usage is built from invoiced fees, and the report says so), invoices, and plans (for drift and import); GET only, live needs --allow-live-read", basis: "verified", note: `Run against ${LAGO_RUN.split(",")[0]}; readers checked against getlago/lago-api @ 1833318.` }
+      dedupeKey: { value: "transaction_id per subscription; a repeat gets 422 value_already_exist and the first value is kept; the same ID on another subscription counts", basis: "verified", checked: "2026-12-01", doc: "docs/open-source-verification.md", note: `${LAGO_RUN}. With Lago's ClickHouse event store the latest copy replaces the earlier one instead; the profile does not model that.` },
+      identifierScope: { value: "transaction_id is unique per subscription, whatever the billable metric: the same ID on a second metric of one subscription gets 422 and is not counted", basis: "verified", checked: "2026-12-09", doc: "docs/open-source-verification.md", note: "Lago v1.57.0 run locally, 2026-12-09 (docs/open-source-verification.md).", model: false, modelGap: "The lago profile compares identifiers within each meter: two metrics of one subscription sharing a transaction_id are not modelled as a drop." },
+      dedupeWindow: { value: "Forever (Postgres event store)", basis: "verified", checked: "2026-12-01", doc: "docs/open-source-verification.md", note: LAGO_RUN, model: null },
+      maxAge: { value: "No limit documented; an event from 2020 was accepted", basis: "verified", checked: "2026-12-01", doc: "docs/open-source-verification.md", note: LAGO_RUN, model: 3650 },
+      futureSkew: { value: "No limit documented; an event 7 days ahead was accepted", basis: "verified", checked: "2026-12-01", doc: "docs/open-source-verification.md", note: LAGO_RUN, model: 365 * 24 * 60 },
+      batch: { value: "One bad event refuses the whole batch (422)", basis: "verified", checked: "2026-12-01", doc: "docs/open-source-verification.md", note: `${LAGO_RUN}. The model also refuses a batch that holds a repeated transaction_id beside new events: that follows from this rule and the 422 a repeat gets, and was not run as one request.`, model: true },
+      negatives: { value: "Accepted and subtracted; decimals summed", basis: "verified", checked: "2026-12-01", doc: "docs/open-source-verification.md", note: LAGO_RUN, model: true },
+      idLength: { value: "No limit found: a 100,000-character transaction_id was accepted and counted", basis: "verified", checked: "2026-12-09", doc: "docs/open-source-verification.md", note: "Lago v1.57.0 run locally, 2026-12-09 (docs/open-source-verification.md). The code has no length check either (getlago/lago-api @ 4ebd4f0, app/models/event.rb).", model: null },
+      cancellation: { value: "None: a sent event cannot be changed or deleted (DELETE, PUT and PATCH on an event give 404). Correct it with a new event; a negative one subtracts", basis: "verified", checked: "2026-12-09", doc: "docs/open-source-verification.md", note: `Lago v1.57.0 run locally, 2026-12-09 (docs/open-source-verification.md). Lago's guide says the same for the Postgres event store ("Use a new transaction_id to correct an event"); with the ClickHouse store, an event sent again with the same transaction_id and timestamp replaces the first.`, ref: "https://getlago.com/docs/guide/events/ingesting-usage", model: null },
+      invoiceClose: { value: "Invoices stay in draft for the grace period: a number of days set on the billing entity or the customer (a premium feature)", basis: "account", checked: "2026-12-09", note: "The profile uses 0, which is what the Lago run locally had; set lateArrivalGraceSeconds to yours.", ref: "https://getlago.com/docs/guide/invoicing/invoicing-settings/grace-period", model: 0 },
+      lateEvents: { value: "In neither: accepted (200), but the finalized invoice, past_usage and the open period's usage all stay as they were. Closed periods are read from the invoiced fees, which are fixed when the invoice is finalized", basis: "verified", checked: "2026-12-09", doc: "docs/open-source-verification.md", note: "Lago v1.57.0 run locally, 2026-12-09 (docs/open-source-verification.md): an event dated inside a monthly period that Lago's clock had billed, and another after a subscription was ended. Lago's guide adds that a late event for a recurring metric affects the next cycle; only a sum metric was run.", ref: "getlago/lago-api @ 1833318 (app/queries/past_usage_query.rb, invoices/refresh_draft_service.rb)", model: "not_counted" },
+      reads: { value: "Customer usage (past_usage is built from invoiced fees, and the report says so), invoices, and plans (for drift and import); GET only, live needs --allow-live-read", basis: "verified", checked: "2026-12-03", doc: "docs/open-source-verification.md", note: `Run against ${LAGO_RUN.split(",")[0]}; readers checked against getlago/lago-api @ 1833318.` }
     }
   },
   {
@@ -31035,16 +31324,17 @@ var PROVIDER_MATRIX = [
     label: "Orb",
     modelled: true,
     facts: {
-      dedupeKey: { value: "Exactly one event per idempotency_key", basis: "docs", ref: "https://docs.withorb.com/api-reference/event/ingest-events" },
-      dedupeWindow: { value: "How long keys are remembered is not documented; the model never forgets them", basis: "unknown", model: null },
-      maxAge: { value: "Backfills only within the account's grace period", basis: "account", note: "The profile uses 3650 days; set maxEventAgeDays to yours.", model: 3650 },
-      futureSkew: { value: "At most 5 minutes ahead", basis: "docs", ref: "https://docs.withorb.com/api-reference/event/ingest-events", model: 5 },
-      batch: { value: "Not modelled as all-or-nothing", basis: "unknown", model: false },
-      negatives: { value: "Not documented; the model refuses them", basis: "unknown", model: false },
-      idLength: { value: "No limit modelled", basis: "unknown", model: null },
-      cancellation: { value: "No per-event cancellation modelled", basis: "unknown", model: null },
-      invoiceClose: { value: "Grace period for late events set per account", basis: "account", note: "The profile uses 0; set lateArrivalGraceSeconds to yours.", model: 0 },
-      lateEvents: { value: "Refused at ingest: events older than the account's grace period fail validation", basis: "docs", note: "So never late in Billconcile's sense; set maxEventAgeDays to your grace to model the refusal.", ref: "https://docs.withorb.com/api-reference/event/ingest-events", model: "not_counted" },
+      dedupeKey: { value: "One event per idempotency_key", basis: "docs", checked: "2026-12-09", note: 'The page says "exactly one" in one place and "at most one" in another. A request holding one key twice with different bodies is refused whole (read 2026-12-09).', ref: "https://docs.withorb.com/api-reference/event/ingest-events" },
+      identifierScope: { value: "One event per idempotency_key, with no per-metric qualifier", basis: "docs", checked: "2026-12-09", note: 'The ingest page says both "exactly one" and "at most one" event per key (read 2026-12-09); neither limits it to a metric.', ref: "https://docs.withorb.com/api-reference/event/ingest-events", model: false, modelGap: "The orb profile compares identifiers within each meter." },
+      dedupeWindow: { value: `At least the account's grace period: duplicates are "never processed within the account grace period". Older events are refused anyway, so the model never forgets a key`, basis: "docs", checked: "2026-12-09", note: "No longer period is documented.", ref: "https://docs.withorb.com/events-and-metrics/event-ingestion", model: null },
+      maxAge: { value: "Up to 12 hours old as documented: the grace period for reporting events, set account-wide. Older events fail validation and need a backfill", basis: "docs", checked: "2026-12-09", note: "Set maxEventAgeDays to your account's grace period (0.5 for 12 hours) to model the refusal.", ref: "https://docs.withorb.com/events-and-metrics/reporting-errors", model: 3650, modelGap: "The orb profile does not refuse old events (it allows 3650 days). The corrections pack does tell them apart: an event older than the grace period (12 hours, or your maxEventAgeDays) is written to backfill.jsonl as an Orb backfill, not to be sent again the normal way." },
+      futureSkew: { value: "At most 5 minutes ahead", basis: "docs", checked: "2026-12-09", ref: "https://docs.withorb.com/api-reference/event/ingest-events", model: 5 },
+      batch: { value: "Not documented; not modelled as all-or-nothing", basis: "unknown", checked: "2026-12-09", note: "A request with a failing event gets a 4xx that lists the failures, and a failed event can be sent again with its key; the page does not say whether the valid events of that request were kept (read 2026-12-09). Up to 500 events per request by default.", ref: "https://docs.withorb.com/api-reference/event/ingest-events", model: false },
+      negatives: { value: "Accepted: a numeric property may be anything from -9223372036854775808 to 9223372036854775807. Modelled as subtracted", basis: "docs", checked: "2026-12-09", note: "How a metric treats a negative value is not stated; a sum is modelled as adding it.", ref: "https://docs.withorb.com/events-and-metrics/event-ingestion", model: true },
+      idLength: { value: "No limit documented; none modelled", basis: "unknown", checked: "2026-12-09", note: "The ingest reference gives idempotency_key a minimum of 1 character and no maximum (read 2026-12-09).", ref: "https://docs.withorb.com/api-reference/event/ingest-events", model: null },
+      cancellation: { value: "Deprecating an event stops billing it and amending one replaces it, for events in the current billing period or the grace period of the one before; never once the period is invoiced. By default 100 of each per customer in 100 days", basis: "docs", checked: "2026-12-09", ref: "https://docs.withorb.com/api-reference/event/deprecate-event", model: null, modelGap: "The orb profile has no cancellation window in hours. Recovery advice offers deprecating a duplicate until the period's invoice is issued, and amending an event counted with the wrong quantity; the 100-per-customer limit is not counted." },
+      invoiceClose: { value: "Usage invoices are issued after a grace period, 12 hours after the period ends by default; changed through Orb support. An issued invoice does not change", basis: "docs", checked: "2026-12-09", note: "Set lateArrivalGraceSeconds if yours differs.", ref: "https://docs.withorb.com/invoicing/invoice-issuance", model: 12 * 3600 },
+      lateEvents: { value: "Refused at ingest: events older than the account's grace period fail validation", basis: "docs", checked: "2026-12-09", note: "So never late in Billconcile's sense; set maxEventAgeDays to your grace period to model the refusal. A backfill can still add them, which the profile does not model.", ref: "https://docs.withorb.com/api-reference/event/ingest-events", model: "not_counted" },
       reads: { value: "Billable metric usage and invoices; GET only, live needs --allow-live-read", basis: "docs", note: "Built from Orb's official SDK; not run against Orb (closed source)." }
     }
   },
@@ -31054,6 +31344,7 @@ var PROVIDER_MATRIX = [
     modelled: true,
     facts: {
       dedupeKey: { value: "id together with source (namespace-source-id); a duplicate still gets 204 and is dropped silently", basis: "source", ref: `${OPENMETER_SRC} (openmeter/dedupe/dedupe.go)` },
+      identifierScope: { value: "The dedupe key is namespace, source and id, not the event type: events of two meters from one source share identifiers", basis: "source", ref: `${OPENMETER_SRC} (openmeter/dedupe/dedupe.go)`, model: false, modelGap: "The openmeter profile compares identifiers within each meter." },
       dedupeWindow: { value: "24 hours (Redis deduplicator default). Self-hosted ships with deduplication off: set dedupeWindowHours: 0", basis: "source", ref: `${OPENMETER_SRC} (app/config/sink.go)`, model: 24 },
       maxAge: { value: "No limit at ingest", basis: "source", ref: OPENMETER_SRC, model: 3650 },
       futureSkew: { value: "No limit at ingest", basis: "source", ref: OPENMETER_SRC, model: 365 * 24 * 60 },
@@ -31072,6 +31363,7 @@ var PROVIDER_MATRIX = [
     modelled: true,
     facts: {
       dedupeKey: { value: "external_id per organization; an event without external_id is never deduplicated", basis: "source", ref: `${POLAR_SRC} (models/event.py, event/repository.py)` },
+      identifierScope: { value: "external_id is unique per organization, across meters", basis: "source", ref: `${POLAR_SRC} (models/event.py, event/repository.py)`, model: false, modelGap: "The polar profile compares identifiers within each meter." },
       dedupeWindow: { value: "Forever (a unique index)", basis: "source", ref: POLAR_SRC, model: null },
       maxAge: { value: "No limit", basis: "source", ref: POLAR_SRC, model: 3650 },
       futureSkew: { value: "5 seconds ahead of Polar's clock", basis: "source", ref: `${POLAR_SRC} (event/schemas.py)`, model: 5 / 60 },
@@ -31106,6 +31398,50 @@ var PROVIDER_MATRIX = [
     }
   }
 ];
+var RECORDER_REPLIES = {
+  stripe: {
+    refuses: 'HTTP 400 for an identifier Stripe already holds ("An event already exists with identifier \u2026"), a timestamp more than 35 days old, more than 5 minutes ahead or not in whole unix seconds, and an identifier over 100 characters; with a scenario file (--config) also for an event name that is none of its meters and for a missing or non-numeric value',
+    accepts: "Without a scenario file: any event name and value (the recorder does not know your meters)",
+    notSimulated: "An unknown customer (Stripe: 404) and a payload without the customer key (400), because the recorder does not know your customers; more than 10 payload keys (400); the v2 meter event stream and v2 meter events (the recorder answers 404); rate limits other than the ones you inject",
+    basis: "verified",
+    note: "Statuses and the two quoted messages as measured in test mode (docs/stripe-verification.md, 2026-12-09); the wording of the other messages is Billconcile's. That a timestamp must be whole unix seconds (an ISO-8601 string is refused) is from Stripe's API reference and was not measured. Replaying a request by Idempotency-Key follows Stripe's documentation of idempotent requests and was not measured for meter events."
+  },
+  metronome: {
+    refuses: "HTTP 400 for the whole request when one event is more than 34 days old or more than 24 hours ahead, has no transaction_id or one over 128 characters, or the body is not a bare array",
+    accepts: "A repeated transaction_id (200; Metronome drops it), an unknown customer_id or event_type (Metronome matches events to customers and metrics afterwards)",
+    notSimulated: "The exact wording of Metronome's error body; requests over 100 events",
+    basis: "verified",
+    note: "The age, future and length limits and the accepted repeat are as measured in a Metronome sandbox (docs/metronome-verification.md, 2026-12-09). The 400 for a missing transaction_id and for a body that is not an array follows Metronome's API reference, where both are required, and was not measured."
+  },
+  lago: {
+    refuses: "HTTP 422 for the whole request when a transaction_id repeats one the subscription already has (value_already_exist) or a timestamp is not unix seconds (invalid_format)",
+    accepts: "An unknown subscription or billable metric and a non-numeric value (200; Lago never bills them)",
+    notSimulated: "A Lago set up with the ClickHouse event store, which does not refuse repeats; anything about customers, subscriptions or plans",
+    basis: "verified",
+    note: "As a Lago v1.57.0 run locally answered (docs/open-source-verification.md, 2026-12-01); Lago Cloud was not measured. A batch holding a repeat beside new events was not run as one request: its refusal follows from the two measured rules."
+  },
+  orb: {
+    refuses: "HTTP 400 listing each failing event under validation_failed: a timestamp more than 5 minutes ahead or a missing idempotency_key",
+    accepts: "A repeated idempotency_key (200; counted once), an event outside the grace period (Orb's limit is set per account)",
+    notSimulated: "Whether Orb keeps the valid events of a request it answers 400 (not documented; the recorder and the model keep them); debug mode; the backfill API",
+    basis: "docs",
+    note: "From Orb's documentation only: no reply here was measured against Orb."
+  },
+  openmeter: {
+    refuses: "Nothing: every request is answered 204",
+    accepts: "Duplicates and malformed events (OpenMeter answers 204 and drops them afterwards)",
+    notSimulated: "The 400 OpenMeter gives a request that does not parse as CloudEvents",
+    basis: "source",
+    note: `Read in ${OPENMETER_SRC}; not run.`
+  },
+  polar: {
+    refuses: "HTTP 422 for the whole request when a timestamp is more than 5 seconds ahead, has no time zone, or the body has no events list",
+    accepts: 'A repeated external_id (200, counted under "duplicates"), an unknown customer',
+    notSimulated: "Polar's other validation rules (metadata limits, customer lookups)",
+    basis: "source",
+    note: `Read in ${POLAR_SRC}; not run.`
+  }
+};
 
 // ../core/dist/node.js
 var import_node_fs = require("node:fs");
@@ -31147,8 +31483,11 @@ function loadBaseline(path) {
   return parseBaseline(raw, path);
 }
 
-// ../core/dist/merge-plans.js
+// ../core/dist/provenance.js
 var import_yaml2 = __toESM(require_dist(), 1);
+
+// ../core/dist/merge-plans.js
+var import_yaml3 = __toESM(require_dist(), 1);
 
 // src/comment.ts
 var MAX_BODY = 65e3;

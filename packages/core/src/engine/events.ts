@@ -64,6 +64,11 @@ interface Matching {
   lateNotInvoiced: Map<string, Draft[]>;
   /** Events missing from the send log and dated after its end: potential until the provider's count shows them missing. */
   afterLog: Map<string, Draft[]>;
+  /**
+   * Events missing from the send log inside the time it covers. Confirmed on the log's word; where the provider's
+   * count or an invoice is read, it must show the shortfall too, or the gap is in the log and not in the billing.
+   */
+  absentFromLog: Map<string, Draft[]>;
   /** Late events the provider bills on the next invoice: not lost, so not findings. */
   billedNext: number;
 }
@@ -87,7 +92,7 @@ export function matchEvents(ctx: EngineContext, ledgerRows: AppUsageRecord[]) {
   const { input, aggregation, warnings, notChecked } = ctx;
   const explained = new Map<string, Decimal>(); // units of (ledger − billed) explained per customer, by event-level findings
   const lateMode: LateMode = input.rules?.lateEvents ?? 'not_counted';
-  const totalsOnly = { explained, modelTotals: new Map<string, Decimal>(), modelDropped: new Map<string, Draft[]>(), lateNotInvoiced: new Map<string, Draft[]>(), afterLog: new Map<string, Draft[]>(), eventLevel: false };
+  const totalsOnly = { explained, modelTotals: new Map<string, Decimal>(), modelDropped: new Map<string, Draft[]>(), lateNotInvoiced: new Map<string, Draft[]>(), afterLog: new Map<string, Draft[]>(), absentFromLog: new Map<string, Draft[]>(), eventLevel: false };
   if (!input.submitted) return totalsOnly;
 
   const usageEvents = input.submitted.filter((e) => e.status !== 'adjustment');
@@ -125,7 +130,7 @@ export function matchEvents(ctx: EngineContext, ledgerRows: AppUsageRecord[]) {
   const m: Matching = {
     ctx, lateMode, window: sendLogWindow(ctx, usageEvents), strays, consumed: new Set(), countedFor: new Set(),
     explain: (customer, u) => explained.set(customer, (explained.get(customer) ?? new D(0)).plus(u)),
-    modelDropped: totalsOnly.modelDropped, lateNotInvoiced: totalsOnly.lateNotInvoiced, afterLog: totalsOnly.afterLog, billedNext: 0,
+    modelDropped: totalsOnly.modelDropped, lateNotInvoiced: totalsOnly.lateNotInvoiced, afterLog: totalsOnly.afterLog, absentFromLog: totalsOnly.absentFromLog, billedNext: 0,
   };
   warnAboutEventsAfterTheLog(m, withId, sentIds);
 
@@ -155,7 +160,7 @@ export function matchEvents(ctx: EngineContext, ledgerRows: AppUsageRecord[]) {
     const n = m.billedNext;
     notChecked.push(`${n} ${n === 1 ? 'event' : 'events'} reached ${providerWord(input.rules?.provider)} after this period's invoice: it bills ${n === 1 ? 'it' : 'them'} on the next invoice, so ${n === 1 ? 'it is' : 'they are'} not reported as lost. Check the next invoice.`);
   }
-  return { explained, modelTotals, modelDropped: m.modelDropped, lateNotInvoiced: m.lateNotInvoiced, afterLog: m.afterLog, eventLevel: true };
+  return { explained, modelTotals, modelDropped: m.modelDropped, lateNotInvoiced: m.lateNotInvoiced, afterLog: m.afterLog, absentFromLog: m.absentFromLog, eventLevel: true };
 }
 
 /** The model's view of layer 3: what the provider would count from what was sent. */
@@ -289,6 +294,7 @@ function neverSent(m: Matching, rows: AppUsageRecord[]): void {
     };
     drafts.push(d);
     if (pastLog) pushTo(m.afterLog, cust, d);
+    else if (!undated) pushTo(m.absentFromLog, cust, d);
     m.explain(cust, one);
   }
 }

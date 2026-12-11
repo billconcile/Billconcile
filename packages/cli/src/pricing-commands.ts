@@ -1,14 +1,14 @@
 /**
- * `billconcile drift` and `billconcile import` for any provider with a price reader: Stripe (the `stripe drift` and
- * `stripe import` commands, unchanged), Metronome (rate cards) and Lago (plans). Read-only: every request is a GET or
- * one of Metronome's named pricing queries.
+ * `billconcile drift` and `billconcile import` for any provider with a price reader: Stripe, Metronome (rate cards)
+ * and Lago (plans). These are the one spelling; `billconcile stripe drift` and `stripe import` stay as aliases and run
+ * the same code. Read-only: every request is a GET or one of Metronome's named pricing queries.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import type { Command } from 'commander';
 import { ConfigError, formatDrift, providerName, loadTestFile, mergePlans, type DriftResult } from '@billconcile/core';
 import { checkMetronomeDrift, importMetronomePlan } from '@billconcile/metronome';
 import { checkLagoDrift, importLagoPlan } from '@billconcile/providers';
-import { checkStripeDrift } from '@billconcile/stripe';
+import { checkStripeDrift, importStripePlans, mergeImport, parseImportArg, StripeImportError, type ImportSpec, type PayloadKeys } from '@billconcile/stripe';
 import { makeMetronomeClient, makeStripeClient } from './assure.js';
 import { PROVIDERS } from './providers.js';
 import { EXIT, type Io, nowOf } from './io.js';
@@ -35,36 +35,22 @@ export function registerPricingCommands(program: Command, io: Io, defaultConfig:
     .option('--at <iso>', 'Metronome: the rates in force at this time (default: now)')
     .option('--json', 'print the result as JSON')
     .option('--allow-live-read', 'consent to read a live account, read-only (Stripe needs a restricted rk_live_ key)')
-    .action(async (path: string, opts: { from?: string; plan?: string[]; at?: string; json?: boolean; allowLiveRead?: boolean }) => {
-      const file = loadTestFile(path, { recordingsOptional: true });
-      for (const p of opts.plan ?? []) if (!(p in file.plans)) throw new ConfigError(`Unknown plan "${p}". Defined plans: ${Object.keys(file.plans).join(', ')}`);
-      const provider = providerOf(opts.from, file);
-      const plans = opts.plan ? { plans: opts.plan } : {};
-      let result: DriftResult;
-      try {
-        if (provider === 'stripe') result = await checkStripeDrift(makeStripeClient(io, Boolean(opts.allowLiveRead)), file, plans);
-        else if (provider === 'metronome') result = await checkMetronomeDrift(metronome(io, Boolean(opts.allowLiveRead)), file, { at: opts.at ?? nowOf(io).toISOString(), ...plans });
-        else result = await checkLagoDrift(lago(io, Boolean(opts.allowLiveRead)), file, plans);
-      } catch (err) {
-        if (err instanceof Error && /^No plan is linked/.test(err.message)) throw new ConfigError(err.message);
-        throw err;
-      }
-      io.stdout(opts.json ? `${JSON.stringify(result, null, 2)}\n` : formatDrift(result, providerName(provider)));
-      setCode(result.ok ? EXIT.ok : EXIT.failed);
-    });
+    .action(async (path: string, opts: DriftOptions) => { setCode(await runDrift(path, opts, io)); });
 
   program
     .command('import')
-    .description('Write plans into the config from Metronome rate cards or Lago plans (Stripe: `billconcile stripe import`). Read-only against the provider')
-    .argument('[file]', 'config to write the plans into', defaultConfig)
-    .requiredOption('--from <provider>', 'metronome or lago')
-    .requiredOption('--plan <name=ref...>', 'Metronome: name=<rate card id>:<product id>. Lago: name=<plan code>[:<billable metric code>]')
+    .description('Write plans into the config from Stripe prices, Metronome rate cards or Lago plans. Read-only against the provider')
+    .argument('[file]', 'config to write the plans into (Stripe: created if missing)', defaultConfig)
+    .requiredOption('--from <provider>', PRICE_PROVIDERS.join(', '))
+    .requiredOption('--plan <name=ref...>', 'Stripe: name=price_... or name=<lookup key>. Metronome: name=<rate card id>:<product id>. Lago: name=<plan code>[:<billable metric code>]')
+    .option('--base-price <name=price...>', 'Stripe: the flat recurring price charging a plan\'s base fee, name=price_...')
     .option('--at <iso>', 'Metronome: the rates in force at this time (default: now)')
     .option('--dry-run', 'print the resulting file instead of writing it')
-    .option('--allow-live-read', 'consent to read a live account, read-only')
-    .action(async (path: string, opts: { from: string; plan: string[]; at?: string; dryRun?: boolean; allowLiveRead?: boolean }) => {
-      if (opts.from === 'stripe') throw new ConfigError('For Stripe, use `billconcile stripe import --plan name=price_...`');
-      if (opts.from !== 'metronome' && opts.from !== 'lago') throw new ConfigError('--from must be metronome or lago');
+    .option('--allow-live-read', 'consent to read a live account, read-only (Stripe needs a restricted rk_live_ key)')
+    .action(async (path: string, opts: { from: string; plan: string[]; basePrice?: string[]; at?: string; dryRun?: boolean; allowLiveRead?: boolean }) => {
+      if (opts.from === 'stripe') { await importFromStripe(path, opts, io); return; }
+      if (opts.basePrice) throw new ConfigError('--base-price is for Stripe only');
+      if (opts.from !== 'metronome' && opts.from !== 'lago') throw new ConfigError(`--from must be one of ${PRICE_PROVIDERS.join(', ')}`);
       if (!existsSync(path)) throw new ConfigError(`There is no ${path} here. Create one with \`npx billconcile init\` first.`);
       const imported: Record<string, Record<string, unknown>> = {};
       for (const arg of opts.plan) {
@@ -88,4 +74,59 @@ export function registerPricingCommands(program: Command, io: Io, defaultConfig:
       else writeFileSync(path, r.text);
       io.stderr(`${r.changes.join('\n')}\n${opts.dryRun ? '(dry run: nothing written)' : `Wrote ${path}.`} Check it with \`billconcile drift --from ${opts.from}\`.\n`);
     });
+}
+
+export interface DriftOptions { from?: string; plan?: string[]; at?: string; json?: boolean; allowLiveRead?: boolean }
+
+/** `billconcile drift` (and its alias `billconcile stripe drift`): resolves to the exit code. */
+export async function runDrift(path: string, opts: DriftOptions, io: Io): Promise<number> {
+  // A Stripe meter's payload keys can be set per eventsFile; drift checks each meter with the keys the files use.
+  const payloadKeys: PayloadKeys[] = [];
+  const file = loadTestFile(path, {
+    recordingsOptional: true,
+    onEventsFile: (spec) => {
+      const keys = { customerKey: spec.customerKey ?? 'stripe_customer_id', valueKey: spec.valueKey ?? 'value', source: `eventsFile ${spec.path}` };
+      if (!payloadKeys.some((k) => k.customerKey === keys.customerKey && k.valueKey === keys.valueKey)) payloadKeys.push(keys);
+    },
+  });
+  for (const p of opts.plan ?? []) if (!(p in file.plans)) throw new ConfigError(`Unknown plan "${p}". Defined plans: ${Object.keys(file.plans).join(', ')}`);
+  const provider = providerOf(opts.from, file);
+  const plans = opts.plan ? { plans: opts.plan } : {};
+  let result: DriftResult;
+  try {
+    if (provider === 'stripe') result = await checkStripeDrift(makeStripeClient(io, Boolean(opts.allowLiveRead)), file, { payloadKeys, ...plans });
+    else if (provider === 'metronome') result = await checkMetronomeDrift(metronome(io, Boolean(opts.allowLiveRead)), file, { at: opts.at ?? nowOf(io).toISOString(), ...plans });
+    else result = await checkLagoDrift(lago(io, Boolean(opts.allowLiveRead)), file, plans);
+  } catch (err) {
+    if (err instanceof Error && /No plan is linked/.test(err.message)) throw new ConfigError(err.message);
+    throw err;
+  }
+  io.stdout(opts.json ? `${JSON.stringify(result, null, 2)}\n` : formatDrift(result, providerName(provider)));
+  return result.ok ? EXIT.ok : EXIT.failed;
+}
+
+/** `billconcile import --from stripe` (and its alias `billconcile stripe import`): creates the file if it is missing. */
+export async function importFromStripe(file: string, opts: { plan: string[]; basePrice?: string[]; dryRun?: boolean; allowLiveRead?: boolean }, io: Io): Promise<void> {
+  const specs: ImportSpec[] = opts.plan.map((a) => { const { plan, ref } = parseImportArg(a, '--plan'); return { plan, ...ref }; });
+  for (const a of opts.basePrice ?? []) {
+    const { plan, ref } = parseImportArg(a, '--base-price');
+    const spec = specs.find((s) => s.plan === plan);
+    if (!spec) throw new StripeImportError(`--base-price ${plan}: no --plan ${plan}=...`);
+    if (!ref.price) throw new StripeImportError(`--base-price ${plan}: give the price ID (price_...)`);
+    spec.basePrice = ref.price;
+  }
+  const client = makeStripeClient(io, Boolean(opts.allowLiveRead));
+  const existing = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+  const imported = await importStripePlans(client, specs);
+  const merged = mergeImport(existing, imported, file);
+  if (opts.dryRun) {
+    io.stdout(merged.text);
+    io.stderr(`${merged.changes.join('\n')}\n(dry run: ${file} not written)\n`);
+    return;
+  }
+  writeFileSync(file, merged.text);
+  io.stdout(`${merged.changes.join('\n')}\n`);
+  io.stdout(existing === undefined
+    ? `\nNext: run your app's tests under billconcile record --config ${file} and assert what each customer should owe (POST /__billconcile/expect), or add scenarios to the file.\n`
+    : `\nReview the change, then run billconcile run ${file}: scenarios that expected the old prices will now fail.\n`);
 }

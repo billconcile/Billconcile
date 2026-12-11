@@ -21,7 +21,11 @@ export const SESSION_COOKIE = 'bc_session';
 export const PAGE_SIZE = 50;
 
 /** scripts: the page runs /static/passkey.js, so its Content-Security-Policy allows scripts from this origin. */
-export type Env = { Variables: { user: SessionUser | null; session: string | null; sessionInfo: SessionInfo | null; requestId: string; scripts?: boolean } };
+export type Env = { Variables: {
+  user: SessionUser | null; session: string | null; sessionInfo: SessionInfo | null; requestId: string; scripts?: boolean;
+  /** A limit counted per organization (app.ts, classifyRequest), still to be counted: orgAccess does, once access is known. */
+  orgLimit?: 'scan';
+} };
 
 /** A path on this hub to return to after signing in, or null: organization pages and the Account page only, no scheme, host or `//`. */
 export function safeNext(p: string | undefined | null): string | null {
@@ -99,6 +103,14 @@ export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
     if (!m) throw new HubError('No such organization', 404);
     await enforceSignInRules(c, m);
     if (ROLE_RANK[m.role] < ROLE_RANK[min]) throw new HubError(`This needs the ${min} role`, 403);
+    // A limit shared by the whole organization (scans) is counted here, after the membership and role checks, never
+    // from the path alone: someone outside the organization, or without the role, cannot use up its allowance.
+    const pending = c.get('orgLimit');
+    if (pending) {
+      c.set('orgLimit', undefined);
+      const r = await limiters[pending].hit(`org:${m.orgId}`, now());
+      if (!r.allowed) throw new TooManyRequests(r.retryAfterS);
+    }
     return { user, m, memberships };
   };
 
@@ -132,7 +144,11 @@ export function makeHubContext(app: Hono<Env>, cfg: HubConfig) {
     }
     // "Single sign-on only" while the plan no longer includes it: passkey or single sign-on, so nobody is locked out.
     const rules = { ...m, signInPolicy: effectivePolicy(m.signInPolicy, ssoAllowed(m)) };
-    if (!meetsPolicy(rules, info)) throw new SignInRequired(m.orgId, m.orgName, rules.signInPolicy as 'passkey' | 'sso', m.role === 'owner', ssoAllowed(m));
+    if (!meetsPolicy(rules, info)) {
+      // Used a passkey that this organization has not approved: say so, or the person would just use it again.
+      const awaitingApproval = info.passkeyAt !== null && info.passkey !== null && !passkeyCounts(m.orgId, info);
+      throw new SignInRequired(m.orgId, m.orgName, rules.signInPolicy as 'passkey' | 'sso', m.role === 'owner', ssoAllowed(m), awaitingApproval);
+    }
   };
 
   /** The project's materiality threshold in minor units (0: fold nothing). */
@@ -178,7 +194,7 @@ export class NeedsConfirmation extends Error {
 
 /** The organization requires a stronger sign-in than this session's. */
 export class SignInRequired extends Error {
-  constructor(readonly orgId: string, readonly orgName: string, readonly policy: 'passkey' | 'sso', readonly owner: boolean, readonly ssoIncluded = true) { super('sign-in required'); }
+  constructor(readonly orgId: string, readonly orgName: string, readonly policy: 'passkey' | 'sso', readonly owner: boolean, readonly ssoIncluded = true, readonly awaitingApproval = false) { super('sign-in required'); }
 }
 
 /**
@@ -186,13 +202,21 @@ export class SignInRequired extends Error {
  *   any: every session; passkey: a passkey, or this organization's single sign-on; sso: this organization's single
  *   sign-on, or for owners a passkey (so a broken identity provider cannot lock the organization out).
  */
-export function meetsPolicy(m: Pick<Membership, 'orgId' | 'role' | 'signInPolicy'>, s: Pick<SessionInfo, 'method' | 'ssoOrgId' | 'passkeyAt'>): boolean {
+export function meetsPolicy(m: Pick<Membership, 'orgId' | 'role' | 'signInPolicy'>, s: Pick<SessionInfo, 'method' | 'ssoOrgId' | 'passkeyAt' | 'passkey'>): boolean {
   const sso = s.method === 'sso' && s.ssoOrgId === m.orgId;
-  // Using a passkey in this session (signing in with one, or "Use my passkey"); adding one does not count.
-  const passkey = s.passkeyAt !== null;
+  const passkey = passkeyCounts(m.orgId, s);
   if (m.signInPolicy === 'passkey') return sso || passkey;
   if (m.signInPolicy === 'sso') return sso || (m.role === 'owner' && passkey);
   return true;
+}
+
+/**
+ * Whether this session used a passkey that counts for the organization: using one (signing in with it, or "Use my
+ * passkey"), never only adding one; and a passkey this organization approved (migration 038),
+ * because adding one needs only an email confirmation: whoever holds the mailbox could add their own.
+ */
+export function passkeyCounts(orgId: string, s: Pick<SessionInfo, 'passkeyAt' | 'passkey'>): boolean {
+  return s.passkeyAt !== null && s.passkey?.approvedFor.includes(orgId) === true;
 }
 
 /** The client's address for rate limits: the proxy's header only when a trusted proxy sets it. */

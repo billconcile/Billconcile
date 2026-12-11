@@ -159,7 +159,13 @@ describe('billconcile init', () => {
       expect(text).toContain('customers: { file: customers.csv }');
       expect(text).toContain('usage: metronome');
       expect(r.out).toContain('npx billconcile ledger check');
-      // It parses: assure gets as far as the missing export.
+      // The values init leaves for a person are refused by line, so a made-up price never prices a real run.
+      const refused = await cli(['assure']);
+      expect(refused.code).toBe(2);
+      expect(refused.err).toMatch(/line 4: eventName: your_event_name/);
+      expect(refused.err).toMatch(/line \d+: usage: \{ type: per_unit, unitPrice: "0\.01" \}/);
+      // Filled in, it parses: assure gets as far as the missing export.
+      writeFileSync('billconcile.yml', text.replace('your_event_name', 'tokens_used').replace(/\s*# PLACEHOLDER[^\n]*/g, ''));
       const run = await cli(['assure']);
       expect(run.err).toMatch(/exports\/usage\.csv/);
       expect((await cli(['init'])).code).toBe(2); // will not overwrite

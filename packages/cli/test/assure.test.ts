@@ -246,7 +246,7 @@ describe('billconcile assure with Metronome (read-only)', () => {
       ['cus_bolt', 'pricing', 'confirmed', '-120.00'], ['cus_cove', 'delayed_usage', 'confirmed', '200.00'],
     ]);
     expect(report.customers.every((c) => c.plan === 'growth')).toBe(true);
-    expect(requests.every((q) => q.startsWith('GET ') || q === 'POST /v1/usage')).toBe(true);
+    expect(requests.every((q) => q.startsWith('GET ') || q === 'POST /v1/usage' || q === 'POST /v2/contracts/list')).toBe(true);
     expect(r.out).not.toContain(TOKEN);
   });
 });

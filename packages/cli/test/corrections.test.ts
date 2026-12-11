@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -70,7 +70,8 @@ describe('assure --corrections', () => {
   it('writes each provider\'s own ingest shape, and leaves Lago to do by hand', async () => {
     const shapes: Record<string, unknown> = {};
     for (const p of ['metronome', 'orb', 'polar', 'openmeter']) {
-      const dir = openPeriod(p);
+      // Orb with a 30-day grace period set on the meter: the six-day-old event is still sent the normal way.
+      const dir = openPeriod(p, p === 'orb' ? ', maxEventAgeDays: 30' : '');
       await cli(['assure', '-c', join(dir, 'billconcile.yml'), '--quantity-property', 'requests'], '2026-02-10T09:00:00Z');
       shapes[p] = (JSON.parse(readFileSync(join(dir, 'out/resend.jsonl'), 'utf8')) as { body: unknown }).body;
       expect(readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8')).toContain('all 1 would be billed');
@@ -79,20 +80,76 @@ describe('assure --corrections', () => {
     expect(shapes.orb).toEqual({ events: [{ idempotency_key: 'evt_2', external_customer_id: 'acme', event_name: 'api_requests', timestamp: '2026-02-04T10:00:00Z', properties: { requests: '500' } }] });
     expect(shapes.polar).toEqual({ events: [{ name: 'api_requests', external_customer_id: 'acme', external_id: 'evt_2', timestamp: '2026-02-04T10:00:00Z', metadata: { requests: '500' } }] });
     expect(shapes.openmeter).toMatchObject({ specversion: '1.0', id: 'evt_2', source: 'billconcile-corrections', subject: 'acme', data: { requests: '500' } });
+    // Each provider's own files are written for that provider only.
+    const metronome = openPeriod('metronome');
+    await cli(['assure', '-c', join(metronome, 'billconcile.yml'), '--quantity-property', 'requests'], '2026-02-10T09:00:00Z');
+    expect(JSON.parse(readFileSync(join(metronome, 'out/preview.jsonl'), 'utf8'))).toEqual({
+      provider: 'metronome', customer: 'acme', customer_id_sent: 'acme', findings: [expect.stringMatching(/^disc_/)],
+      body: { mode: 'merge', events: [{ transaction_id: 'evt_2', event_type: 'api_requests', timestamp: '2026-02-04T10:00:00Z', properties: { requests: '500' } }] },
+    });
+    expect(readFileSync(join(metronome, 'out/CORRECTIONS.md'), 'utf8')).toMatch(/## Price it first in Metronome: 1 preview request[\s\S]*## Metronome's own tools/);
+    expect(existsSync(join(metronome, 'out/backfill.jsonl'))).toBe(false);
+    const polar = openPeriod('polar');
+    await cli(['assure', '-c', join(polar, 'billconcile.yml')], '2026-02-10T09:00:00Z');
+    expect(['backfill.jsonl', 'amend.jsonl', 'preview.jsonl'].filter((f) => existsSync(join(polar, 'out', f)))).toEqual([]);
     const lago = openPeriod('lago');
     await cli(['assure', '-c', join(lago, 'billconcile.yml')], '2026-02-10T09:00:00Z');
     expect(readFileSync(join(lago, 'out/resend.jsonl'), 'utf8')).toBe('');
     expect(readFileSync(join(lago, 'out/CORRECTIONS.md'), 'utf8')).toMatch(/## By hand: 1[\s\S]*Lago needs the subscription/);
   });
 
+  it('Orb: an event older than the grace period is written as a backfill, not to be sent the normal way', async () => {
+    // evt_2 happened on Feb 4; on Feb 10 it is far older than Orb's 12 hours, so normal ingest would refuse it.
+    const dir = openPeriod('orb');
+    const r = await cli(['assure', '-c', join(dir, 'billconcile.yml'), '--quantity-property', 'requests'], '2026-02-10T09:00:00Z');
+    expect(r.err).toMatch(/Corrections pack: .*CORRECTIONS\.md \(1 correction, 0 by hand, 0 to confirm first; nothing was sent\)/);
+    expect(readFileSync(join(dir, 'out/resend.jsonl'), 'utf8')).toBe('');
+    expect(JSON.parse(readFileSync(join(dir, 'out/backfill.jsonl'), 'utf8'))).toEqual({
+      provider: 'orb', customer: 'acme', findings: [expect.stringMatching(/^disc_/)],
+      create: { timeframe_start: '2026-02-04T10:00:00Z', timeframe_end: '2026-02-04T10:00:01Z', external_customer_id: 'acme', replace_existing_events: false },
+      ingest: [{ events: [{ idempotency_key: 'evt_2', external_customer_id: 'acme', event_name: 'api_requests', timestamp: '2026-02-04T10:00:00Z', properties: { requests: '500' } }] }],
+    });
+    expect(readFileSync(join(dir, 'out/amend.jsonl'), 'utf8')).toBe('');
+    const md = readFileSync(join(dir, 'out/CORRECTIONS.md'), 'utf8');
+    expect(md).toContain('## Backfill in Orb: 1 event in 1 backfill (1 finding, 50.00 USD)');
+    // Orb issues the invoice 12 hours after the period ends: the backfill has to be closed by then.
+    expect(md).toContain('**Close each before 2026-03-01 12:00 UTC**');
+    expect(md).toContain("## Orb's own tools");
+    expect(md).not.toContain('Checked against');
+    // On the day itself the event is inside the grace period and is sent the normal way.
+    const fresh = openPeriod('orb');
+    await cli(['assure', '-c', join(fresh, 'billconcile.yml')], '2026-02-04T18:00:00Z');
+    expect(readFileSync(join(fresh, 'out/backfill.jsonl'), 'utf8')).toBe('');
+    expect(JSON.parse(readFileSync(join(fresh, 'out/resend.jsonl'), 'utf8'))).toMatchObject({ provider: 'orb', body: { events: [{ idempotency_key: 'evt_2' }] } });
+  });
+
+  it('Orb: with the account\'s grace period stated on the meter, an older event is still a backfill, not a charge by hand', async () => {
+    // maxEventAgeDays: 0.5 is Orb's documented 12 hours, set as the provider matrix advises. The age limit ends normal
+    // ingestion only: the event is six days old, the period is open, and a backfill still puts it on the invoice.
+    const dir = openPeriod('orb', ', maxEventAgeDays: 0.5');
+    await cli(['assure', '-c', join(dir, 'billconcile.yml'), '--quantity-property', 'requests', '-o', join(dir, 'report.json')], '2026-02-10T09:00:00Z');
+    expect(readFileSync(join(dir, 'out/resend.jsonl'), 'utf8')).toBe('');
+    expect(readFileSync(join(dir, 'out/charges.csv'), 'utf8')).not.toContain('evt_2');
+    expect(JSON.parse(readFileSync(join(dir, 'out/backfill.jsonl'), 'utf8'))).toMatchObject({ provider: 'orb', create: { replace_existing_events: false }, ingest: [{ events: [{ idempotency_key: 'evt_2' }] }] });
+    const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as { discrepancies: { recovery?: { action: string; text: string; deadline?: string } }[] };
+    const recovery = report.discrepancies.find((d) => d.recovery?.action === 'resend')!.recovery!;
+    expect(recovery.text).toMatch(/^Send it in an Orb backfill, closed by 2026-03-01 12:00 UTC/);
+    expect(recovery.deadline).toBe('2026-03-01T12:00:00Z');
+    // Once Orb has issued the invoice, a backfill no longer reaches it: by hand.
+    const late = openPeriod('orb', ', maxEventAgeDays: 0.5');
+    await cli(['assure', '-c', join(late, 'billconcile.yml')], '2026-03-02T09:00:00Z');
+    expect(readFileSync(join(late, 'out/backfill.jsonl'), 'utf8')).toBe('');
+    expect(readFileSync(join(late, 'out/charges.csv'), 'utf8')).toContain('evt_2');
+  });
+
   it('without a meter profile, shapes corrections for the provider the run reads from, not Stripe', async () => {
-    // Orb: profile removed, invoices read from Orb. The resend line is Orb's ingest shape.
+    // Orb: profile removed, invoices read from Orb. The event is written in Orb's ingest shape, into a backfill.
     const orb = openPeriod('orb');
     writeFileSync(join(orb, 'billconcile.yml'), readFileSync(join(orb, 'billconcile.yml'), 'utf8').replace(', profile: orb', ''));
     const r = await cli(['assure', '-c', join(orb, 'billconcile.yml'), '--invoices-from', 'orb', '--allow-live-read'], '2026-02-10T09:00:00Z', { env: { ORB_API_KEY: 'orb_key' }, providerFetch: noInvoices });
     expect(r.err).toContain('Reading Orb data');
-    expect(JSON.parse(readFileSync(join(orb, 'out/resend.jsonl'), 'utf8'))).toMatchObject({ provider: 'orb', body: { events: [{ idempotency_key: 'evt_2', external_customer_id: 'acme' }] } });
-    expect(readFileSync(join(orb, 'out/CORRECTIONS.md'), 'utf8')).toContain("Checked against orb's rules");
+    expect(JSON.parse(readFileSync(join(orb, 'out/backfill.jsonl'), 'utf8'))).toMatchObject({ provider: 'orb', ingest: [{ events: [{ idempotency_key: 'evt_2', external_customer_id: 'acme' }] }] });
+    expect(readFileSync(join(orb, 'out/CORRECTIONS.md'), 'utf8')).toContain('## Backfill in Orb: 1 event in 1 backfill');
 
     // Chargebee and 3scale have no profile at all, and take usage per subscription or application: by hand.
     const cb = openPeriod('stripe');

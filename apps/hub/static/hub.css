@@ -458,10 +458,7 @@ section.trend > p { margin: 0 0 12px; }
 .close-head h1 { margin: 0; }
 .close-head form.inline { margin: 0; }
 
-/* ---------- Settings and Connect: long pages, in sections ---------- */
-.at-settings main > h2 { margin-top: 44px; padding-top: 32px; border-top: 1px solid var(--rule); }
-.at-settings main > h1 + h2 { margin-top: 0; padding-top: 0; border-top: 0; }
-.at-settings main > p.muted { font-size: 0.8438rem; }
+/* ---------- Settings, the audit log and Connect ---------- */
 .at-settings td { vertical-align: middle; }
 .at-audit td:nth-child(2) { white-space: nowrap; }
 .at-audit td.mono { min-width: 11rem; overflow-wrap: anywhere; }
@@ -510,7 +507,7 @@ section.trend > p { margin: 0 0 12px; }
 main > p.status-line { max-width: none; }
 
 /* The key figures: one strip of numbers with their definitions, not a wall of cards. */
-dl.figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 var(--s6); background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-lg); }
+dl.figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 var(--s6); background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-lg); }
 dl.figures .figure { min-width: 0; padding: 14px 18px 16px; }
 dl.figures .figure + .figure { border-left: 1px solid var(--rule); }
 dl.figures dt { font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
@@ -604,9 +601,6 @@ section.try { max-width: 52rem; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 0 var(--s4); }
 
 @media (max-width: 1100px) {
-  dl.figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  dl.figures .figure:nth-child(3) { border-left: 0; }
-  dl.figures .figure:nth-child(n + 3) { border-top: 1px solid var(--rule); }
   .split { grid-template-columns: minmax(0, 1fr); }
   ol.priority li { grid-template-columns: minmax(0, 1fr) 10rem; }
   .pr-next { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 4px 8px; }
@@ -678,9 +672,6 @@ th.num a.sort { flex-direction: row-reverse; }
 .list-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); margin: 0 0 var(--s4); }
 .list-foot p { margin: 0; }
 nav.pager { display: flex; gap: var(--s2); }
-details.bulk-box { margin: 0 0 var(--s4); }
-details.bulk-box > summary { font-weight: 500; color: var(--carbon); }
-details.bulk-box .bulk { margin-top: var(--s2); }
 section.cause.single { margin-bottom: var(--s4); }
 section.cause.single h2 { margin: 0 0 4px; font-size: 0.9375rem; }
 
@@ -745,7 +736,8 @@ details.recovered-fields[open] { display: flex; flex-direction: column; gap: 6px
   .issue-side { position: static; }
 }
 
-/* ---------- Narrow screens: the sidebar becomes a bar, the navigation a row that scrolls ---------- */
+/* ---------- Narrow screens: the sidebar becomes a bar. Its navigation is a menu (see "The menu" below); where a
+   browser has no popovers it stays this row that scrolls ---------- */
 @media (max-width: 900px) {
   body.app { display: block; }
   body.app > .top { position: static; height: auto; overflow: visible; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px 0; border-right: 0; border-bottom: 1px solid var(--rule); }
@@ -919,6 +911,173 @@ dl.head-facts dd { margin-top: 4px; }
   td { padding: 10px 12px; }
 }
 
+/* ==========================================================================================================
+   Review changes (2026-12-11): the overview's figures in two strips, Settings as pages of cards, a menu on narrow
+   screens, the decision next to the recommended action there, grouped columns in wide tables, a bar for deciding
+   several issues, and one disclosure mark.
+   ========================================================================================================== */
+
+/* ---- Disclosures: one mark, drawn, instead of each browser's triangle ---- */
+details > summary { list-style: none; display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 8px; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 0 1px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: -45deg; transition: rotate 0.15s; }
+details[open] > summary::before { rotate: 45deg; }
+details > summary:hover { color: var(--ink); }
+details > summary.danger-text:hover { color: var(--fail); }
+form.search details.more > summary { width: auto; }
+form.search details.more > summary::before { content: none; }
+details.how { margin: var(--s3) 0; font-size: 0.8438rem; }
+details.how > summary { color: var(--carbon); font-weight: 500; }
+details.how > summary:hover { color: var(--carbon-deep); }
+details.how > ul, details.how > p { margin: var(--s2) 0 0; max-width: 76ch; color: var(--ink-2); }
+details.how > ul { padding-left: 20px; }
+details.how li { margin: 4px 0; }
+
+/* ---- Overview: three figures that carry the page, then the quieter ones in a smaller strip ---- */
+dl.figures:has(+ dl.figures.minor) { margin-bottom: var(--s3); }
+dl.figures.minor { background: color-mix(in srgb, var(--sunken) 45%, var(--surface)); box-shadow: none; }
+dl.figures.minor .figure { padding: 12px 20px 13px; }
+dl.figures.minor dd { gap: 3px; }
+dl.figures.minor .figure-value { font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; }
+dl.figures.minor small { font-size: 0.7813rem; }
+/* A figure with nothing in it steps back. */
+.figure.zero .figure-value, .figure-value.none { color: var(--muted); font-weight: 500; }
+.figure-value.none { font-size: 1.25rem; }
+.page-head .sub.since { margin-top: 2px; }
+.split.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.split.even > :only-child { grid-column: 1 / -1; }
+.split.even figure.trend { margin: 0; max-width: none; }
+@media (max-width: 1100px) {
+  .figure-value { font-size: 1.375rem; }
+  .split.even { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- Settings: one subject to a card ---- */
+.card { margin: 0 0 var(--s4); padding: 20px 22px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+section.card > h2, section.card > h2:first-child { margin: 0 0 6px; font-size: 1rem; }
+.card > h3 { margin: var(--s5) 0 6px; font-size: 0.875rem; }
+.card-intro, .card > h2 + p.muted, .card > p.muted { margin: 0 0 var(--s4); max-width: 76ch; color: var(--muted); font-size: 0.8438rem; }
+.card > :last-child, .card > form:last-child { margin-bottom: 0; }
+.card .scroll { box-shadow: none; }
+.card > form.inline { margin: var(--s3) 0; }
+.card > p { max-width: 76ch; }
+.card ul.muted { margin: 0 0 var(--s3); padding-left: 20px; font-size: 0.8438rem; max-width: 76ch; }
+ul.plain-list { list-style: none; margin: 0 0 var(--s3); padding: 0; }
+ul.plain-list li { margin: 0; padding: 8px 0; border-top: 1px solid var(--rule); }
+ul.plain-list li:first-child { border-top: 0; padding-top: 0; }
+dl.roles { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px var(--s4); margin: var(--s4) 0; font-size: 0.8438rem; max-width: 76ch; }
+dl.roles > div { display: contents; }
+dl.roles dt { font-weight: 600; color: var(--ink-2); }
+dl.roles dd { margin: 0; color: var(--muted); }
+dl.switches { margin: 0 0 var(--s3); max-width: 30rem; }
+dl.switches > div { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 8px 0; border-top: 1px solid var(--rule); }
+dl.switches > div:first-child { border-top: 0; padding-top: 0; }
+dl.switches dt { font-weight: 500; color: var(--ink-2); }
+dl.switches dd { margin: 0; }
+dl.switches form.inline { margin: 0; }
+/* A small button in a table cell or beside a switch is a button, quieter than the page's main one. */
+td .btn.ghost, dl.switches .btn.ghost { min-height: 28px; padding: 0 10px; font-size: 0.8125rem; }
+
+/* ---- Close: the sign-off is a panel, like every other place a decision is recorded ---- */
+.panel.signoff { max-width: 34rem; margin-bottom: var(--s4); }
+.panel.signoff .stack > button { align-self: flex-start; }
+
+/* A scrolling table holds its own visually hidden labels, so one scrolled out of view cannot widen the page. */
+.scroll { position: relative; }
+/* The breadcrumb's last entry shortens to the screen. */
+.trail li { min-width: 0; max-width: 100%; }
+.trail [aria-current] { min-width: 0; }
+.card > p.empty-note { max-width: none; }
+details + p.small.no-print { margin-top: var(--s3); }
+
+/* ---- Wide tables: columns under group headings, the first one staying in view ---- */
+table.grouped { font-size: 0.8125rem; }
+table.grouped th, table.grouped td { padding-inline: 10px; }
+table.grouped tr.groups > * { border-bottom: 0; padding-bottom: 0; background: color-mix(in srgb, var(--sunken) 40%, var(--surface)); }
+table.grouped tr.groups th { color: var(--ink-2); }
+table.grouped tr.groups th, table.grouped .g { border-left: 1px solid var(--rule); }
+table.grouped th.wrap { white-space: normal; min-width: 6.9rem; vertical-align: bottom; }
+table.grouped th a.sort { align-items: flex-end; }
+table.grouped thead tr:last-child th { vertical-align: bottom; }
+table.grouped th:first-child, table.grouped td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--rule); }
+table.grouped thead th:first-child, table.grouped thead td:first-child { background: color-mix(in srgb, var(--sunken) 40%, var(--surface)); }
+table.grouped tbody tr:hover td:first-child { background: color-mix(in srgb, var(--carbon-soft) 28%, var(--surface)); }
+/* A shadow at the right edge while there is more to scroll to; it is covered once the last column is in view. */
+.scroll.wide {
+  background:
+    linear-gradient(270deg, var(--surface) 40%, transparent) right / 44px 100% no-repeat local,
+    linear-gradient(270deg, color-mix(in srgb, var(--ink) 14%, transparent), transparent) right / 14px 100% no-repeat scroll,
+    var(--surface);
+}
+@media (max-width: 640px) {
+  table.grouped td:first-child { white-space: normal; max-width: 9.5rem; overflow-wrap: anywhere; }
+}
+
+/* ---- Deciding several issues: a bar that appears once one is ticked ---- */
+.bulk-bar {
+  display: none; position: sticky; bottom: var(--s3); z-index: 5; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4);
+  margin: 0 0 var(--s4); padding: 12px 16px; background: var(--surface); border: 1px solid var(--carbon-line); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
+}
+.bulk-bar .inline { flex: 1 1 24rem; margin: 0; }
+.bulk-bar input[name="note"] { flex: 1 1 12rem; }
+.bulk-bar details.recovered-fields { flex: 1 0 100%; }
+form:has(td.pick input:checked) .bulk-bar { display: flex; }
+form:has(td.pick input:checked) .bulk-hint { display: none; }
+/* Without :has() the bar cannot follow the ticks, so it is always there. */
+@supports not selector(:has(*)) {
+  .bulk-bar { display: flex; position: static; }
+  .bulk-hint { display: none; }
+}
+
+/* ---- The menu: on a narrow screen the navigation and the account open from a button ---- */
+.menu { display: contents; }
+.menu-btn, .menu-head { display: none; }
+@media (max-width: 900px) {
+  @supports selector(:popover-open) {
+    body.app > .top { padding-bottom: 12px; }
+    .menu-btn {
+      display: inline-flex; order: 2; margin-left: auto; gap: 7px; background: var(--surface); color: var(--ink);
+      border-color: var(--rule-strong); box-shadow: 0 1px 1px rgba(15, 23, 66, 0.05);
+    }
+    .menu-btn:hover { background: color-mix(in srgb, var(--sunken) 55%, var(--surface)); }
+    .menu { display: none; }
+    .menu:popover-open {
+      display: flex; flex-direction: column; gap: var(--s3); position: fixed; inset: 0 0 0 auto; width: min(21rem, 88vw); height: 100dvh; max-height: none;
+      margin: 0; padding: 14px 14px 18px; overflow-y: auto; border: 0; border-left: 1px solid var(--rule); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-3);
+    }
+    .menu::backdrop { background: color-mix(in srgb, var(--ink) 42%, transparent); }
+    .menu-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 0 10px; font-weight: 600; }
+    .menu nav.main { order: 0; flex: none; flex-direction: column; gap: 2px; margin: 0; padding: 0; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+    .menu .nav-label { display: block; padding: 12px 10px 4px; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+    .menu .nav-label:first-child { padding-top: 0; }
+    .menu .nav-item { flex: none; padding: 10px; border-radius: var(--radius); }
+    .menu .nav-item svg { display: block; }
+    .menu .nav-item:hover { background: var(--sunken); }
+    .menu .nav-item.current { background: var(--carbon-soft); box-shadow: none; }
+    .app .menu .who { order: 0; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: auto 0 0; padding: 14px 10px 0; border-top: 1px solid var(--rule); }
+    .app .menu .who a { flex: 1 1 60%; max-width: none; }
+    .menu .who button[formaction] { display: inline; }
+  }
+}
+
+/* Tabs wrap on a narrow screen: a row that scrolls hides the last ones with nothing to say they are there. */
+@media (max-width: 900px) {
+  nav.tabs ul { flex-wrap: wrap; overflow: visible; row-gap: 0; }
+}
+
+/* ---- One issue on a narrow screen: the decision follows the recommended action, the rest of the story after ---- */
+@media (max-width: 1100px) {
+  .issue-layout { display: flex; flex-direction: column; gap: 0; reading-flow: flex-visual; }
+  .issue-main, .issue-side { display: contents; }
+  .issue-main > * { order: 4; }
+  .issue-side > * { order: 5; margin-top: var(--s4); }
+  .issue-main > section.what { order: 1; }
+  .issue-main > section.next { order: 2; }
+  .issue-side > .panel.decide { order: 3; margin-top: var(--s5); }
+  .issue-main > section.what > h2 { margin-top: 0; }
+  .issue-main > section.what ~ * > h2, .issue-main > details { margin-top: var(--s6); }
+}
+
 /* ---------- Paper: pages people file print without navigation, forms or buttons ---------- */
 @media print {
   :root {
@@ -932,6 +1091,8 @@ dl.head-facts dd { margin-top: 4px; }
   body, body.app, body.plain { display: block; background: #fff; color: #000; font-size: 11pt; }
   main.wrap, .plain main.wrap { max-width: none; padding: 0; }
   .tile, .path, .trend, tr, .coverage li { break-inside: avoid; }
+  table.grouped th:first-child, table.grouped td:first-child { position: static; box-shadow: none; }
+  .scroll.wide { background: none; }
   h2, h3 { break-after: avoid; }
   .scroll { overflow: visible; }
   /* A sheet of paper is narrower than a screen and cannot scroll: wide tables tighten up, and headings may wrap. */
@@ -956,3 +1117,6 @@ dl.head-facts dd { margin-top: 4px; }
   .coverage .cov-mark { position: static; margin-right: 6px; }
 }
 @page { margin: 16mm 14mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9pt; } }
+
+/* A finding as ticket text: selectable, never edited. */
+textarea.ticket { width: 100%; font-size: 0.75rem; line-height: 1.45; resize: vertical; margin-top: 8px; }

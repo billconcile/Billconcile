@@ -31,7 +31,7 @@ function dec(value: DecimalInput, field: string): Dec {
   }
   // A whole number past 2^53 - 1 has already lost digits by the time it is a JavaScript number (9007199254740993
   // arrives as ...992): it cannot be told from its neighbours, so it is refused. A decimal string is exact at any size.
-  if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+  if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
     throw new PricingError(`${field} is ${value}, a whole number too large to be exact as a number (above ${Number.MAX_SAFE_INTEGER}): pass the exact value as a decimal string`);
   }
   if (typeof value === 'string' && !/^-?\d+(\.\d+)?$/.test(value.trim())) {
@@ -60,11 +60,12 @@ function parseTiers(tiers: Tier[], field: string): ParsedTier[] {
   tiers.forEach((t, i) => {
     const name = `${field}[${i}]`;
     const isLast = i === tiers.length - 1;
+    let upTo: Dec | null = null;
     if (t.upTo === 'inf') {
       if (!isLast) throw new PricingError(`${name}.upTo is 'inf' but it is not the last tier`);
     } else {
       if (isLast) throw new PricingError(`${name}: the last tier must have upTo: 'inf'`);
-      const upTo = nonNegative(t.upTo, `${name}.upTo`);
+      upTo = nonNegative(t.upTo, `${name}.upTo`);
       if (prev !== null && !upTo.greaterThan(prev)) {
         throw new PricingError(`${name}.upTo (${upTo.toString()}) must be greater than the previous tier's (${prev.toString()})`);
       }
@@ -74,7 +75,7 @@ function parseTiers(tiers: Tier[], field: string): ParsedTier[] {
       throw new PricingError(`${name} needs a unitPrice, a flatFee, or both`);
     }
     parsed.push({
-      upTo: t.upTo === 'inf' ? null : dec(t.upTo, `${name}.upTo`),
+      upTo,
       unitPrice: nonNegative(t.unitPrice, `${name}.unitPrice`),
       flatFee: nonNegative(t.flatFee, `${name}.flatFee`),
     });
@@ -92,7 +93,8 @@ function assertSafeMinor(minor: Dec, what: string): void {
   }
 }
 
-function roundingConst(mode: RoundingMode): DecimalBase.Rounding {
+/** Half-up unless the plan asks for half-even (banker's rounding). */
+function roundingConst(mode: RoundingMode | undefined): DecimalBase.Rounding {
   return mode === 'half_even' ? D.ROUND_HALF_EVEN : D.ROUND_HALF_UP;
 }
 
@@ -117,6 +119,41 @@ function invariant(ok: boolean, what: string): void {
   if (!ok) throw new PricingError(`Pricing invariant broken: ${what}. This is a bug in the pricing engine; report it with the plan and the usage.`);
 }
 
+/** What the invariants are checked against: the invoice's lines and the quantities behind them. */
+export interface InvariantState {
+  lines: InvoiceLine[];
+  totalMinor: Dec;
+  subtotalMinor: Dec;
+  appliedMinor: Dec;
+  minorFactor: Dec;
+  credits: Dec;
+  creditsRemaining: Dec;
+  totalUsage: Dec;
+  capped: Dec;
+  overLimit: Dec;
+  included: Dec;
+  includedUsed: Dec;
+  billable: Dec;
+}
+
+/**
+ * The invariants, checked on every invoice (docs/pricing-engine.md, "Invariants"). Amounts are compared in minor
+ * units, the unit every line is rounded to. Exported for its tests only (not from the package index): no valid input
+ * breaks an invariant, so the checks themselves can only be tested by handing them a broken state.
+ */
+export function checkInvariants(s: InvariantState): void {
+  const sumMinor = (ls: InvoiceLine[]): Dec => ls.reduce((acc, l) => acc.plus(l.amountMinor), new D(0));
+  invariant(s.lines.every((l) => Number.isInteger(l.amountMinor)), 'every line is a whole number of minor units');
+  invariant(sumMinor(s.lines).equals(s.totalMinor), 'total equals the sum of the lines (credit included)');
+  invariant(sumMinor(s.lines.filter((l) => l.kind !== 'credit')).equals(s.subtotalMinor), 'subtotal equals the sum of the lines before credit');
+  invariant(s.lines.every((l) => (l.kind === 'credit' ? l.amountMinor < 0 : l.amountMinor >= 0)), 'only the credit line is negative');
+  invariant(!s.totalMinor.isNegative(), 'total is never negative');
+  invariant(s.appliedMinor.dividedBy(s.minorFactor).lessThanOrEqualTo(s.credits) && !s.creditsRemaining.isNegative(), 'credit applied never exceeds the credit available');
+  invariant(s.capped.lessThanOrEqualTo(s.totalUsage) && !s.overLimit.isNegative(), 'cappedUsage ≤ totalUsage');
+  invariant(s.billable.lessThanOrEqualTo(s.capped) && s.includedUsed.lessThanOrEqualTo(s.included), 'billableUnits ≤ cappedUsage, and the allowance used ≤ the allowance');
+  invariant(s.billable.plus(s.includedUsed).plus(s.overLimit).equals(s.totalUsage), 'billable + allowance used + over the cap = total usage');
+}
+
 /**
  * Calculate the expected invoice for one billing period.
  *
@@ -137,7 +174,7 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
   if (!/^[a-z]{3}$/.test(model.currency)) {
     throw new PricingError(`currency must be a lowercase ISO code like "usd", got "${model.currency}"`);
   }
-  const rounding = roundingConst(model.rounding ?? 'half_up');
+  const rounding = roundingConst(model.rounding);
   const minorFactor = new D(10).pow(digits);
 
   const totalUsage = nonNegative(input.usage, 'usage');
@@ -210,8 +247,9 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
     }
     case 'graduated': {
       const tiers = parseTiers(usage.tiers, 'usage.tiers');
-      let lower = new D(0);
       tiers.forEach((t, i) => {
+        // A tier starts where the one before it ends; only the last tier is unbounded, so that bound is never null.
+        const lower = i === 0 ? new D(0) : tiers[i - 1]!.upTo!;
         const top = t.upTo === null ? billable : D.min(billable, t.upTo);
         const units = D.max(top.minus(lower), 0);
         if (units.greaterThan(0)) {
@@ -223,7 +261,6 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
           );
           if (!t.flatFee.isZero()) addLine('tier_flat_fee', `Tier ${i + 1} flat fee`, t.flatFee, { tier: i + 1 });
         }
-        if (t.upTo !== null) lower = t.upTo;
       });
       break;
     }
@@ -273,17 +310,7 @@ export function calculateInvoice(model: PricingModel, input: CalculationInput): 
   const toMajor = (minor: Dec): string => minor.dividedBy(minorFactor).toFixed(digits);
   const creditsRemaining = credits.minus(appliedMinor.dividedBy(minorFactor));
 
-  // Invariants, checked on every invoice (docs/pricing-engine.md, "Invariants"). Amounts are compared in minor units,
-  // the unit every line is rounded to.
-  invariant(lines.every((l) => Number.isInteger(l.amountMinor)), 'every line is a whole number of minor units');
-  invariant(sumMinor(lines).equals(totalMinor), 'total equals the sum of the lines (credit included)');
-  invariant(sumMinor(lines.filter((l) => l.kind !== 'credit')).equals(subtotalMinor), 'subtotal equals the sum of the lines before credit');
-  invariant(lines.every((l) => (l.kind === 'credit' ? l.amountMinor < 0 : l.amountMinor >= 0)), 'only the credit line is negative');
-  invariant(!totalMinor.isNegative(), 'total is never negative');
-  invariant(appliedMinor.dividedBy(minorFactor).lessThanOrEqualTo(credits) && !creditsRemaining.isNegative(), 'credit applied never exceeds the credit available');
-  invariant(capped.lessThanOrEqualTo(totalUsage) && !overLimit.isNegative(), 'cappedUsage ≤ totalUsage');
-  invariant(billable.lessThanOrEqualTo(capped) && includedUsed.lessThanOrEqualTo(included), 'billableUnits ≤ cappedUsage, and the allowance used ≤ the allowance');
-  invariant(billable.plus(includedUsed).plus(overLimit).equals(totalUsage), 'billable + allowance used + over the cap = total usage');
+  checkInvariants({ lines, totalMinor, subtotalMinor, appliedMinor, minorFactor, credits, creditsRemaining, totalUsage, capped, overLimit, included, includedUsed, billable });
 
   return {
     currency: model.currency,

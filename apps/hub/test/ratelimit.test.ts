@@ -26,11 +26,29 @@ describe('sign-in limits across hub processes', () => {
 
 // ---------------------------------------------------------------- API, export, scan and settings limits
 
-import { RATE_LIMIT_DEFAULTS, WindowLimiter, parseRateLimits, type RateLimits } from '../src/ratelimit.js';
+import { makeLimiters, RATE_LIMIT_DEFAULTS, WindowLimiter, parseRateLimits, type RateLimits } from '../src/ratelimit.js';
 import { classifyRequest } from '../src/app.js';
 import { startHub } from './helpers.js';
 
 const tight = (over: Partial<RateLimits>): RateLimits => ({ ...RATE_LIMIT_DEFAULTS, ...over });
+
+describe('purging sign-in hits', () => {
+  it('keeps them as long as the longest configured window, so a limit over several days still counts them', async () => {
+    const db = await createPgliteDb();
+    await migrate(db);
+    const week = tight({ SIGNIN_EMAIL_DAY: { max: 2, windowMs: 7 * 86_400_000 } });
+    const perWeek = makeLimiters(db, week).perEmailDay;
+    const t0 = Date.UTC(2026, 0, 1);
+    expect(await perWeek.allow('a@example.com', new Date(t0))).toBe(true);
+    expect(await perWeek.allow('a@example.com', new Date(t0 + 3_600_000))).toBe(true);
+    // Two days on, the daily purge runs: the hits are inside the week, so they stay and the limit holds.
+    expect(await purgeRateLimits(db, new Date(t0 + 2 * 86_400_000), undefined, week)).toBe(0);
+    expect(await perWeek.allow('a@example.com', new Date(t0 + 2 * 86_400_000))).toBe(false);
+    // Past the week they go.
+    expect(await purgeRateLimits(db, new Date(t0 + 8 * 86_400_000), undefined, week)).toBe(2);
+    await db.close();
+  }, 60_000);
+});
 
 describe('the sliding-window counter', () => {
   it('allows the limit, refuses past it, and waiting for a window boundary does not reset the count', async () => {
@@ -96,12 +114,19 @@ describe('API limits', () => {
     await hub.db.close();
   }, 120_000);
 
-  it('repeated invalid tokens from one address are refused for a while, valid ones included', async () => {
+  it('repeated invalid tokens from one address get 429 for a while; a valid token from that address still works', async () => {
     const hub = await startHub({ rateLimits: tight({ API_AUTH_FAILURES: { max: 5, windowMs: 15 * 60_000 } }) });
     const a = await (await new hub.Browser().signIn('owner@fail.test')).setUp('Fail');
     for (let i = 0; i < 5; i++) expect((await hub.api(`bck_${String(i).repeat(43)}`, '/api/v1/runs')).status).toBe(401);
-    expect((await hub.api(`bck_${'9'.repeat(43)}`, '/api/v1/runs')).status).toBe(429);
-    expect((await hub.api(a.token, '/api/v1/runs')).status).toBe(429);
+    const refused = await hub.api(`bck_${'9'.repeat(43)}`, '/api/v1/runs');
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get('Retry-After'))).toBeGreaterThan(0);
+    // No token at all is a failure too.
+    expect((await hub.app.request('http://hub.test/api/v1/runs')).status).toBe(429);
+    // Clients behind one address (an office, a CI provider) are not locked out by someone else's broken job.
+    expect((await hub.api(a.token, '/api/v1/runs')).status).toBe(200);
+    // And the address stays refused for wrong tokens: refused attempts count.
+    expect((await hub.api(`bck_${'8'.repeat(43)}`, '/api/v1/runs')).status).toBe(429);
     await hub.db.close();
   }, 120_000);
 
@@ -145,6 +170,35 @@ describe('limits for signed-in people', () => {
     expect(text).toContain('Too many requests');
     // Pages that are not exports are not affected.
     expect((await first.get(`${a.base}/discrepancies`)).res.status).toBe(200);
+    await hub.db.close();
+  }, 120_000);
+
+  it('an organization\'s scan allowance is used only by people who may start one there', async () => {
+    const hub = await startHub({ rateLimits: tight({ SCAN: { max: 2, windowMs: 3_600_000 } }) });
+    const admin = await new hub.Browser().signIn('admin@scan.test');
+    const a = await admin.setUp('Scans');
+    expect((await admin.post(`/o/${a.orgId}/settings/members`, { email: 'viewer@scan.test', role: 'viewer' })).res.status).toBe(303);
+    const viewer = await new hub.Browser().signIn('viewer@scan.test');
+    const outsider = await new hub.Browser().signIn('outsider@scan.test');
+    await outsider.setUp('Elsewhere');
+    // Refused, and not counted against the organization: someone outside it (404) and a member without the role (403).
+    for (let i = 0; i < 3; i++) {
+      expect((await outsider.post(`${a.base}/sample`, {})).res.status).toBe(404);
+      expect((await viewer.post(`${a.base}/sample`, {})).res.status).toBe(403);
+    }
+    const statuses = [];
+    for (let i = 0; i < 3; i++) statuses.push((await admin.post(`${a.base}/sample`, {})).res.status);
+    expect(statuses).toEqual([303, 303, 429]);
+    await hub.db.close();
+  }, 120_000);
+
+  it('refused attempts at a scan still count against the person making them', async () => {
+    const hub = await startHub({ rateLimits: tight({ WRITE: { max: 4, windowMs: 600_000 } }) });
+    const a = await (await new hub.Browser().signIn('admin@scan2.test')).setUp('Scans 2');
+    const outsider = await new hub.Browser().signIn('outsider@scan2.test');
+    const statuses = [];
+    for (let i = 0; i < 6; i++) statuses.push((await outsider.post(`${a.base}/sample`, {})).res.status);
+    expect(statuses).toEqual([404, 404, 404, 404, 429, 429]);
     await hub.db.close();
   }, 120_000);
 

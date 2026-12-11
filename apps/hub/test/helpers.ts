@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { onTestFinished } from 'vitest';
 import { createHubApp, type HubConfig } from '../src/app.js';
 import { randomBytes } from 'node:crypto';
 import { createPgliteDb, createPostgresDb, migrate, type Db } from '../src/db.js';
@@ -36,6 +37,17 @@ export async function testDatabaseUrl(): Promise<string | undefined> {
 /** A test hub; `opts.db` runs it on a database the test opened itself (the backup drill). */
 export async function startHub(extra: Partial<HubConfig> = {}, opts: { db?: Db } = {}) {
   const db: Db = opts.db ?? await testDb();
+  // A hub started inside a test closes its own database when the test ends: each in-memory Postgres holds well over
+  // 100 MB, and a file starting one per test would otherwise keep them all until the file ends (2.7 GB for
+  // account-security.test.ts, past a CI runner's memory limit). Hubs started in beforeAll, and databases passed in,
+  // are left to their owner.
+  if (!opts.db) {
+    try {
+      onTestFinished(async () => { await db.close().catch(() => undefined); });
+    } catch {
+      // Not inside a test (beforeAll): the hub lives for the whole file.
+    }
+  }
   await migrate(db);
   const mailer = new MemoryMailer();
   // As server.ts does: the Enterprise Edition is loaded only when WorkOS is configured.

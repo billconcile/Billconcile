@@ -43,6 +43,7 @@ describe('rule 3: no write-capable billing provider integration without review',
     'packages/metronome/src/client.ts': 'the Metronome client: refuses everything but GET and READ_ONLY_POSTS',
     'packages/metronome/src/pricing.ts': 'contract-pricing reads Metronome exposes as POST (in READ_ONLY_POSTS)',
     'packages/metronome/src/reconcile.ts': '/v1/usage queries (in READ_ONLY_POSTS)',
+    'packages/metronome/src/contracts.ts': '/v2/contracts/list, a contract read (in READ_ONLY_POSTS)',
     'packages/cli/src/hub-client.ts': 'uploads to the Billconcile hub the user configured, never to a billing provider',
     'packages/cli/src/assure.ts': 'uploads to the Billconcile hub (--upload), never to a billing provider',
     'packages/cli/src/stripe-commands.ts': 'uploads to the Billconcile hub (scan --upload), never to Stripe',
@@ -75,6 +76,8 @@ describe('rule 3: no write-capable billing provider integration without review',
     const routes = [...set.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
     expect(routes, 'adding a POST route to Metronome needs the rule 3 review: confirm in Metronome\'s docs that it only reads').toEqual([
       '/v1/contract-pricing/products/get', '/v1/contract-pricing/rate-cards/get', '/v1/contract-pricing/rate-cards/getRates', '/v1/usage', '/v1/usage/groups',
+      // Approved in writing by the owner, 2026-12-09: contract overrides, commits and credits for assure.
+      '/v2/contracts/list',
     ].sort());
   });
 

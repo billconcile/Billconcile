@@ -11,11 +11,12 @@
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
-import { createConfirmToken, normalizeEmail, recentlyConfirmed, SESSION_IDLE_MS, userForEmail, type SignInPolicy } from '../auth.js';
+import { CONFIRM_WINDOW_MS, createConfirmToken, normalizeEmail, recentlyConfirmed, SESSION_IDLE_MS, userForEmail, type SessionInfo, type SignInPolicy } from '../auth.js';
 import { AccountGoneError, deleteAccount, endSessionById, identityOwner, SoleOwnerError, IdentityTakenError, linkIdentity, listIdentities, listSessions, securityEvent, securityHistory, unlinkIdentity } from '../account.js';
 import { hashSecret, sha256 } from '../crypto.js';
 import { audit, HubError } from '../orgs.js';
-import { authenticationOptions, finishAuthentication, finishRegistration, listPasskeys, registrationOptions, removePasskey } from '../passkeys.js';
+import { errorText } from '../log.js';
+import { approvePasskey, memberPasskey, authenticationOptions, finishAuthentication, finishRegistration, listPasskeys, registrationOptions, removePasskey } from '../passkeys.js';
 import { authorizeUrl, finishOidc, OidcError, pkcePair, randomToken, type OidcProviderName } from '../oidc.js';
 import { accountPage, confirmPage } from '../views/account.js';
 import { clientAddress, localRedirect, meetsPolicy, safeNext, SESSION_COOKIE, type Env, type HubContext } from './shared.js';
@@ -45,7 +46,7 @@ export function registerAccountRoutes(h: HubContext): void {
       listSessions(db, user.userId, session, now(), SESSION_IDLE_MS), listPasskeys(db, user.userId), listIdentities(db, user.userId), securityHistory(db, user.userId),
     ]);
     c.set('scripts', true);
-    return page(c, { title: 'Your account', scripts: true }, accountPage({
+    return page(c, { title: 'Your account', scripts: true, trail: [{ href: '/', label: 'Workspace' }, { label: 'Your account' }] }, accountPage({
       email: user.email, csrf: csrfFor(session), methods, sessions, passkeys, identities, history, canAddPasskey: recentlyConfirmed(info, now()), ...extra,
     }));
   };
@@ -67,7 +68,10 @@ export function registerAccountRoutes(h: HubContext): void {
     const user = requireUser(c);
     requireConfirmed(c, '/account');
     const name = await removePasskey(db, user.userId, c.req.param('id'));
-    if (name) await securityEvent(db, user.userId, 'passkey_removed', { name }, now());
+    if (name) {
+      await securityEvent(db, user.userId, 'passkey_removed', { name }, now());
+      await passkeyMail(user.email, 'A passkey was removed from your Billconcile account', `The passkey "${name}" was removed from your Billconcile account.`);
+    }
     return c.redirect('/account', 303);
   });
 
@@ -153,9 +157,28 @@ export function registerAccountRoutes(h: HubContext): void {
     return { user, session };
   };
   /** A passkey used in an open session confirms it, and counts as a passkey sign-in (single sign-on stays single sign-on). */
-  // Using a passkey confirms the session and counts for a "passkey" rule (passkey_at). Adding one only confirms it:
-  // adding needs just an email confirmation, so it is no proof the person holds a passkey already registered.
-  const usedPasskey = (session: string) => db.system((tx) => tx.query("update sessions set confirmed_at = $2, passkey_at = $2, method = case when method = 'sso' then method else 'passkey' end where token_hash = $1", [hashSecret(session), now()]));
+  // Using a passkey confirms the session and records which passkey (passkey_at, passkey_id): it counts for a "passkey"
+  // rule when that organization approved that passkey (shared.ts, passkeyCounts). Adding one only confirms it.
+  const usedPasskey = (session: string, passkeyId: string) => db.system((tx) => tx.query("update sessions set confirmed_at = $2, passkey_at = $2, passkey_id = $3, method = case when method = 'sso' then method else 'passkey' end where token_hash = $1", [hashSecret(session), now(), passkeyId]));
+  /**
+   * The organizations a passkey added now is approved by. Adding one needs only an email confirmation, so on its own
+   * it proves nothing more than the mailbox. It keeps the approvals of a passkey used just now, and is approved by the
+   * organization whose single sign-on signed this session in.
+   */
+  const inheritedApprovals = (info: SessionInfo): string[] => {
+    const recent = info.passkey && info.passkeyAt && now().getTime() - info.passkeyAt.getTime() < CONFIRM_WINDOW_MS ? info.passkey : null;
+    const orgs = new Set(recent?.approvedFor ?? []);
+    if (info.method === 'sso' && info.ssoOrgId) orgs.add(info.ssoOrgId);
+    return [...orgs];
+  };
+  /** The person hears of every passkey added or removed: if it was not them, someone holds their mailbox or session. */
+  // The passkey is already added or removed when this is sent: a mail provider that is down must not turn that into
+  // an error page (the retry would then be told the passkey is already registered). Logged, and the change stays in
+  // the person's security history either way.
+  const passkeyMail = (to: string, subject: string, what: string) => cfg.mailer.send({
+    to, subject,
+    text: `${what}\n\nIf this was not you, someone may be able to read your email or use your session. Remove the passkey and sign out everywhere at ${cfg.baseUrl}/account, then secure your email account.`,
+  }).catch((err: Error) => log.error('passkey email failed', { error: errorText(err) }));
   const confirmedSession = (session: string) => db.system((tx) => tx.query('update sessions set confirmed_at = $2 where token_hash = $1', [hashSecret(session), now()]));
 
   app.post('/auth/passkey/options', passkeyJson(async (c, body) => {
@@ -173,19 +196,27 @@ export function registerAccountRoutes(h: HubContext): void {
     try { response = JSON.parse(body.response ?? ''); } catch { throw new HubError('That passkey response is not complete'); }
     if (!response || typeof response !== 'object') throw new HubError('That passkey response is not complete');
     if (purpose === 'signin') {
-      const { userId, next } = await finishAuthentication(db, rp, 'signin', response as AuthenticationResponseJSON, now());
-      await signInAs(h, c, userId, 'passkey');
+      const { userId, passkeyId, next } = await finishAuthentication(db, rp, 'signin', response as AuthenticationResponseJSON, now());
+      await signInAs(h, c, userId, 'passkey', { passkeyId });
       return { redirect: localRedirect(next) };
     }
     const { user, session } = signedInFor(c, purpose);
     if (purpose === 'register') {
-      const name = await finishRegistration(db, rp, user.userId, session, response as RegistrationResponseJSON, body.name ?? '', now());
+      const approvals = inheritedApprovals(c.get('sessionInfo')!);
+      const added = await finishRegistration(db, rp, user.userId, session, response as RegistrationResponseJSON, body.name ?? '', now());
+      for (const orgId of approvals) {
+        if (!(await memberPasskey(db, orgId, added.id))) continue;
+        await db.tenant(orgId, async (tx) => {
+          if (await approvePasskey(tx, orgId, added.id, now())) await audit(tx, orgId, { type: 'user', id: user.userId }, 'organization.passkey_approved', user.userId, { passkey: added.id, how: 'inherited' });
+        }, user.userId);
+      }
       await confirmedSession(session);
-      await securityEvent(db, user.userId, 'passkey_added', { name }, now());
+      await securityEvent(db, user.userId, 'passkey_added', { name: added.name }, now());
+      await passkeyMail(user.email, 'A passkey was added to your Billconcile account', `The passkey "${added.name}" was added to your Billconcile account. It can sign you in from now on.`);
       return { redirect: '/account?done=added' };
     }
-    const { next } = await finishAuthentication(db, rp, 'confirm', response as AuthenticationResponseJSON, now(), { userId: user.userId, session });
-    await usedPasskey(session);
+    const { passkeyId, next } = await finishAuthentication(db, rp, 'confirm', response as AuthenticationResponseJSON, now(), { userId: user.userId, session });
+    await usedPasskey(session, passkeyId);
     await securityEvent(db, user.userId, 'confirmed', { method: 'passkey' }, now());
     return { redirect: localRedirect(next) };
   }));
@@ -278,8 +309,13 @@ export function registerAccountRoutes(h: HubContext): void {
     requireConfirmed(c, `/o/${a.m.orgId}/settings`);
     const policy = String((await c.req.parseBody()).policy ?? '') as SignInPolicy;
     if (!['any', 'passkey', 'sso'].includes(policy)) throw new HubError('Unknown sign-in rule');
-    // Never a rule the person setting it does not meet: they would lock themselves out of this page.
-    if (!meetsPolicy({ ...a.m, signInPolicy: policy }, c.get('sessionInfo')!)) {
+    // Never a rule the person setting it does not meet: they would lock themselves out of this page. A passkey they used
+    // in this session counts, and is approved here with the rule: until now the organization accepted an email link,
+    // so approving it gives nobody more than they had.
+    const info = c.get('sessionInfo')!;
+    const own = a.m.signInPolicy === 'any' && policy !== 'any' && info.passkeyAt && info.passkey ? info.passkey : null;
+    const asApproved: SessionInfo = own ? { ...info, passkey: { ...own, approvedFor: [...own.approvedFor, a.m.orgId] } } : info;
+    if (!meetsPolicy({ ...a.m, signInPolicy: policy }, asApproved)) {
       throw new HubError(policy === 'sso' ? 'Sign in with single sign-on (or, as the owner, a passkey) first, so this rule does not lock you out' : 'Use your passkey in this session first (add one on your Account page, then "Confirm it is you" with it), so this rule does not lock you out', 409);
     }
     await db.tenant(a.m.orgId, async (tx) => {
@@ -287,8 +323,29 @@ export function registerAccountRoutes(h: HubContext): void {
       if (policy === 'sso' && !h.ssoAllowed({ plan: a.m.plan, ssoAddon: Boolean(o?.sso_addon) })) throw new HubError(h.enterprise.ssoUpsell(a.m.plan), 403);
       if (policy === 'sso' && !o?.workos_org_id) throw new HubError('Set up single sign-on first');
       await tx.query('update organizations set sign_in_policy = $1', [policy]);
+      if (own && await approvePasskey(tx, a.m.orgId, own.id, now())) {
+        await audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.passkey_approved', a.user.userId, { passkey: own.id, how: 'with the sign-in rule' });
+      }
       await audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.sign_in_policy_changed', a.m.orgId, { policy });
     }, a.user.userId);
+    return c.redirect(securityBase(a.m.orgId), 303);
+  });
+
+  // Approving a member's passkey for this organization's rule. Only while the organization requires passkeys or single
+  // sign-on: then the admin approving has met that rule themselves (orgAccess), so an approval is never weaker than it.
+  app.post('/o/:org/settings/security/passkeys/:id/approve', async (c) => {
+    const a = await orgAccess(c, 'admin');
+    requireConfirmed(c, `/o/${a.m.orgId}/settings`);
+    if (a.m.signInPolicy === 'any') throw new HubError('Passkeys need approving only while this organization requires passkeys or single sign-on', 409);
+    const id = c.req.param('id');
+    const p = await memberPasskey(db, a.m.orgId, id);
+    if (!p) throw new HubError('No such passkey', 404);
+    const approved = await db.tenant(a.m.orgId, async (tx) => {
+      const added = await approvePasskey(tx, a.m.orgId, id, now());
+      if (added) await audit(tx, a.m.orgId, { type: 'user', id: a.user.userId }, 'organization.passkey_approved', p.user_id, { passkey: id, how: 'by an admin' });
+      return added;
+    }, a.user.userId);
+    if (approved) await securityEvent(db, p.user_id, 'passkey_approved', { name: p.name, organization: a.m.orgName }, now());
     return c.redirect(securityBase(a.m.orgId), 303);
   });
 

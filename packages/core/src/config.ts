@@ -2,7 +2,7 @@ import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import type { PricingModel } from '@billconcile/pricing-engine';
 import { METER_PROFILE_NAMES, METER_PROFILES, parseTimestamp, type MeterConfig } from './meter.js';
-import type { RecordedEvent, RecordingOptions } from './recorded.js';
+import { recordingProvider, type RecordedEvent, type RecordingOptions } from './recorded.js';
 // Only used inside validation, so the import cycle (ledger-columns uses ConfigError) never runs at load time.
 import { parseColumnExpr, type LedgerField } from './ledger-columns.js';
 
@@ -174,6 +174,8 @@ export const testFileSchema = z.strictObject({
     plan: z.string().min(1).optional(),
     /** What your app sent (billconcile record), for event-by-event explanations. */
     recording: z.string().min(1).optional(),
+    /** The session to read, when the recording holds several (write it in quotes: "2"). */
+    recordingSession: z.string().min(1).optional(),
     stripeMeterErrors: z.string().min(1).optional(),
     /** What the provider counted: read from stripe or metronome, or a file. */
     usage: z.union([z.enum(PROVIDER_SOURCES), z.strictObject({ file: z.string().min(1) })]).optional(),
@@ -264,6 +266,10 @@ const eventsFileSpec = z.union([
     customerKey: z.string().min(1).optional(),
     valueKey: z.string().min(1).optional(),
     quantityProperty: z.string().min(1).optional(),
+    /** One session of a recording that holds several (the recorder starts one at each reset). */
+    session: z.string().min(1).optional(),
+    /** One provider's requests, when the app reports to two. */
+    provider: z.enum(METER_PROFILE_NAMES).optional(),
   }),
 ]);
 
@@ -275,7 +281,7 @@ function expandEventsFiles(raw: unknown, sourceName: string, opts: ParseOptions)
     const { eventsFile, ...rest } = s as Record<string, unknown>;
     const where = `${sourceName}: scenarios[${i}].eventsFile`;
     const spec = eventsFileSpec.safeParse(eventsFile);
-    if (!spec.success) throw new ConfigError(`${where}: expected a path or { path, customerKey?, valueKey?, quantityProperty? }\n${z.prettifyError(spec.error)}`);
+    if (!spec.success) throw new ConfigError(`${where}: expected a path or { path, customerKey?, valueKey?, quantityProperty?, session?, provider? }\n${z.prettifyError(spec.error)}`);
     if (!opts.resolveEventsFile) throw new ConfigError(`${where}: recorded events can only be loaded from disk (the CLI or the GitHub Action)`);
     let recorded: RecordedEvent[];
     try {
@@ -283,8 +289,20 @@ function expandEventsFiles(raw: unknown, sourceName: string, opts: ParseOptions)
     } catch (err) {
       throw new ConfigError(`${where}: ${(err as Error).message}`);
     }
+    // The recording's provider decides whose rules judge it: used when no profile is set, refused when one differs.
+    const profileOf = (m: unknown) => (typeof m === 'object' && m !== null && typeof (m as { profile?: unknown }).profile === 'string' ? (m as { profile: string }).profile : undefined);
+    const declared = profileOf(rest.meter) ?? profileOf((raw as { meter?: unknown }).meter);
+    let provider: string | undefined;
+    try {
+      provider = recordingProvider(recorded, declared, (spec.data as EventsFileSpec).path);
+    } catch (err) {
+      throw new ConfigError(`${where}: ${(err as Error).message}`);
+    }
+    const meter = provider !== undefined && declared === undefined
+      ? { meter: { ...(typeof rest.meter === 'object' && rest.meter !== null ? rest.meter : {}), profile: provider } }
+      : {};
     const inline = Array.isArray(rest.events) ? rest.events : [];
-    return { ...rest, events: [...inline, ...recorded] };
+    return { ...rest, ...meter, events: [...inline, ...recorded.map(({ provider: _provider, ...e }) => e)] };
   });
   return { ...(raw as object), scenarios };
 }
@@ -361,6 +379,16 @@ export function resolveMeter(file: TestFile, s: Pick<ScenarioDef, 'meter'> = {})
   // Precedence: profile defaults < file meter < scenario meter. The scenario may also switch profile.
   const profile = s.meter?.profile ?? file.meter.profile ?? 'stripe';
   return { ...METER_PROFILES[profile], ...strip(file.meter), ...strip(s.meter) } as MeterConfig;
+}
+
+/**
+ * The event names of the file's meters: `meter.eventName`, and with `dimension: { key: event_name, plans }` one more
+ * per value (one Stripe meter, or one Metronome event type, per name). An event of another of these names is that
+ * meter's business: a check of one meter leaves it out instead of calling it refused.
+ */
+export function meterNames(file: Pick<TestFile, 'meter' | 'dimension'>): string[] {
+  const extra = file.dimension?.key === 'event_name' ? Object.keys(file.dimension.plans) : [];
+  return [...new Set([file.meter.eventName, ...extra])];
 }
 
 export function resolvePlan(file: TestFile, name: string): PricingModel {

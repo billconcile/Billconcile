@@ -12,7 +12,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -72,6 +72,43 @@ describe('verify-restore finds a bad restore', () => {
   });
 });
 
+// ---------------------------------------------------------------- the database password and the command line
+
+describe('the backup scripts keep the database password off command lines', () => {
+  const split = (address: string, env: Record<string, string> = {}) => spawnSync('bash', ['-c', '. "$1"; split_connection "$2"; printf "%s\\n%s" "$PG_ADDRESS" "${PGPASSWORD-(unset)}"', 'bash', join(ROOT, 'scripts/backup/connection.sh'), address], {
+    env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8',
+  });
+
+  it('takes the password out of the address, decoded, into PGPASSWORD', () => {
+    expect(split('postgres://hub:p%40ss%2Fw%20rd@db.example.com:5432/hub?sslmode=require').stdout).toBe('postgres://hub@db.example.com:5432/hub?sslmode=require\np@ss/w rd');
+    expect(split('postgresql://hub:plain@[::1]:5432/hub').stdout).toBe('postgresql://hub@[::1]:5432/hub\nplain');
+    expect(split('postgres://hub@db.example.com/hub?password=in%20query&sslmode=require').stdout).toBe('postgres://hub@db.example.com/hub?sslmode=require\nin query');
+  });
+
+  it('leaves PGPASSWORD alone when the address has no password', () => {
+    expect(split('postgres://hub@db.example.com/hub').stdout).toBe('postgres://hub@db.example.com/hub\n(unset)');
+    expect(split('postgres://hub@db.example.com/hub', { PGPASSWORD: 'mine' }).stdout).toBe('postgres://hub@db.example.com/hub\nmine');
+    expect(split('postgres:///hub?host=/var/run/postgresql').stdout).toBe('postgres:///hub?host=/var/run/postgresql\n(unset)');
+  });
+
+  it('refuses what is not a postgres address, without repeating it', () => {
+    for (const bad of ['', 'not an address s3cretValue', 'https://hub:s3cretValue@example.com/db', 'postgres://hub:s3cret%ZZValue@db.example.com/hub']) {
+      const r = split(bad);
+      expect(r.status, bad).toBe(2);
+      expect(r.stderr).toContain('must be a postgres:// URL');
+      expect(r.stdout + r.stderr).not.toMatch(/s3cret|Value/);
+    }
+  });
+
+  it('neither script gives a tool the address it was configured with', () => {
+    for (const script of ['backup.sh', 'restore.sh']) {
+      const tools = readFileSync(join(ROOT, 'scripts/backup', script), 'utf8').split('\n').filter((l) => /\bpg (pg_dump|psql|pg_restore)\b/.test(l));
+      expect(tools.length, script).toBeGreaterThan(0);
+      for (const line of tools) expect(line, script).toMatch(/--dbname="\$PG_ADDRESS"/);
+    }
+  });
+});
+
 // ---------------------------------------------------------------- the drill, end to end on Postgres
 
 const tools = process.env.BACKUP_DRILL_PG_TOOLS_IMAGE;
@@ -89,8 +126,19 @@ describe.skipIf(!ready)('backup drill on Postgres', () => {
   let token: string;
   let orgId: string;
 
+  // Every database tool the scripts start (and docker, when the tools come from an image) goes through a shim that
+  // writes down its command line, then runs the real one: what another user of the machine could read with ps.
+  const shims = join(dir, 'shims');
+  const argvLog = join(dir, 'argv.log');
+  mkdirSync(shims);
+  for (const tool of ['pg_dump', 'psql', 'pg_restore', 'docker']) {
+    const real = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    if (!real) continue;
+    writeFileSync(join(shims, tool), `#!/bin/sh\nprintf '%s\\n' "${tool} $*" >> '${argvLog}'\nexec '${real}' "$@"\n`);
+    chmodSync(join(shims, tool), 0o755);
+  }
   const run = (script: string, args: string[], env: Record<string, string>) => spawnSync('bash', [join(ROOT, 'scripts/backup', script), ...args], {
-    env: { PATH: process.env.PATH ?? '', HOME: dir, GNUPGHOME: join(dir, 'gnupg'), ...(tools ? { PG_TOOLS_IMAGE: tools } : {}), ...env }, encoding: 'utf8', timeout: 180_000,
+    env: { PATH: `${shims}:${process.env.PATH ?? ''}`, HOME: dir, GNUPGHOME: join(dir, 'gnupg'), ...(tools ? { PG_TOOLS_IMAGE: tools } : {}), ...env }, encoding: 'utf8', timeout: 180_000,
   });
   const latest = () => join(out, readdirSync(out).filter((f) => f.endsWith('.dump.gpg')).sort().at(-1)!);
 
@@ -132,6 +180,17 @@ describe.skipIf(!ready)('backup drill on Postgres', () => {
     const runs = await (await app.request('http://hub.test/api/v1/runs', { headers: { Authorization: `Bearer ${token}` } })).json() as { data: unknown[] };
     expect(runs.data.length).toBeGreaterThan(0);
     await restored.close();
+
+    // The dump, the emptiness check and the restore all ran, and none had the database password on its command line.
+    const password = decodeURIComponent(new URL(source).password);
+    expect(password.length).toBeGreaterThan(0);
+    const commands = readFileSync(argvLog, 'utf8');
+    for (const tool of ['pg_dump', 'psql', 'pg_restore']) expect(commands).toContain(`${tool} `);
+    expect(commands).toContain('--dbname=postgres');
+    // No address with a password in it, in either place an address can carry one; nor the password by itself.
+    expect(commands).not.toMatch(/:\/\/[^@/\s]*:[^@/\s]+@/);
+    expect(commands).not.toMatch(/[?&]password=/);
+    if (password.length >= 8) expect(commands).not.toContain(password);
   }, 300_000);
 
   it('refuses a changed backup, a wrong passphrase and a database that is not empty, and changes nothing', async () => {

@@ -30,7 +30,7 @@ if (applied.length) log.info('migrations applied', { names: applied.join(',') })
 {
   const s = await checkStoredSecrets(db, encryptionKey);
   if (s.undecryptable) log.error('stored credentials cannot be decrypted with the configured keys: restore the right HUB_ENCRYPTION_KEY (docs/security/KEY_MANAGEMENT.md)', { stored: s.stored, undecryptable: s.undecryptable });
-  if (s.underPreviousKey) log.warn('stored credentials are still under a previous key: run npm run rotate-keys -w @billconcile/hub', { underPreviousKey: s.underPreviousKey });
+  if (s.underPreviousKey) log.warn('stored credentials are still under a previous key: run npm run rotate-keys -w @billconcile/hub', { underPrevious: s.underPreviousKey });
 }
 const mailer = config.resend ? new ResendMailer(config.resend.apiKey, config.resend.from) : new ConsoleMailer();
 if (stripeApp && hostedScan) log.info('Connect Stripe is available', { mode: /_live_/.test(stripeApp.appKey) ? 'live' : 'test' });
@@ -39,7 +39,7 @@ if (google || microsoft || workos) log.info('sign-in methods', { google: Boolean
 // without single sign-on runs MIT code only (enterprise.ts).
 const enterprise = workos ? (await import('./ee/index.js')).enterprise : undefined;
 const app = createHubApp({
-  db, mailer, log, baseUrl, secure: config.https, trustProxy: config.trustProxy, hostedScan, ssoEveryPlan: config.ssoEveryPlan,
+  db, mailer, log, baseUrl, secure: config.https, trustProxy: config.trustProxy, hostedScan, ssoEveryPlan: config.ssoEveryPlan, ciIssuers: config.ciIssuers,
   ...(stripeApp ? { stripeApp } : {}), ...(encryptionKey ? { encryptionKey } : {}), ...(google ? { google } : {}), ...(microsoft ? { microsoft } : {}),
   ...(workos && enterprise ? { workos, enterprise } : {}),
   rateLimits: config.rateLimits, ssoRedirectOrigins: config.ssoRedirectOrigins,

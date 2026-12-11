@@ -81,6 +81,34 @@ export query: the columns the mapping reads, the period filtered in UTC with exa
 UTC. It prints the query and how to run it; it runs nothing. The Postgres and MySQL queries are tested against real
 servers in another timezone; BigQuery and Snowflake follow their documentation.
 
+**Leave the rows in the warehouse.** `--totals` (on `ledger sql` and `ledger export`) sums in the database instead:
+one line per customer (and pricing dimension value), with the number of rows it stands for and the exact repeats
+among them (same ID, customer, quantity and time), which stay a potential finding as they are when the rows are
+read. `assure --ledger` reads that file like any export and gives the same totals and findings as it gives from the
+rows; a test runs both ways on a real Postgres and compares them. It works for meters that sum or count, with the
+customer in one column and the quantity in one column (optionally times or divided by a number, as in
+`tokens / 1000`); anything else is refused with the reason, never approximated. Checks that compare events one by
+one (a send log, evidence packs, Stripe's error reports) need rows, so `assure` refuses totals for those and says
+so. For the rows behind the findings, and nobody else's:
+
+```
+billconcile ledger export --table usage_events --totals -o totals.csv
+billconcile assure --ledger totals.csv -o report.json
+billconcile ledger export --table usage_events --customers-from report.json -o detail.csv
+```
+
+The second export names only the customers with an open finding in the report (up to 5,000).
+
+**The provider's side from the warehouse too.** `billconcile ledger provider-sql --provider stripe|metronome|orb
+--dialect bigquery|snowflake|postgres --meter <id>` writes the query that reads what the provider counted, per
+customer, from the provider's own export in your warehouse: the Stripe Data Pipeline's hourly meter summaries,
+Metronome's exported events (counted, or summed by `--property`), or the quantity on Orb's exported invoice lines
+(Orb exports no usage table, so that is what Orb billed, not what it counted). Save the result and pass it as
+`--provider-usage`. These queries are written from each provider's documentation (read 2026-12-10) and say so in
+their first lines: the SQL is tested on Postgres against tables built from the documented columns, and has not
+been run against a real export. Check one on a period you already know before relying on it. Contract terms and
+invoices are not read from the warehouse yet.
+
 `billconcile providers [name]` prints the provider verification matrix: for each provider, what counts as a duplicate, the
 time limits, batches, cancellation, when the invoice closes and what Billconcile reads, each marked verified, from
 source, from docs, per account or unknown. A test keeps it in step with the meter profiles; the site renders it at `/providers/`.
@@ -127,7 +155,28 @@ count, invoices priced differently from the plan, unbilled overages and missing 
   (accepted, rejected, failed, unknown). It records no keys, no headers and no other fields. Pass the log as
   `--recording` (or `assure.recording`): refused and failed requests are left out, and every finding names its
   event. Apps in other languages can write the same JSON Lines format.
-- **Events Stripe refused.** Stripe validates meter events after accepting them and reports invalid ones
+
+  One run reads one history. A send log that holds requests for two providers (an app that reports to both during a
+  migration) is read for the run's provider, the one `meter.profile` names, and a warning says the others were left
+  out. A recorder file that holds several sessions needs `--recording-session <name>` (or `assure.recordingSession`):
+  each session is a separate account, and they are never read as one.
+
+  The send log is best effort by design: a line is written after the request finishes, never holds the request up,
+  and a write that fails is reported once and dropped. So a line shows that a request was sent; a missing line shows
+  nothing by itself. `assure` reads it that way. An event your ledger has and the log lacks is a **confirmed**
+  "never sent" only as far as the provider's count (or the invoice) is short by it too. When the provider counted
+  everything, the gap is in the log: nothing is reported as lost, and a warning says how many events the log is
+  missing. When the count is short by less than the missing events, they are **potential**, because a total cannot
+  say which of them arrived. With a send log and no provider count or invoice, there is nothing to check the log
+  against, and a missing event is reported as never sent. The usage ledger is the durable record; give `assure` the
+  provider's count whenever you can.
+
+  Stripe's v2 API (`/v2/billing/meter_event_stream`, `/v2/billing/meter_events`) is logged too, one line per
+  request with its events. Stripe answers a v2 request before it checks the events, so `accepted` on a v2 line means
+  received, not counted: add `--stripe-meter-errors` to learn what Stripe refused afterwards. A send log whose
+  requests went to another provider than the file's `meter.profile` is refused (an unset profile means Stripe).
+- **Events Stripe refused.** Stripe refuses an invalid v1 meter event at once (HTTP 400 or 404, measured in test
+  mode), and the send log records that as `rejected`. The v2 stream accepts first and reports invalid events
   asynchronously (`v1.billing.meter.error_report_triggered` and `v1.billing.meter.no_meter_found`, through a
   Workbench event destination). Save the fetched events (JSON or JSON Lines) and pass them as
   `--stripe-meter-errors` (or `assure.stripeMeterErrors`). Each event in your send log whose identifier Stripe
@@ -153,8 +202,8 @@ count, invoices priced differently from the plan, unbilled overages and missing 
   - **otherwise:** bill it by hand (an invoice item) or credit the customer.
 
 - **Before the invoice closes.** Providers bill a period's usage only if it arrives before the period's invoice is
-  finalized (Stripe: one hour after the period ends by default, up to 72 hours; Lago, Orb, Metronome: the account's
-  grace period, set with `meter.lateArrivalGraceSeconds`). After that, usage sent for the period is never billed and
+  finalized (Stripe: one hour after the period ends by default, up to 72 hours; Metronome: 24 hours by default; Orb:
+  12 hours by default; Lago: the account's grace period; set yours with `meter.lateArrivalGraceSeconds`). After that, usage sent for the period is never billed and
   every fix is by hand. So each report says:
   - **when the invoice closes,** and how long is left;
   - **what can still be fixed the normal way** before then (events to send, duplicates to cancel), soonest deadline
@@ -172,10 +221,26 @@ count, invoices priced differently from the plan, unbilled overages and missing 
 - **The corrections, written out.** `--corrections out/` (or `assure.corrections`) writes them as files to review:
   `resend.jsonl` holds the events to send again, each line exactly the request body the provider's ingest API
   takes (Stripe, Metronome, Orb, Polar, OpenMeter), with its ledger ID as the identifier, so sending it twice
-  bills once. `cancel.jsonl` holds Stripe cancellations, and `charges.csv` the amounts to bill or credit by hand.
-  `CORRECTIONS.md` gives the totals, the deadlines and the result of checking the resend file against the
-  provider's rules as if sent now. Only confirmed findings become corrections; potential ones are listed to
-  confirm first, because acting on a wrong prediction can bill twice. **Billconcile sends nothing.** Lago needs the
+  bills once. `cancel.jsonl` holds cancellations (Stripe) and deprecations (Orb), and `charges.csv` the amounts to
+  bill or credit by hand. `CORRECTIONS.md` gives the totals, the deadlines and the result of checking the resend
+  file against the provider's rules as if sent now. Only confirmed findings become corrections; potential ones are
+  listed to confirm first, because acting on a wrong prediction can bill twice. **Billconcile sends nothing.**
+  Where the provider has its own tool for the fix, the files are shaped for it, and `CORRECTIONS.md` ends with that
+  provider's tools, their limits and the documentation each comes from:
+  - **Orb:** an event older than Orb's grace period (12 hours, or the meter's `maxEventAgeDays`) cannot be sent
+    the normal way, so it goes to `backfill.jsonl`: one backfill per customer and span of at most 31 days, with the
+    request body that creates it and its events in batches of 500. An event Orb counted with the wrong quantity goes
+    to `amend.jsonl` (the replacement body, to complete with the event's other properties). A duplicate is advised
+    as a deprecation until the period's invoice is issued.
+  - **Metronome:** `preview.jsonl` holds the missing events as request bodies for Metronome's preview endpoint,
+    which prices a draft invoice with them without recording anything, so you can see the effect before sending.
+  - **Stripe and Metronome, after the invoice closed:** the advice names Stripe's invoice revision (open invoices
+    only; subscription invoices in public preview) and Metronome's void-and-regenerate beside the manual charge.
+  - A wrong quantity at any other provider is listed to do by hand with the difference to send under a new
+    identifier: sending the event again under its own identifier is dropped as a duplicate, or counted on top.
+
+  These shapes follow each provider's documentation (read 2026-12-10); none has been sent to a provider's sandbox by
+  Billconcile, and the files hold request bodies only, with the endpoint for each named in `CORRECTIONS.md`. Lago needs the
   subscription for each event, which the ledger lacks, so Lago resends are listed to do by hand. On the hub,
   **Charges to bill (CSV)** gives finance the same `charges.csv` for all open, confirmed findings; resends come only
   from the CLI, since the hub never holds usage data.
@@ -236,8 +301,9 @@ with `ledgerColumns` (below). `billconcile ledger check` reports problems in a l
 
 - **Write the ledger from your app** instead of exporting it: `createUsageLedger` (in `@billconcile/recorder`) appends
   one line per billable event, before it is sent, with the identifier you send. With the production send log beside
-  it, `assure` matches records and requests by ID with no export query and no customer map. A crash between the two
-  writes shows up as "never sent". `record()` resolves when the operating system has the line, which survives your
+  it, `assure` matches records and requests by ID with no export query and no customer map. A crash after the
+  ledger write and before the request shows up as "never sent"; a crash after the request and before the send log's
+  line does not, as long as `assure` also has the provider's count, which shows the event arrived. `record()` resolves when the operating system has the line, which survives your
   process dying; pass `durable: true` (or call `ledger.sync()`) to force lines to the disk so they survive a power
   loss too. A write that fails rejects `record()`, and `flush()` after it.
 
@@ -251,7 +317,8 @@ with `ledgerColumns` (below). `billconcile ledger check` reports problems in a l
   read-only: Postgres in a read-only transaction (checked against a real Postgres 16), BigQuery after a free dry run that
   refuses anything but a single SELECT, Snowflake as one statement (both tested against the drivers' interfaces, not yet
   a live warehouse; `npm install @google-cloud/bigquery` or `snowflake-sdk`). For MySQL, `ledger sql` prints the query.
-  Use a user with read access to that table only.
+  Use a user with read access to that table only. With `--totals` the database sums per customer and the rows stay
+  where they are (see "Leave the rows in the warehouse" above).
 - **Customer IDs:** `billconcile customers suggest` compares your IDs with every field on the provider's customers
   (Stripe metadata, email, name; Metronome ingest aliases, external IDs) and prints the config line or writes the map.
   It prints field names and counts, never emails or names.

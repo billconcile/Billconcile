@@ -6,12 +6,8 @@
 import { PROVIDER_NAMES as PROVIDER } from '@billconcile/core';
 import { email, html, raw, type Raw } from './html.js';
 import { money } from '../money.js';
-import { printHint } from './parts.js';
+import { day, when, period, printHint, versusExpected } from './parts.js';
 import { percent, periodParam, type CloseSummary, type PeriodRow } from '../close.js';
-
-const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
-const when = (d: Date | string) => new Date(d).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
-const period = (s: Date | string, e: Date | string) => `${day(s)} → ${day(e)}`;
 
 export function closePage(base: string, s: CloseSummary | null, periods: PeriodRow[], ctx: { csrf: string; canSign: boolean; now: Date; error?: string; materialitySet: boolean; requireSecond?: boolean; meId?: string; pendingDecisions?: number }): Raw {
   if (!s) {
@@ -38,12 +34,11 @@ export function closePage(base: string, s: CloseSummary | null, periods: PeriodR
     <a class="btn ghost" href="${base}/close.csv?period=${q}">Download CSV</a>
   </form>
 </div>
-${printHint}
 ${signoffBanner(s, ctx.requireSecond ?? false)}
-<p class="muted">From the latest run for this period, made ${when(s.run.generated_at)}. ${s.customers} customer${s.customers === 1 ? '' : 's'}${s.invoicedCustomers < s.customers ? `; invoices read for ${s.invoicedCustomers}` : ''}.${invoiceOpen ? html` <strong>${P === 'the provider' ? 'The provider' : P} has not closed this period's invoice yet</strong> (closes ${when(s.run.closesAt!)}): numbers can still change.` : ''}</p>
+<p class="muted">From the latest reconciliation for this period, made ${when(s.run.generated_at)}. ${s.customers} customer${s.customers === 1 ? '' : 's'}${s.invoicedCustomers < s.customers ? `; invoices read for ${s.invoicedCustomers}` : ''}.${invoiceOpen ? html` <strong>${P === 'the provider' ? 'The provider' : P} has not closed this period's invoice yet</strong> (closes ${when(s.run.closesAt!)}): numbers can still change.` : ''}</p>
 
 <div class="tiles">
-  <div class="tile big"><span class="label">Invoiced</span>${s.invoicedMinor === null ? html`<strong class="muted">not read</strong><small>The runs for this period did not read invoices. Add them to the config to compare charges.</small>` : html`<strong>${m(s.invoicedMinor)}</strong><small>what ${P} charged for the period</small>`}</div>
+  <div class="tile big"><span class="label">Invoiced</span>${s.invoicedMinor === null ? html`<strong class="muted">not read</strong><small>The reconciliations for this period did not read invoices. Add them to the config to compare charges.</small>` : html`<strong>${m(s.invoicedMinor)}</strong><small>what ${P} charged for the period</small>`}</div>
   <div class="tile big"><span class="label">Expected from your records</span><strong>${m(s.expectedMinor)}</strong><small>${s.invoicedMinor === null ? 'your plans, priced on the usage you recorded' : diffText(s, m)}</small></div>
   <div class="tile"><span class="label">Confirmed, not billed</span><strong class="${s.found.underMinor ? 'under' : ''}">${m(s.found.underMinor)}</strong><small>found this period${s.rates.foundBp === null ? '' : `, ${percent(s.rates.foundBp)} of invoiced`}</small></div>
   <div class="tile"><span class="label">Still open</span><strong>${s.open.count}</strong><small>${s.open.confirmedCount ? html`<a href="${findings('&confidence=confirmed&active=1')}">${s.open.confirmedCount} confirmed</a>, ` : ''}<a href="${findings('&active=1')}">see all</a></small></div>
@@ -51,7 +46,7 @@ ${signoffBanner(s, ctx.requireSecond ?? false)}
 
 <h2>Where the money went</h2>
 ${anyConfirmed ? html`<div class="scroll"><table class="ledger">
-<thead><tr><th>Confirmed findings</th><th class="num">Amount</th><th></th></tr></thead>
+<thead><tr><th>Confirmed issues</th><th class="num">Amount</th><th></th></tr></thead>
 <tbody>
   <tr class="sum"><td>Not billed, found</td><td class="num">${tone(s.found.underMinor, 'under')}</td><td>${rate(s.rates.foundBp)}</td></tr>
   <tr><td class="indent"><a href="${findings('&resolution=usage_corrected')}">Prevented</a>: fixed before the invoice closed</td><td class="num">${m(s.outcomes.preventedMinor)}</td><td></td></tr>
@@ -61,35 +56,35 @@ ${anyConfirmed ? html`<div class="scroll"><table class="ledger">
   <tr class="sum"><td>Over-billed, found</td><td class="num">${tone(s.found.overMinor, 'over')}</td><td>${rate(s.rates.overBp)}</td></tr>
   <tr><td class="indent"><a href="${findings('&resolution=credited')}">Credited back</a>, with the credit note</td><td class="num">${m(s.outcomes.creditedMinor)}</td><td></td></tr>
   <tr><td class="indent">Still open</td><td class="num">${tone(s.open.confirmedOverMinor, 'over')}</td><td class="muted">refund and dispute exposure</td></tr>
-</tbody></table></div>` : html`<p>No confirmed findings for this period, in either direction.</p>`}
+</tbody></table></div>` : html`<p class="empty-note">No confirmed issues for this period, in either direction.</p>`}
 ${s.outcomes.unevidencedMinor ? html`<p class="muted">${m(s.outcomes.unevidencedMinor)} was marked billed after or credited without the provider's document, so it is not counted above. <a href="${findings('&status=recovered')}">Add the document IDs</a>.</p>` : ''}
-<p class="muted">Not counted above: ${s.open.potentialUnderMinor || s.open.potentialOverMinor ? html`<a href="${findings('&confidence=potential&active=1')}">potential findings</a>, not yet confirmed: ${[s.open.potentialUnderMinor ? `${m(s.open.potentialUnderMinor)} not billed` : '', s.open.potentialOverMinor ? `${m(s.open.potentialOverMinor)} over-billed` : ''].filter(Boolean).join(', ')}` : 'no potential findings'}${s.open.investigate ? html`; <a href="${findings('&confidence=investigate&active=1')}">${s.open.investigate} unexplained</a>, with no amount counted` : ''}${s.outcomes.falsePositives ? `; ${s.outcomes.falsePositives} marked not an issue` : ''}.</p>
-${s.small.count ? html`<p class="muted">${s.small.count} open finding${s.small.count === 1 ? ' is' : 's are'} below your materiality threshold of ${m(s.materialityMinor)}: ${m(s.small.minor)} in all. They are folded into one line elsewhere in the dashboard and stay in every export.</p>` : ''}
+<p class="muted">Not counted above: ${s.open.potentialUnderMinor || s.open.potentialOverMinor ? html`<a href="${findings('&confidence=potential&active=1')}">potential issues</a>, not yet confirmed: ${[s.open.potentialUnderMinor ? `${m(s.open.potentialUnderMinor)} not billed` : '', s.open.potentialOverMinor ? `${m(s.open.potentialOverMinor)} over-billed` : ''].filter(Boolean).join(', ')}` : 'no potential issues'}${s.open.investigate ? html`; <a href="${findings('&confidence=investigate&active=1')}">${s.open.investigate} unexplained</a>, with no amount counted` : ''}${s.outcomes.falsePositives ? `; ${s.outcomes.falsePositives} marked not an issue` : ''}.</p>
+${s.small.count ? html`<p class="muted">${s.small.count} open issue${s.small.count === 1 ? ' is' : 's are'} below your materiality threshold of ${m(s.materialityMinor)}: ${m(s.small.minor)} in all. They are folded into one line elsewhere in the dashboard and stay in every export.</p>` : ''}
 
-<h2>Open findings by age</h2>
+<h2>Open issues by age</h2>
 ${s.open.count ? html`<div class="scroll"><table>
-<thead><tr><th>Since first found</th><th class="num">Findings</th><th class="num">Confirmed amount</th></tr></thead>
-<tbody>${s.ageing.map((a) => html`<tr class="${a.count ? '' : 'gone'}"><td>${a.label}</td><td class="num">${a.count || ''}</td><td class="num">${a.confirmedMinor ? m(a.confirmedMinor) : ''}</td></tr>`)}</tbody></table></div>` : html`<p class="muted">Nothing open for this period.</p>`}
+<thead><tr><th>Since first found</th><th class="num">Issues</th><th class="num">Confirmed, not billed</th><th class="num">Confirmed, over-billed</th></tr></thead>
+<tbody>${s.ageing.map((a) => html`<tr class="${a.count ? '' : 'gone'}"><td>${a.label}</td><td class="num">${a.count || ''}</td><td class="num">${a.confirmedUnderMinor ? m(a.confirmedUnderMinor) : ''}</td><td class="num">${a.confirmedOverMinor ? m(a.confirmedOverMinor) : ''}</td></tr>`)}</tbody></table></div>` : html`<p class="empty-note">Nothing open for this period.</p>`}
 
 <h2>Customers</h2>
 <div class="scroll"><table>
-<thead><tr><th>Customer</th><th class="num">Expected</th><th class="num">Invoiced</th><th class="num">Difference</th><th class="num">Confirmed, not billed</th><th class="num">Confirmed, over-billed</th><th class="num">Potential <span class="muted">(not billed / over)</span></th><th class="num">Open</th></tr></thead>
+<thead><tr><th>Customer</th><th class="num">Expected</th><th class="num">Invoiced</th><th class="num">Invoiced vs expected</th><th class="num">Confirmed, not billed</th><th class="num">Confirmed, over-billed</th><th class="num">Potential</th><th class="num">Open issues</th></tr></thead>
 <tbody>${s.byCustomer.map((k) => html`<tr>
   <td><a href="${base}/customers/${encodeURIComponent(k.customer)}">${k.name ?? html`<span class="mono">${k.customer}</span>`}</a>${k.name ? html`<br><span class="muted mono">${k.customer}</span>` : ''}</td>
   <td class="num">${money(k.expectedMinor, d, null)}</td>
   <td class="num">${k.invoicedMinor === null ? html`<span class="muted" title="Invoices not read for this customer">—</span>` : money(k.invoicedMinor, d, null)}</td>
-  <td class="num">${k.invoicedMinor === null ? '' : signed(k.invoicedMinor - k.expectedMinor, d, null)}</td>
+  <td class="num">${k.invoicedMinor === null ? '' : versusExpected(k.invoicedMinor - k.expectedMinor, d, null)}</td>
   <td class="num">${k.confirmedUnderMinor ? html`<span class="under">${money(k.confirmedUnderMinor, d, null)}</span>` : ''}</td>
   <td class="num">${k.confirmedOverMinor ? html`<span class="over">${money(k.confirmedOverMinor, d, null)}</span>` : ''}</td>
-  <td class="num muted">${k.potentialUnderMinor ? money(k.potentialUnderMinor, d, null) : ''}${k.potentialUnderMinor && k.potentialOverMinor ? ' / ' : ''}${k.potentialOverMinor ? html`<span class="over">−${money(k.potentialOverMinor, d, null)}</span>` : ''}</td>
+  <td class="num muted">${potentialWords(k.potentialUnderMinor, k.potentialOverMinor, d)}</td>
   <td class="num">${k.open ? html`<a href="${findings(`&customer=${encodeURIComponent(k.customer)}&active=1`)}">${k.open}</a>` : ''}</td>
 </tr>`)}</tbody>
-<tfoot><tr><th>Total, ${c.toUpperCase()}</th><th class="num">${money(s.expectedMinor, d, null)}</th><th class="num">${s.invoicedMinor === null ? '—' : money(s.invoicedMinor, d, null)}</th><th class="num">${s.invoicedMinor === null ? '' : signed(s.invoicedMinor - s.expectedMinor, d, null)}</th>
-<th class="num">${money(s.open.confirmedUnderMinor, d, null)}</th><th class="num">${money(s.open.confirmedOverMinor, d, null)}</th><th class="num">${s.open.potentialUnderMinor ? money(s.open.potentialUnderMinor, d, null) : ''}${s.open.potentialUnderMinor && s.open.potentialOverMinor ? ' / ' : ''}${s.open.potentialOverMinor ? `−${money(s.open.potentialOverMinor, d, null)}` : ''}</th><th class="num">${s.open.count}</th></tr></tfoot>
+<tfoot><tr><th>Total, ${c.toUpperCase()}</th><th class="num">${money(s.expectedMinor, d, null)}</th><th class="num">${s.invoicedMinor === null ? '—' : money(s.invoicedMinor, d, null)}</th><th class="num">${s.invoicedMinor === null ? '' : s.differences.lessMinor || s.differences.moreMinor ? html`${s.differences.lessMinor ? html`<span class="under">${money(s.differences.lessMinor, d, null)} less</span>` : ''}${s.differences.lessMinor && s.differences.moreMinor ? html`<br>` : ''}${s.differences.moreMinor ? html`<span class="over">${money(s.differences.moreMinor, d, null)} more</span>` : ''}` : html`<span class="muted">none</span>`}</th>
+<th class="num">${money(s.open.confirmedUnderMinor, d, null)}</th><th class="num">${money(s.open.confirmedOverMinor, d, null)}</th><th class="num">${potentialWords(s.open.potentialUnderMinor, s.open.potentialOverMinor, d)}</th><th class="num">${s.open.count}</th></tr></tfoot>
 </table></div>
-${s.invoicedMinor === null ? '' : html`<p class="muted">Difference is invoiced minus expected: negative is billed less than your records say. A difference with no finding behind it is usually something your plan file does not describe (a tax line, a one-off charge, a discount); the findings name what Billconcile can explain.</p>`}
+${s.invoicedMinor === null ? '' : html`<p class="muted">Expected is your plan's price for the usage in your records; “less” means the customer was invoiced less than that, and customers invoiced less and more are never netted. A difference with no issue behind it is usually something your plan file does not describe (a tax line, a one-off charge, a discount); the issues name what Billconcile can explain.</p>`}
 
-${ctx.pendingDecisions ? html`<p class="flash banner"><span>${ctx.pendingDecisions} decision${ctx.pendingDecisions === 1 ? ' on a finding in this period is' : 's on findings in this period are'} waiting for a second approval. Until approved, they count as open here. <a href="${findings('&pending=1')}">Review ${ctx.pendingDecisions === 1 ? 'it' : 'them'}</a></span></p>` : ''}
+${ctx.pendingDecisions ? html`<p class="flash banner"><span>${ctx.pendingDecisions} decision${ctx.pendingDecisions === 1 ? ' on an issue in this period is' : 's on issues in this period are'} waiting for a second approval. Until approved, they count as open here. <a href="${findings('&pending=1')}">Review ${ctx.pendingDecisions === 1 ? 'it' : 'them'}</a></span></p>` : ''}
 ${signoffForm(base, s, ctx)}
 
 ${periods.length > 1 ? html`<h2>All periods</h2>
@@ -106,13 +101,17 @@ ${periods.length > 1 ? html`<h2>All periods</h2>
 
 <details class="defs"><summary>How these numbers are counted</summary>
 <ul>
-  <li><b>Invoiced</b> is what the provider's invoices charged for this period, as the latest run read them. <b>Expected</b> is your plans' price of the usage your records hold.</li>
-  <li><b>Confirmed</b> findings are proven by your data. Potential findings rest on Billconcile's model of the provider's rules and are never added to confirmed amounts. Findings marked not an issue count nowhere.</li>
+  <li><b>Invoiced</b> is what the provider's invoices charged for this period, as the latest reconciliation read them. <b>Expected</b> is your plans' price for the usage your records hold.</li>
+  <li><b>Confirmed</b> issues are proven by your data. Potential issues rest on Billconcile's model of the provider's rules and are never added to confirmed amounts. Issues marked not an issue count nowhere.</li>
   <li><b>Billed after</b> and <b>credited back</b> count only with the provider's invoice or credit note ID. <b>Prevented</b> is usage sent before the invoice closed, so the invoice itself billed it.</li>
-  <li>Shares of invoiced revenue are rounded to a hundredth of a percent. ${ctx.materialitySet ? 'The materiality threshold is set per project in Settings.' : 'Set a materiality threshold per project in Settings to fold small findings into one line.'}</li>
-  <li>Signing off records the numbers on this page as they are. If a later run or a status change moves any of them, the period shows as changed since sign-off, with what changed.</li>
-</ul></details>`;
+  <li>Shares of invoiced revenue are rounded to a hundredth of a percent. ${ctx.materialitySet ? 'The materiality threshold is set per project in Settings → Review rules.' : 'Set a materiality threshold per project in Settings → Review rules to fold small issues into one line.'}</li>
+  <li>Signing off records the numbers on this page as they are. If a later reconciliation or a status change moves any of them, the period shows as changed since sign-off, with what changed.</li>
+</ul></details>
+${printHint}`;
 }
+
+/** Potential amounts in a cell: each direction named, on its own line, never a sign. */
+const potentialWords = (underMinor: number, overMinor: number, digits = 2): Raw => html`${underMinor ? `${money(underMinor, digits, null)} not billed` : ''}${underMinor && overMinor ? html`<br>` : ''}${overMinor ? `${money(overMinor, digits, null)} over-billed` : ''}`;
 
 /** Customers billed less and more than expected, each on its own: a net of zero can hide both. */
 function diffText(s: CloseSummary, m: (minor: number) => string): Raw {
@@ -120,11 +119,6 @@ function diffText(s: CloseSummary, m: (minor: number) => string): Raw {
   if (!x.lessCustomers && !x.moreCustomers) return html`invoices match your records for every customer`;
   const part = (k: number, minor: number, word: string) => `${word} ${m(minor)} for ${k} customer${k === 1 ? '' : 's'}`;
   return html`invoiced ${[x.lessCustomers ? part(x.lessCustomers, x.lessMinor, 'less by') : '', x.moreCustomers ? part(x.moreCustomers, x.moreMinor, 'more by') : ''].filter(Boolean).join('; ')}`;
-}
-
-function signed(minor: number, digits: number, currency: string | null): Raw {
-  if (minor === 0) return html`<span class="muted">0</span>`;
-  return html`<span class="${minor < 0 ? 'under' : 'over'}">${minor > 0 ? '+' : ''}${money(minor, digits, currency)}</span>`;
 }
 
 function signoffBanner(s: CloseSummary, requireSecond: boolean): Raw {
@@ -144,6 +138,7 @@ function signoffBanner(s: CloseSummary, requireSecond: boolean): Raw {
 function signoffForm(base: string, s: CloseSummary, ctx: { csrf: string; canSign: boolean; error?: string; requireSecond?: boolean; meId?: string }): Raw {
   const P = PROVIDER[s.run.provider ?? ''] ?? 'the provider';
   if (!ctx.canSign) return html`<h2>Sign-off</h2><p class="muted">Members, admins and owners can sign off a period.</p>`;
+  const panel = (inner: Raw) => html`<div class="panel signoff no-print">${inner}</div>`;
   const so = s.signoff;
   const error = ctx.error ? html`<p class="error" role="alert">${ctx.error}</p>` : '';
   const waiting = so && so.kind === 'prepared' && s.changed.length === 0;
@@ -153,23 +148,23 @@ function signoffForm(base: string, s: CloseSummary, ctx: { csrf: string; canSign
   if (waiting) {
     return html`<h2 id="sign-off">Approve the sign-off</h2>
 ${error}
-<form method="post" action="${base}/close/approve" class="stack narrow no-print"><input type="hidden" name="csrf" value="${ctx.csrf}">
+${panel(html`<form method="post" action="${base}/close/approve" class="stack"><input type="hidden" name="csrf" value="${ctx.csrf}">
   <input type="hidden" name="period" value="${periodParam(s.period)}"><input type="hidden" name="signoff" value="${so.id}">
-  <p>${so.email ? html`${email(so.email)} prepared` : 'Prepared'} this sign-off on the numbers above. Approving records your name, the time and the same numbers. It changes no finding and sends nothing to ${P}.</p>
+  <p>${so.email ? html`${email(so.email)} prepared` : 'Prepared'} this sign-off on the numbers above. Approving records your name, the time and the same numbers. It changes no issue and sends nothing to ${P}.</p>
   <label for="ap-note">Note, optional</label>
   <textarea id="ap-note" name="note" maxlength="2000" rows="2"></textarea>
   <button>Approve</button>
-</form>`;
+</form>`)}`;
   }
   const openConfirmed = s.open.confirmedCount;
   const verb = ctx.requireSecond ? (so ? 'Prepare again' : 'Prepare the sign-off') : (so ? 'Sign off again' : 'Sign off this period');
   return html`<h2 id="sign-off">Sign-off</h2>
 ${error}
-<form method="post" action="${base}/close/sign-off" class="stack narrow no-print"><input type="hidden" name="csrf" value="${ctx.csrf}">
+${panel(html`<form method="post" action="${base}/close/sign-off" class="stack"><input type="hidden" name="csrf" value="${ctx.csrf}">
   <input type="hidden" name="period" value="${periodParam(s.period)}">
-  <p>${ctx.requireSecond ? 'Preparing records these numbers, your name and the time; a different member then approves it.' : 'Signing off records these numbers, your name and the time.'} It changes no finding and sends nothing to ${P}.</p>
-  <label for="so-note">Note${openConfirmed ? ' (required while material confirmed findings are open)' : ', optional'}</label>
+  <p>${ctx.requireSecond ? 'Preparing records these numbers, your name and the time; a different member then approves it.' : 'Signing off records these numbers, your name and the time.'} It changes no issue and sends nothing to ${P}.</p>
+  <label for="so-note">Note${openConfirmed ? ' (required while material confirmed issues are open)' : ', optional'}</label>
   <textarea id="so-note" name="note" maxlength="2000" rows="3" placeholder="${openConfirmed ? 'For example: billed by hand on the January invoice; ticket FIN-123' : ''}"></textarea>
   <button>${verb}</button>
-</form>`;
+</form>`)}`;
 }

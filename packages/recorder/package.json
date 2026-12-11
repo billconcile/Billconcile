@@ -1,7 +1,7 @@
 {
   "name": "@billconcile/recorder",
   "version": "0.2.0",
-  "description": "Record the Stripe and Metronome usage requests your app sends in its tests, for Billconcile scenarios.",
+  "description": "Stand in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar in your tests: record the usage requests your app sends and assert on what would be billed. Also the production send log and usage ledger for Billconcile.",
   "license": "MIT",
   "repository": {
     "type": "git",

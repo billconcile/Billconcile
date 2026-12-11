@@ -142,6 +142,45 @@ edition), so the credit-note path is still verified only against Lago's source.
 customers `acme` and `bolt`, each with a subscription whose `external_id` is the customer ID; then
 `LAGO_API_KEY=… LAGO_API_URL=http://localhost:3000/api/v1 ./run-live.sh`.
 
+### More event rules, measured on 9 December 2026
+
+The rules the provider matrix still listed as unknown or unmeasured for Lago, run against the same Lago v1.57.0 with
+`examples/reference-runs/lago-rules/run-live.sh`. It creates its own two sum metrics (`a`, `b`), a plan charging 1.00
+USD per unit of each, and its own customers and subscriptions.
+
+| Question | Sent | Real Lago | In the matrix |
+|---|---|---|---|
+| How long may a `transaction_id` be? | IDs of 100, 255, 256, 1,000, 10,000 and 100,000 characters | All 200, all counted (6 events, 6 units) | No limit found: was unknown, now verified. Lago's code has no length check either (`app/models/event.rb`, main @ 4ebd4f0) |
+| Is a `transaction_id` shared by two metrics of one subscription? | The same ID on metric `a`, then on metric `b`, same subscription | `a`: 200. `b`: **422 `value_already_exist`**, not counted. A new ID on `b` (control): counted | Per subscription whatever the metric: was inferred, now run. The `lago` profile still compares identifiers within each meter (a stated model gap) |
+| Can a sent event be changed or deleted? | `DELETE`, `PUT` and `PATCH` on `/events/{transaction_id}` (`GET` finds it) | **404** for all three. A new event with value −4 was counted: 16 units became 12 | No cancellation: was unknown, now verified. Lago's guide says the same for the Postgres event store ("Use a new `transaction_id` to correct an event") |
+| What does usage sent after the invoice is final do? | A subscription ended (Lago invoices it at once: finalized, 17.00 USD), then an event of 7 units dated before the end | 200. The invoice stayed at 17.00 USD and `past_usage` did not change | See below |
+
+**Late usage, after a period that closed on schedule.** Ending a subscription is not how most invoices are made, so
+the same question was run on a second subscription (anniversary billing, started a month earlier, so its first period
+ended that day) with 10 units dated inside the ended period and 3 in the new one. Lago's clock billed the period at
+its next hourly run (07:10 UTC): a finalized invoice for 10.00 USD. An event of 7 units dated inside the billed period
+was then accepted with 200, and nothing moved: the invoice stayed finalized at 10.00 USD, `past_usage` for the period
+still said 10 units from 1 event, and the open period's `current_usage` stayed at 3. No second invoice appeared. That
+is the `lago` profile's `lateEvents: not_counted` (in neither Lago's count nor the invoice), until now read from
+Lago's source only. Lago's guide says a late event for a *recurring* metric affects the next cycle; only sum metrics
+were run here.
+
+The same day's runs found that v1.57.0 already refuses a timestamp before 1970 or from the year 2300 on
+(`422 value_is_out_of_range`).
+
+Read from Lago's documentation and code the same day, not run:
+
+- **Batches** hold at most 100 events (`LAGO_EVENTS_BATCH_MAX_LENGTH` changes it); more gets 422 `too_many_events`.
+- **The grace period** is a number of days an invoice stays in draft, set on the billing entity or the customer, and
+  a premium feature. No default is documented; the organization run here had 0.
+- **Newer Lago can refuse old or future timestamps.** On Lago's main branch (4ebd4f0, 8 December 2026) an operator can
+  set `LAGO_EVENTS_MAX_PAST_DAYS` and `LAGO_EVENTS_MAX_FUTURE_HOURS`; both are off unless set, and timestamps before
+  1970 or from the year 2300 are always refused (`app/services/events/timestamp_window.rb`). The `lago` profile has no
+  such limit, which matches v1.57.0 as run and a newer Lago left at its defaults: set `maxEventAgeDays` and
+  `maxFutureSkewMinutes` if yours sets them.
+- **With the ClickHouse event store** the deduplication key also includes the timestamp and the metric code, and a
+  duplicate replaces the earlier event instead of being refused. The profile models the Postgres store.
+
 ## 4. Ingest rules for OpenMeter and Polar, from source
 
 The `openmeter` and `polar` meter profiles, and the recorder's replies for both, come from each project's

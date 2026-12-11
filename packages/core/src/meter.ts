@@ -38,6 +38,14 @@ export interface MeterConfig {
    * so none of its events are ingested. Metronome: one out-of-range event returns a 400 for the batch.
    */
   batchAtomic: boolean;
+  /**
+   * A request holding an identifier the provider already has is refused whole: its other events are not ingested
+   * either. Lago (Postgres event store), from two rules measured on v1.57.0: a repeated transaction_id gets 422
+   * value_already_exist, and one bad event refuses the whole batch. A batch holding a repeat beside new events was
+   * not itself run, so this combination is inferred (docs/open-source-verification.md).
+   * Default false: a repeat is dropped on its own and the rest of the request counts.
+   */
+  batchRefusesRepeats?: boolean;
   /** Longest accepted dedupe identifier; null = no limit. Metronome transaction_id: 1-128 characters. */
   maxIdLength: number | null;
   /**
@@ -64,8 +72,10 @@ export interface MeterConfig {
   /**
    * Identifiers are unique across all of the account's meters, not per meter: an event for another meter in the send
    * log takes its identifier, and a later event of this meter that repeats it is dropped. Stripe and Metronome
-   * document account-wide identifiers; Stripe's was verified across customers of one meter (2026-11-30, `billconcile
-   * stripe probe`), not yet across meters. Default false: identifiers are compared within this meter only.
+   * document account-wide identifiers; Stripe's is verified with `billconcile stripe probe`, across customers of one
+   * meter (2026-11-30) and across two meters (2026-12-09); Metronome's across two billable metrics in a sandbox
+   * (2026-12-09). Default false: identifiers
+   * are compared within this meter only.
    */
   identifiersAcrossMeters?: boolean;
 }
@@ -97,8 +107,11 @@ export type MeterProfile = (typeof METER_PROFILE_NAMES)[number];
  *   identifiers account-wide and first value kept, the 35-day and 5-minute limits exact, decimals and
  *   negatives accepted. The 24h window length itself is not verified (it needs a 24h wait).
  *   https://docs.stripe.com/billing/subscriptions/usage-based/recording-usage-api
- *   Cancellations (meter event adjustments) within 24 hours of receipt, from Stripe's docs; not yet
- *   verified in test mode. https://docs.stripe.com/api/billing/meter-event-adjustment
+ *   Cancellations (meter event adjustments) within 24 hours of receipt, from Stripe's docs: that a cancellation
+ *   removes the event is verified in test mode (2026-12-09), the 24-hour limit is not.
+ *   https://docs.stripe.com/api/billing/meter-event-adjustment
+ *   The identifier is at most 100 characters: verified in test mode on 2026-12-09 (100 accepted, 101 refused), as
+ *   is an identifier already used on another meter being refused (identifiersAcrossMeters).
  *   Invoices finalize 1 hour after the period ends by default (the finalization grace period, up to 72 hours in
  *   Billing settings); usage that arrives later is in meter summaries but on no invoice. Set
  *   lateArrivalGraceSeconds to your account's grace. https://docs.stripe.com/billing/subscriptions/usage-based/configure-grace-period
@@ -108,14 +121,19 @@ export type MeterProfile = (typeof METER_PROFILE_NAMES)[number];
  *   billing/defaults.go), then immutable (openmeter/billing, b39e088). Polar turns events into billing entries as they
  *   are ingested and links every pending entry dated before the cycle's cutoff to the next cycle's order
  *   (billing_entry/repository.py, 4dcc4ee): late usage is billed next period. Lago reads closed periods from the
- *   invoiced fees, so a late event is in neither (past_usage_query.rb). Metronome: a finalized invoice takes no
+ *   invoiced fees, so a late event is in neither (past_usage_query.rb); verified 2026-12-09 on Lago v1.57.0 (an
+ *   event dated inside a period Lago's clock had billed: 200, and the invoice, past_usage and current usage
+ *   unchanged). Metronome: a finalized invoice takes no
  *   further usage ("void and regenerate"), and /v1/usage counts the late event: verified 2026-12-03 in a sandbox (a
  *   November event sent after November's invoice finalized: usage 200, invoice 0, December's draft unchanged).
  *   Orb refuses events older than the account's grace at ingest (rejected, not late). Chargebee: stored, "never
  *   invoiced unless the invoice is regenerated" (no profile).
  * - metronome: transaction_id deduplicated for 34 days; events backdated up to 34 days; timestamps
  *   more than 24 hours in the future rejected; transaction_id 1-128 characters; one out-of-range
- *   event fails the whole ingest request.
+ *   event fails the whole ingest request. Verified in a sandbox on 2026-12-09 (scripts/verify/metronome-probe.mjs):
+ *   128 characters accepted and 129 refused, 23 hours ahead accepted and 25 refused, a transaction_id used for one
+ *   billable metric dropped for another (identifiersAcrossMeters), and a negative value subtracted by a sum metric
+ *   (allowNegative; until then the profile refused negatives, which Metronome's documentation does not mention).
  *   https://docs.metronome.com/api-reference/usage/ingest-events
  *   https://docs.metronome.com/guides/events/send-usage-events
  *   https://github.com/Metronome-Industries/ai (skills/metronome-best-practices/references/events.md)
@@ -128,12 +146,20 @@ export type MeterProfile = (typeof METER_PROFILE_NAMES)[number];
  *   one bad event refuses the whole batch; events 7 days ahead and from 2020 accepted; negative values
  *   subtracted and decimals summed; timestamps must be unix seconds (an ISO string is refused, 422
  *   invalid_format). Accepted with 200 but never billed: an unknown subscription or metric code, and a missing
- *   or non-numeric value (counted as 0). Caution: with Lago's ClickHouse store the LATEST copy replaces the earlier one
+ *   or non-numeric value (counted as 0). Verified on the same Lago on 2026-12-09: a 100,000-character
+ *   transaction_id is accepted; the same transaction_id on a second metric of one subscription is refused (422),
+ *   which this profile does not model (it compares identifiers within each meter); a sent event cannot be changed
+ *   or deleted (404). Caution: with Lago's ClickHouse store the LATEST copy replaces the earlier one
  *   (and the key includes the timestamp), which this profile does not model.
  *   https://getlago.com/docs/guide/events/ingesting-usage
- * - orb: exactly one event per idempotency_key; timestamps at most 5 minutes in the future; backfills only within
- *   the account's grace period (set maxEventAgeDays to yours). How long keys are remembered is not documented.
+ * - orb: exactly one event per idempotency_key; timestamps at most 5 minutes in the future; events older than the
+ *   account's grace period fail validation and need a backfill: 12 hours as documented, set account-wide. The
+ *   profile does NOT refuse them (3650 days): set maxEventAgeDays to yours (0.5 for 12 hours). Keys are remembered
+ *   for at least the grace period. Numeric properties may be negative. Usage invoices are issued 12 hours after
+ *   the period ends by default. All from Orb's docs, read 2026-12-09; none measured.
  *   https://docs.withorb.com/api-reference/event/ingest-events
+ *   https://docs.withorb.com/events-and-metrics/reporting-errors
+ *   https://docs.withorb.com/invoicing/invoice-issuance
  * - openmeter: CloudEvents; deduplicated on id together with source. Read from openmeterio/openmeter @ b39e088:
  *   the key is namespace-source-id (dedupe/dedupe.go); duplicates are dropped silently (the request still gets
  *   204); the Redis deduplicator remembers keys for 24 hours by default (app/config/sink.go). Self-hosted
@@ -147,10 +173,10 @@ export type MeterProfile = (typeof METER_PROFILE_NAMES)[number];
  *   (server/polar/event/schemas.py, service.py, repository.py; models/event.py).
  */
 export const METER_PROFILES: Record<MeterProfile, Omit<MeterConfig, 'eventName'>> = {
-  stripe: { ...DEFAULT_METER, allowNegative: true, cancelWindowHours: 24, lateArrivalGraceSeconds: 3600, lateEvents: 'counted_not_billed', identifiersAcrossMeters: true },
-  metronome: { ...DEFAULT_METER, identifiersAcrossMeters: true, dedupeWindowHours: 34 * 24, maxEventAgeDays: 34, maxFutureSkewMinutes: 24 * 60, batchAtomic: true, maxIdLength: 128, lateArrivalGraceSeconds: 24 * 3600, lateEvents: 'counted_not_billed' },
-  lago: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 365 * 24 * 60, batchAtomic: true, allowNegative: true },
-  orb: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 5 },
+  stripe: { ...DEFAULT_METER, allowNegative: true, maxIdLength: 100, cancelWindowHours: 24, lateArrivalGraceSeconds: 3600, lateEvents: 'counted_not_billed', identifiersAcrossMeters: true },
+  metronome: { ...DEFAULT_METER, identifiersAcrossMeters: true, allowNegative: true, dedupeWindowHours: 34 * 24, maxEventAgeDays: 34, maxFutureSkewMinutes: 24 * 60, batchAtomic: true, maxIdLength: 128, lateArrivalGraceSeconds: 24 * 3600, lateEvents: 'counted_not_billed' },
+  lago: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 365 * 24 * 60, batchAtomic: true, batchRefusesRepeats: true, allowNegative: true },
+  orb: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 5, allowNegative: true, lateArrivalGraceSeconds: 12 * 3600 },
   openmeter: { ...DEFAULT_METER, dedupeWindowHours: 24, maxEventAgeDays: 3650, maxFutureSkewMinutes: 365 * 24 * 60, batchAtomic: true, allowNegative: true, lateArrivalGraceSeconds: 3600, lateEvents: 'counted_not_billed' },
   polar: { ...DEFAULT_METER, dedupeWindowHours: null, maxEventAgeDays: 3650, maxFutureSkewMinutes: 5 / 60, batchAtomic: true, allowNegative: true, lateEvents: 'billed_next_period' },
 };
@@ -277,6 +303,42 @@ const fmtHours = (ms: number): string =>
     : `${(ms / (24 * HOUR)).toFixed(1).replace(/\.0$/, '')} days`;
 
 /**
+ * What the provider checks when a request arrives, before it ingests anything: the timestamp is readable and in
+ * range for the arrival time, and the identifier is not too long. Null when the event passes. The model applies it
+ * to every event, and the recorder answers a request with it, so a reply and a bill never disagree.
+ */
+export function arrivalError(meter: Pick<MeterConfig, 'maxIdLength' | 'maxEventAgeDays' | 'maxFutureSkewMinutes'>, e: Pick<UsageEvent, 'id' | 'idempotencyKey' | 'timestamp' | 'cancels'>, ts: number | null, rcv: number | null): [RejectReason, string] | null {
+  if (ts === null || rcv === null) {
+    // A recording puts text in place of a timestamp the provider would not take, or of a body it could not read
+    // (recorded.ts): the text starts with one of these marks and carries what the message needs.
+    const after = (mark: string) => (e.timestamp.startsWith(mark) ? e.timestamp.slice(mark.length) : null);
+    const unreadable = after('unreadable request: ');
+    if (unreadable !== null) return ['batch_rejected', `the request could not be read as usage events, so nothing in it was counted: ${unreadable}`];
+    const lagoRaw = after('not unix seconds: ');
+    if (lagoRaw !== null) return ['invalid_timestamp', `Lago takes timestamps in unix seconds only and refuses "${lagoRaw}"`];
+    const stripeRaw = after('Stripe: not unix seconds: ');
+    if (stripeRaw !== null) return ['invalid_timestamp', `Stripe takes timestamps in whole unix seconds only and refuses ${stripeRaw}`];
+    if (e.timestamp === '(missing timestamp)') return ['invalid_timestamp', 'the event has no timestamp, and the provider requires one'];
+    return ['invalid_timestamp', `timestamp/receivedAt must be ISO-8601 with a timezone (got "${e.timestamp}")`];
+  }
+  // A recording gives an event that came without an identifier a made-up id (recorded.ts), and the provider never
+  // saw that id. Metronome and Orb require theirs, so such an event is refused, as the recorder answers it.
+  const missing = e.idempotencyKey === undefined ? /^missing-(transaction-id|idempotency-key):/.exec(e.id) : null;
+  if (missing) return ['invalid_id', missing[1] === 'transaction-id' ? 'transaction_id is required (1-128 characters)' : 'idempotency_key is required'];
+  // The length limit is on the identifier the app sent: for a cancellation, the one it cancels; for a Stripe event
+  // sent without one ("auto:", Stripe makes its own), none. The made-up ids hold a file path and can be any length.
+  const key = e.cancels ?? (e.idempotencyKey === undefined && e.id.startsWith('auto:') ? null : e.idempotencyKey ?? e.id);
+  if (key !== null && meter.maxIdLength !== null && key.length > meter.maxIdLength) {
+    return ['invalid_id', `identifier is ${key.length} characters; limit is ${meter.maxIdLength}`];
+  }
+  if (rcv - ts > meter.maxEventAgeDays * 24 * HOUR) return ['too_old', `the event was ${fmtHours(rcv - ts)} old when it arrived; the limit is ${meter.maxEventAgeDays} days`];
+  if (ts - rcv > meter.maxFutureSkewMinutes * 60_000) {
+    return ['too_far_in_future', `timestamp is ${fmtHours(ts - rcv)} ahead of arrival; limit is ${fmtHours(meter.maxFutureSkewMinutes * 60_000)}`];
+  }
+  return null;
+}
+
+/**
  * Apply meter semantics to a batch of events for one billing period.
  * Events are processed in arrival order (receivedAt, then input order) — the order in which
  * a platform would see them — but outcomes are returned in input order.
@@ -302,27 +364,20 @@ export function processEvents(meter: MeterConfig, events: UsageEvent[], period: 
   const arrivalOrder = [...indexed].sort((a, b) => (a.rcv ?? 0) - (b.rcv ?? 0) || a.i - b.i);
 
   // Request-level validation runs before anything is ingested (see MeterConfig.batchAtomic).
-  const validationError = ({ e, ts, rcv }: (typeof indexed)[number]): [RejectReason, string] | null => {
-    if (ts === null || rcv === null) {
-      const lagoRaw = e.timestamp.startsWith('not unix seconds: ') ? e.timestamp.slice(18) : null;
-      return ['invalid_timestamp', lagoRaw !== null ? `Lago takes timestamps in unix seconds only and refuses "${lagoRaw}"` : `timestamp/receivedAt must be ISO-8601 with a timezone (got "${e.timestamp}")`];
-    }
-    const key = e.idempotencyKey ?? e.id;
-    if (meter.maxIdLength !== null && key.length > meter.maxIdLength) {
-      return ['invalid_id', `identifier is ${key.length} characters; limit is ${meter.maxIdLength}`];
-    }
-    if (rcv - ts > meter.maxEventAgeDays * 24 * HOUR) return ['too_old', `the event was ${fmtHours(rcv - ts)} old when it arrived; the limit is ${meter.maxEventAgeDays} days`];
-    if (ts - rcv > meter.maxFutureSkewMinutes * 60_000) {
-      return ['too_far_in_future', `timestamp is ${fmtHours(ts - rcv)} ahead of arrival; limit is ${fmtHours(meter.maxFutureSkewMinutes * 60_000)}`];
-    }
-    return null;
-  };
+  const validationError = ({ e, ts, rcv }: (typeof indexed)[number]): [RejectReason, string] | null => arrivalError(meter, e, ts, rcv);
   const failedBatches = new Map<string, string>(); // batch -> first offending event ID
   if (meter.batchAtomic) {
     for (const x of indexed) {
       if (x.e.batch !== undefined && !failedBatches.has(x.e.batch) && validationError(x)) failedBatches.set(x.e.batch, x.e.id);
     }
   }
+
+  const byBatch = new Map<string, typeof indexed>();
+  if (meter.batchRefusesRepeats) {
+    for (const x of indexed) if (x.e.batch !== undefined) byBatch.set(x.e.batch, [...(byBatch.get(x.e.batch) ?? []), x]);
+  }
+  const repeatChecked = new Set<string>();
+  const repeatBatches = new Map<string, string>(); // batch -> the event that repeats a held identifier
 
   const outcomes: EventOutcome[] = new Array(events.length);
   // Identifiers are account-wide (Stripe identifier, Metronome transaction_id), not per customer.
@@ -350,6 +405,25 @@ export function processEvents(meter: MeterConfig, events: UsageEvent[], period: 
       continue;
     }
     if (ts === null || rcv === null) continue; // unreachable: validationError covers it
+    if (meter.batchRefusesRepeats && e.batch !== undefined) {
+      // Decided once, when the request arrives: does any of its events repeat an identifier the provider holds?
+      if (!repeatChecked.has(e.batch)) {
+        repeatChecked.add(e.batch);
+        const repeat = (byBatch.get(e.batch) ?? []).find((x) => {
+          if (x.e.cancels !== undefined || x.rcv === null) return false;
+          const held = seen.get(x.e.idempotencyKey ?? x.e.id);
+          return held !== undefined && withinDedupe(held, x.rcv);
+        });
+        if (repeat) repeatBatches.set(e.batch, repeat.e.id);
+      }
+      const repeat = repeatBatches.get(e.batch);
+      const held = seen.get(e.idempotencyKey ?? e.id);
+      // The repeat itself is reported as the duplicate it is (below); the events sent with it are refused with it.
+      if (repeat !== undefined && !(held !== undefined && withinDedupe(held, rcv))) {
+        reject('batch_rejected', `the whole request (batch "${e.batch}") was refused because event ${repeat} repeats an identifier the provider already has; resend the other events without it`);
+        continue;
+      }
+    }
     if (e.eventName !== meter.eventName) {
       if (meter.identifiersAcrossMeters) {
         // Not this meter's, but its identifier is taken account-wide unless an earlier event already holds it.

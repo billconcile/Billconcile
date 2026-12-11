@@ -14,7 +14,7 @@
     "billconcile": "node packages/cli/dist/bin.js",
     "site": "npm run dev -w @billconcile/website",
     "site:build": "npm run build -w @billconcile/pricing-engine -w @billconcile/core && npm run build -w @billconcile/website",
-    "typecheck": "tsc -b packages/cli packages/github-action packages/recorder packages/mcp apps/hub && tsc -p integration/reference",
+    "typecheck": "tsc -b packages/cli packages/github-action packages/recorder packages/mcp apps/hub && tsc -p integration/reference && tsc -p integration",
     "hub": "npm run build && node apps/hub/dist/server.js",
     "stripe-app:review": "node scripts/stripe-app-review.mjs",
     "provenance": "UPDATE_PROVENANCE=1 vitest run packages/core/test/provenance.test.ts",

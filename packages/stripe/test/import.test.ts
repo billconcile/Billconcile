@@ -141,6 +141,45 @@ describe('billconcile stripe import (CLI)', () => {
     expect(drift).toBe(0);
   });
 
+  it('is the same command as `billconcile import --from stripe` and `billconcile drift --from stripe`', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'billconcile-import-'));
+    const path = join(dir, 'billconcile.yml');
+    let out = '';
+    const io = () => ({ stdout: (s: string) => { out += s; }, stderr: (s: string) => { out += s; }, color: false, env: { STRIPE_SECRET_KEY: KEY }, fetch: catalog().fetch });
+    expect(await main(['import', path, '--from', 'stripe', '--plan', 'api=price_usage', '--base-price', 'api=price_base'], io())).toBe(0);
+    expect(out).toContain('plan api: added from price_usage');
+    expect(await main(['drift', path, '--from', 'stripe'], io())).toBe(0);
+    expect(out).toContain('No drift');
+    expect(await main(['import', path, '--from', 'lago', '--plan', 'api=x', '--base-price', 'api=price_base'], io())).toBe(2);
+    expect(out).toContain('--base-price is for Stripe only');
+  });
+
+  it('after `billconcile init`, the import fills in what init left to fill in, and `assure` accepts the file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'billconcile-init-import-'));
+    const cwd = process.cwd();
+    process.chdir(dir);
+    try {
+      let out = '';
+      const io = () => ({ stdout: (s: string) => { out += s; }, stderr: (s: string) => { out += s; }, color: false, env: { STRIPE_SECRET_KEY: KEY }, fetch: catalog().fetch });
+      expect(await main(['init'], io())).toBe(0);
+      expect(readFileSync('billconcile.yml', 'utf8').match(/# PLACEHOLDER/g)).toHaveLength(2);
+      // The step init prints for Stripe.
+      expect(await main(['import', 'billconcile.yml', '--from', 'stripe', '--plan', 'standard=price_usage'], io())).toBe(0);
+      const text = readFileSync('billconcile.yml', 'utf8');
+      expect(text).toContain('eventName: api_requests');
+      expect(text).not.toContain('PLACEHOLDER');
+      // The comments that are not marks stay.
+      expect(text).toContain('# sum, count or last');
+      // assure gets past the placeholder check, as far as the usage export that is not there yet.
+      out = '';
+      expect(await main(['assure', '--period', '2026-01'], io())).toBe(2);
+      expect(out).not.toContain('left for you to fill in');
+      expect(out).toMatch(/usage\.csv/);
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
   it('--dry-run prints the file and writes nothing', async () => {
     const r = await run(['--plan', 'api=price_usage', '--dry-run']);
     expect(r.out).toContain('includedUnits: 1000');

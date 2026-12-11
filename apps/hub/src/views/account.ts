@@ -2,7 +2,7 @@
 import { html, raw, type Raw } from './html.js';
 import { csrfField, when } from './parts.js';
 import { METHOD_LABEL, describeAgent, type IdentityRow, type SessionRow } from '../account.js';
-import type { PasskeyRow } from '../passkeys.js';
+import type { PasskeyRow, PendingPasskey } from '../passkeys.js';
 import type { SignInPolicy } from '../auth.js';
 
 /** Sign-in methods this hub offers besides the email link (passkeys are always offered). */
@@ -45,9 +45,10 @@ export function confirmPage(o: { email: string; csrf: string; next: string | nul
 </section>`;
 }
 
-export function signInRequiredPage(o: { orgName: string; orgId: string; policy: 'passkey' | 'sso'; owner: boolean; sso: boolean; csrf: string }): Raw {
+export function signInRequiredPage(o: { orgName: string; orgId: string; policy: 'passkey' | 'sso'; owner: boolean; sso: boolean; awaitingApproval?: boolean; csrf: string }): Raw {
   return html`<section class="narrow">
   <h1>${o.orgName} needs a stronger sign-in</h1>
+  ${o.awaitingApproval ? html`<p class="error">The passkey you used is waiting for an admin of ${o.orgName} to approve it (Settings → Security). It was added with only an email confirmation, and anyone who can read your email could do that. Ask an admin, or use a passkey ${o.orgName} already accepts.</p>` : ''}
   ${o.policy === 'passkey'
     ? html`<p>${o.orgName} asks members to sign in with a passkey${o.sso ? ' or its single sign-on' : ''}. Use your passkey below. No passkey yet? Add one on your Account page, then come back and use it.</p>
       ${passkeyForm('confirm', html`<button>Use my passkey</button>`, o.csrf, `/o/${o.orgId}`)}
@@ -61,7 +62,7 @@ export function signInRequiredPage(o: { orgName: string; orgId: string; policy: 
 
 const EVENT_LABEL: Record<string, string> = {
   signed_in: 'Signed in', signed_out: 'Signed out', signed_out_everywhere: 'Signed out everywhere', session_ended: 'Ended a session',
-  passkey_added: 'Added a passkey', passkey_removed: 'Removed a passkey', identity_linked: 'Linked an account', identity_unlinked: 'Unlinked an account',
+  passkey_added: 'Added a passkey', passkey_removed: 'Removed a passkey', passkey_approved: 'An organization approved a passkey', identity_linked: 'Linked an account', identity_unlinked: 'Unlinked an account',
   confirmed: 'Confirmed it was you',
 };
 
@@ -85,10 +86,14 @@ ${o.notice ? html`<p class="flash" role="status">${o.notice}</p>` : ''}
 ${o.error ? html`<p class="error">${o.error}</p>` : ''}
 
 <h2>Passkeys</h2>
-<p class="muted">A passkey signs you in with your device's fingerprint, face or PIN. It cannot be phished or reused on another site,
-and some organizations require one.</p>
-${o.passkeys.length ? html`<div class="scroll"><table><thead><tr><th>Name</th><th>Added</th><th>Last used</th><th>Synced</th><th></th></tr></thead><tbody>
-${o.passkeys.map((p) => html`<tr><td>${p.name}</td><td>${when(p.created_at)}</td><td>${when(p.last_used_at)}</td><td>${p.backed_up ? 'yes' : 'this device only'}</td>
+<p class="muted">A passkey signs you in with your device's fingerprint, face or PIN. It cannot be phished or reused on another site.</p>
+<details class="how"><summary>Organizations that require a passkey</summary>
+<ul>
+  <li>Such an organization accepts a passkey once one of its admins approves it, because adding one needs only an email confirmation.</li>
+  <li>A passkey added right after using an approved one is approved by the same organizations.</li>
+</ul></details>
+${o.passkeys.length ? html`<div class="scroll"><table><thead><tr><th>Name</th><th>Added</th><th>Last used</th><th>Synced</th><th>Organizations that accept it</th><th></th></tr></thead><tbody>
+${o.passkeys.map((p) => html`<tr><td>${p.name}</td><td>${when(p.created_at)}</td><td>${when(p.last_used_at)}</td><td>${p.backed_up ? 'yes' : 'this device only'}</td><td>${p.approved_for.length ? `approved by ${p.approved_for.length} organization${p.approved_for.length === 1 ? '' : 's'}` : 'none yet'}</td>
 <td>${f(`passkeys/${p.id}/remove`, html`<button class="link danger">Remove</button>`)}</td></tr>`)}</tbody></table></div>` : html`<p>You have no passkeys yet.</p>`}
 ${o.canAddPasskey ? passkeyForm('register', html`<label for="pk-name">Name it (so you can tell them apart)</label><input id="pk-name" name="name" maxlength="60" placeholder="Work laptop" required>
   <button>Add a passkey</button>`, o.csrf) : html`<p><a class="btn" href="/confirm?next=/account">Add a passkey</a> <span class="muted">You confirm it is you first.</span></p>`}
@@ -114,7 +119,7 @@ ${o.sessions.map((s) => html`<tr><td>${describeAgent(s.user_agent)}${s.current ?
 <p><b>Deleted at once:</b> your email address and sign-in, every session (each browser signed in as you is signed out), your passkeys, linked Google, Microsoft and single sign-on accounts, known devices and security history, and any sign-in link still waiting for you. You leave every organization.</p>
 <p><b>What stays with each organization, without your name:</b> the organizations' records of their work. Statuses, notes, sign-offs, reviews and assignments keep their text but no longer say who. API tokens and Slack channels you created keep working for the organization. Your comments stay too, unless you tick the box below: then their text is removed and only "comment removed" remains.</p>
 <p><b>Audit history:</b> each organization's audit log keeps its entries, including that your account was deleted, under your account's random id, which no longer leads to your email address. It is kept as long as the organization exists, because the log is append-only and its entries are chained to each other.</p>
-<p><b>Ownership:</b> an organization's owner cannot delete their account. Transfer ownership first (Settings, Ownership), or delete the organization.</p>
+<p><b>Ownership:</b> an organization's owner cannot delete their account. Transfer ownership first (Settings, Members), or delete the organization.</p>
 <p><b>Not deleted at once:</b> backups of the hub's database made before today still hold your account until they expire under the operator's backup schedule; emails already sent stay in your mailbox and with the email provider; data exports an owner already downloaded are theirs. Request logs hold no email address.</p>
 ${o.canAddPasskey ? html`<form method="post" action="/account/delete" class="stack">${csrfField(o.csrf)}<label><input type="checkbox" name="remove_comments" value="1"> Also remove the text of my comments</label><label for="confirm-delete">Type <b>${o.email}</b> to confirm</label><input id="confirm-delete" name="confirm" required autocomplete="off"><button class="danger">Delete my account</button></form>`
     : html`<p><a class="btn" href="/confirm?next=/account">Confirm it is you</a> <span class="muted">Deleting your account needs a confirmation first.</span></p>`}
@@ -135,6 +140,8 @@ export const POLICY_LABEL: Record<SignInPolicy, string> = { any: 'Any sign-in me
 export function orgSecuritySection(o: {
   base: string; csrf: string; canEdit: boolean; owner: boolean; policy: SignInPolicy; sessionMaxHours: number | null;
   ssoAvailable: boolean; ssoIncluded: boolean; ssoUpsell: string; workosOrgId: string | null; ssoDomains: string[]; ssoDefaultRole: 'member' | 'viewer' | null;
+  /** Members' passkeys this organization has not approved (shown to admins while a rule is on). */
+  pendingPasskeys?: PendingPasskey[];
 }): Raw {
   const f = (action: string, inner: Raw, cls = 'inline') => html`<form method="post" action="${o.base}/${action}" class="${cls}">${csrfField(o.csrf)}${inner}</form>`;
   const opt = (v: string, label: string, cur: string) => html`<option value="${v}"${v === cur ? raw` selected` : ''}>${label}</option>`;
@@ -146,6 +153,15 @@ ${o.ssoAvailable ? html`<dt>Single sign-on</dt><dd>${!o.ssoIncluded ? 'not inclu
 ${o.canEdit ? html`
 ${f('security/policy', html`<label for="policy">Members must sign in with</label><select id="policy" name="policy">${opt('any', POLICY_LABEL.any, o.policy)}${opt('passkey', POLICY_LABEL.passkey, o.policy)}${o.ssoAvailable && o.ssoIncluded && o.workosOrgId ? opt('sso', POLICY_LABEL.sso, o.policy) : ''}</select><button>Save</button>`)}
 <p class="muted">With single sign-on only, owners may still use a passkey, so a broken identity provider cannot lock you out. Turning a rule on does not sign anyone out: members are asked to sign in that way when they next open the organization.</p>
+<p class="muted">While a rule is on, a new passkey counts only once an admin approves it. An admin who loses their only approved passkey needs another admin to approve the replacement, so keep a second approved passkey (add it right after using the first) or a second admin: with neither, nobody in the organization can let you back in.</p>
+${o.policy !== 'any' ? html`<h3>Passkeys waiting for approval</h3>
+<p class="muted">A passkey added with only an email confirmation counts here once an admin approves it, because anyone who can read a member's email could add one.</p>
+<ul class="muted">
+  <li>Approve one only when the member tells you, by a way other than email, that they added it.</li>
+  <li>Passkeys added right after using one that already counts need no approval.</li>
+</ul>
+${o.pendingPasskeys?.length ? html`<div class="scroll"><table><thead><tr><th>Member</th><th>Passkey</th><th>Added</th><th></th></tr></thead><tbody>
+${o.pendingPasskeys.map((p) => html`<tr><td>${p.email}</td><td>${p.name}</td><td>${when(p.created_at)}</td><td>${f(`security/passkeys/${p.id}/approve`, html`<button class="link">Approve</button>`)}</td></tr>`)}</tbody></table></div>` : html`<p>None.</p>`}` : ''}
 ${f('security/session', html`<label for="smax">Sign in again every (hours, empty for the default)</label><input id="smax" name="hours" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="${o.sessionMaxHours ?? ''}"><button>Save</button>`)}
 ${o.ssoAvailable && !o.ssoIncluded ? html`
 <h3>Single sign-on and directory sync</h3>

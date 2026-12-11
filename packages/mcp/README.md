@@ -29,7 +29,7 @@ In a client's MCP configuration:
 { "mcpServers": { "billconcile": { "command": "npx", "args": ["-y", "@billconcile/mcp", "--report", "/path/to/report.json"] } } }
 ```
 
-Use a **read-only** token (Settings → API tokens → Access: Read only): the hub then refuses any upload made with it.
+Use a **read-only** token (Settings → API access → API tokens, Access: Read only): the hub then refuses any upload made with it.
 The hub address must use https (plain http only for localhost). The token is sent as a bearer header and never
 printed, in errors included.
 

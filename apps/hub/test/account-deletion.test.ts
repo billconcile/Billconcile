@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AccountGoneError, deleteAccount, REMOVED_BY_AUTHOR, SoleOwnerError } from '../src/account.js';
 import type { Db } from '../src/db.js';
-import { checkAuditChain, transferOwnership } from '../src/orgs.js';
+import { audit, checkAuditChain, transferOwnership, updateMember } from '../src/orgs.js';
 import { startHub } from './helpers.js';
 
 let hub: Awaited<ReturnType<typeof startHub>>;
@@ -216,7 +216,7 @@ describe('ownership', () => {
     const heir = await new hub.Browser().signIn('heir@deletion.test');
     const heirId = (await userId('heir@deletion.test'))!;
     const viewerId = (await userId('viewer@deletion.test'))!;
-    const settings = (await owner.get(`/o/${A.orgId}/settings`)).text;
+    const settings = (await owner.get(`/o/${A.orgId}/settings/members`)).text;
     expect(settings).toContain('Transfer ownership');
 
     expect((await owner.post(`/o/${A.orgId}/settings/transfer-ownership`, { user: heirId, confirm: 'Wrong name' })).text).toContain('Type the organization');
@@ -247,6 +247,74 @@ describe('ownership', () => {
     expect(owners).toHaveLength(1);
     // Exactly one of the two went through.
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  }, 120_000);
+
+  // The two below need transactions that run at the same time: a Postgres server (HUB_TEST_DATABASE_URL, as in CI's
+  // hub-postgres job). The embedded database runs one transaction at a time, so it cannot show either.
+  const onPostgres = Boolean(process.env.HUB_TEST_DATABASE_URL);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** A gate a transaction waits at, and a signal that it got there. */
+  const gate = () => {
+    let open!: () => void;
+    let reached!: () => void;
+    const opened = new Promise<void>((r) => { open = r; });
+    const there = new Promise<void>((r) => { reached = r; });
+    return { open, reached, opened, there };
+  };
+
+  it.skipIf(!onPostgres)('removing a member while ownership moves to them is refused: the organization keeps its owner', async () => {
+    const boss = await new hub.Browser().signIn('swap-owner@deletion.test');
+    const S = await boss.setUp('Swap Co');
+    expect((await boss.post(`/o/${S.orgId}/settings/members`, { email: 'swap-heir@deletion.test', role: 'member' })).res.status).toBe(303);
+    expect((await boss.post(`/o/${S.orgId}/settings/members`, { email: 'swap-admin@deletion.test', role: 'admin' })).res.status).toBe(303);
+    const [bossId, heirId, adminId] = [(await userId('swap-owner@deletion.test'))!, (await userId('swap-heir@deletion.test'))!, (await userId('swap-admin@deletion.test'))!];
+    // A transfer to the heir, held open just before it commits: it has the heir's membership locked.
+    const g = gate();
+    const transfer = hub.db.system(async (tx) => {
+      await tx.query('select 1 from memberships where org_id = $1 and user_id = $2 for update', [S.orgId, heirId]);
+      g.reached();
+      await g.opened;
+      await tx.query("update memberships set role = 'admin' where org_id = $1 and user_id = $2", [S.orgId, bossId]);
+      await tx.query("update memberships set role = 'owner' where org_id = $1 and user_id = $2", [S.orgId, heirId]);
+    });
+    await g.there;
+    // Meanwhile an admin removes the heir, who is still a member as far as anyone can see.
+    const removal = updateMember(hub.db, S.orgId, adminId, heirId, { remove: true });
+    removal.catch(() => undefined);
+    await pause(400);
+    g.open();
+    await transfer;
+    await expect(removal).rejects.toThrow('The owner cannot be removed or changed');
+    const owners = await hub.db.system((tx) => tx.query<{ user_id: string }>("select user_id from memberships where org_id = $1 and role = 'owner'", [S.orgId]));
+    expect(owners).toEqual([{ user_id: heirId }]);
+  }, 120_000);
+
+  it.skipIf(!onPostgres)('a transfer or an account deletion does not deadlock with another audited action in the organization', async () => {
+    const boss = await new hub.Browser().signIn('lock-owner@deletion.test');
+    const L = await boss.setUp('Lock Co');
+    for (const who of ['lock-heir', 'lock-leaver']) expect((await boss.post(`/o/${L.orgId}/settings/members`, { email: `${who}@deletion.test`, role: 'member' })).res.status).toBe(303);
+    await new hub.Browser().signIn('lock-leaver@deletion.test');
+    const [bossId, heirId, leaverId] = [(await userId('lock-owner@deletion.test'))!, (await userId('lock-heir@deletion.test'))!, (await userId('lock-leaver@deletion.test'))!];
+    for (const action of [() => transferOwnership(hub.db, L.orgId, bossId, heirId), () => deleteAccount(hub.db, leaverId)]) {
+      // Another audited action (a status change, say) that has taken the audit lock and is about to write its entry.
+      const g = gate();
+      const other = hub.db.tenant(L.orgId, async (tx) => {
+        await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`audit:${L.orgId}`]);
+        g.reached();
+        await g.opened;
+        await audit(tx, L.orgId, { type: 'user', id: bossId }, 'test.other_action');
+      }, bossId);
+      await g.there;
+      // The transfer (or deletion) locks the organization, then waits for the audit lock.
+      const running = action();
+      running.catch(() => undefined);
+      await pause(400);
+      g.open();
+      // Both finish: with the organization row locked "for update", the audit entry above would wait for it, and
+      // Postgres would end one of the two with "deadlock detected".
+      expect((await Promise.allSettled([other, running])).map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    }
+    expect((await hub.db.tenant(L.orgId, (tx) => checkAuditChain(tx, L.orgId, true))).broken).toBeNull();
   }, 120_000);
 });
 

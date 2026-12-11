@@ -66,7 +66,7 @@ describe('Connect Stripe', () => {
     const org = await owner.setUp('Connect Co');
     const [p] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
     const settings = `/o/${org.orgId}/settings`;
-    expect((await owner.get(settings)).text).toContain('Connect Stripe</button>');
+    expect((await owner.get(`${settings}/scan`)).text).toContain('Connect Stripe</button>');
 
     const { to, state } = await connectStart(owner, org.orgId, p!.id);
     expect(to.origin + to.pathname).toBe('https://marketplace.stripe.com/oauth/v2/authorize');
@@ -74,14 +74,14 @@ describe('Connect Stripe', () => {
     expect(to.searchParams.get('redirect_uri')).toBe('http://hub.test/stripe/connected');
     expect(state).toMatch(/^mtst_[0-9A-Za-z]{43}$/);
     // The page may send the browser on to Stripe's authorize page.
-    expect((await owner.get(settings)).res.headers.get('content-security-policy')).toContain("form-action 'self' https://marketplace.stripe.com");
+    expect((await owner.get(`${settings}/scan`)).res.headers.get('content-security-policy')).toContain("form-action 'self' https://marketplace.stripe.com");
     // Only a hash of the state is kept.
     const states = await hub.db.system((tx) => tx.query<{ state_hash: string }>('select state_hash from stripe_oauth_states'));
     expect(JSON.stringify(states)).not.toContain(state);
 
     const back = await owner.get(`/stripe/connected?code=ac_good&state=${state}`);
     expect(back.res.status).toBe(303);
-    expect(back.res.headers.get('location')).toBe(`${settings}?stripe=connected`);
+    expect(back.res.headers.get('location')).toBe(`${settings}/scan?stripe=connected`);
     const exchange = stripe.calls.find((c) => c.path === '/v1/oauth/token')!;
     expect(exchange.auth).toBe(`Bearer ${APP_KEY}`);
     expect(exchange.body).toBe('grant_type=authorization_code&code=ac_good');
@@ -91,7 +91,7 @@ describe('Connect Stripe', () => {
     expect(row!.stripe_refresh_encrypted).toMatch(/^v2:/);
     expect(row!.stripe_refresh_encrypted).not.toContain('rt_');
     expect(row).toMatchObject({ stripe_account: 'acct_customer1', stripe_livemode: true, stripe_key_encrypted: null });
-    const page = (await owner.get(`${settings}?stripe=connected`)).text;
+    const page = (await owner.get(`${settings}/scan?stripe=connected`)).text;
     expect(page).toContain('Stripe is connected');
     expect(page).toContain('Connected, live mode');
     expect(page).toContain('acct_customer1');

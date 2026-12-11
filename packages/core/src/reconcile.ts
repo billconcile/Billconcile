@@ -6,6 +6,7 @@ import { Decimal } from 'decimal.js';
 import { ConfigError } from './config.js';
 import { parseTimestamp, type MeterConfig } from './meter.js';
 import { suggestLedgerColumns, suggestionYaml, type LedgerSuggestion } from './ledger-suggest.js';
+import { TOTALS_REPEAT_QUANTITY_COLUMN, TOTALS_REPEAT_ROWS_COLUMN, TOTALS_ROWS_COLUMN } from './ledger-sql.js';
 import { columnRefs, assertMappedColumnsExist, compileLedgerColumns, evalColumnExpr, headerIndex, LedgerValueError, objectGetter, type CellGetter, type CompiledColumns, type LedgerColumns, type LedgerField } from './ledger-columns.js';
 
 const D = Decimal.clone({ precision: 50 });
@@ -106,6 +107,11 @@ export type LedgerParseOptions = {
    * engine could not tell repeats apart afterwards.
    */
   duplicates?: Map<string, { rows: number; quantity: Decimal }>;
+  /**
+   * Set to true when the export is warehouse totals (`ledger sql --totals`): each line then stands for many rows
+   * (`count`), and the exact repeats it counted go to `duplicates`. Such a file has no rows to compare one by one.
+   */
+  totals?: { found: boolean };
 };
 
 export function parseLedger(text: string, source: string, opts: LedgerParseOptions = {}): LedgerRow[] {
@@ -139,6 +145,10 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
   const groups = new Map<string, { row: LedgerRow; sum: Decimal; t: number | null }>();
   const dupes = compact ? opts.duplicates : undefined;
   const seenIds = new Set<string>();
+  // A line of warehouse totals: the exact repeats the database counted among the rows it stands for.
+  const repeatsOf = new WeakMap<LedgerRow, { rows: number; quantity: string }>();
+  // Known from a CSV's header; JSON Lines are looked at line by line.
+  let totalsFile: boolean | null = null;
   // Customers seen only outside the period stay known (a zero row), so what a provider billed them is still checked.
   // Kept per customer and kept columns (a pricing dimension's value, a name), and billable only if a row was.
   const seenOutside = new Map<string, { customer: string; fields?: Record<string, string>; billable: boolean }>();
@@ -155,6 +165,13 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
     if (r.timestamp !== undefined && t === null) { out.push(r); return; } // unreadable: the engine reports it as always
     if (t !== null && t < cStart) { if (compact.outside) compact.outside.before++; outsideAt(r); return; }
     if (t !== null && t >= cEnd) { if (compact.outside) compact.outside.after++; outsideAt(r); return; }
+    const rep = repeatsOf.get(r);
+    if (rep && dupes && r.billable !== false) {
+      const d = dupes.get(r.customer) ?? { rows: 0, quantity: new Decimal(0) };
+      d.rows += rep.rows;
+      d.quantity = d.quantity.plus(rep.quantity);
+      dupes.set(r.customer, d);
+    }
     if (dupes && r.id !== undefined && r.id !== '' && r.billable !== false) {
       const k = `${r.id}\u0000${r.customer}\u0000${new Decimal(r.quantity).toString()}\u0000${t ?? ''}`;
       if (seenIds.has(k)) {
@@ -166,9 +183,9 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
     }
     const key = `${r.customer}\u0000${r.billable === false ? 0 : 1}\u0000${t === null ? 0 : 1}\u0000${r.fields ? JSON.stringify(r.fields) : ''}`;
     const g = groups.get(key);
-    if (!g) { groups.set(key, { row: { ...r, count: 1 }, sum: new Decimal(r.quantity), t }); return; }
+    if (!g) { groups.set(key, { row: { ...r, count: r.count ?? 1 }, sum: new Decimal(r.quantity), t }); return; }
     g.sum = g.sum.plus(r.quantity);
-    g.row.count! += 1;
+    g.row.count! += r.count ?? 1;
     if (t !== null && (g.t === null || t > g.t)) { g.t = t; g.row.timestamp = r.timestamp!; }
   };
   const result = (): LedgerRow[] => {
@@ -218,7 +235,25 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
     }
     let f = fields();
     if (mapping?.exprs.name) { const n = field('name', []); if (n !== undefined) f = { ...(f ?? {}), name: n }; }
-    return { customer: intern(customer), quantity, ...(timestamp ? { timestamp } : {}), ...(id ? { id } : {}), ...(billable === undefined ? {} : { billable }), ...(f ? { fields: f } : {}) };
+    const row: LedgerRow = { customer: intern(customer), quantity, ...(timestamp ? { timestamp } : {}), ...(id ? { id } : {}), ...(billable === undefined ? {} : { billable }), ...(f ? { fields: f } : {}) };
+    const stands = totalsFile === false ? undefined : cell(TOTALS_ROWS_COLUMN);
+    if (stands !== undefined && stands !== null && String(stands).trim() !== '') {
+      const n = String(stands).trim();
+      if (!/^\d+$/.test(n)) throw new ConfigError(`${where}: ${TOTALS_ROWS_COLUMN} "${n}" is not a whole number`);
+      row.count = Number(n);
+      if (opts.totals) opts.totals.found = true;
+      const repeatRows = String(cell(TOTALS_REPEAT_ROWS_COLUMN) ?? '').trim();
+      if (/^\d+$/.test(repeatRows) && repeatRows !== '0') {
+        // The repeated rows' quantity, in the units the mapping gives: the mapping applied to their summed column.
+        const raw = String(cell(TOTALS_REPEAT_QUANTITY_COLUMN) ?? '').trim();
+        const e = mapping?.exprs.quantity;
+        const names = e ? columnRefs(e) : [];
+        const mapped = e && names.length === 1 ? evalColumnExpr(e, (name) => (name.toLowerCase() === names[0]!.toLowerCase() ? raw : cell(name))) : raw;
+        if (mapped === undefined || !/^-?\d+(\.\d+)?$/.test(mapped)) throw new ConfigError(`${where}: ${TOTALS_REPEAT_QUANTITY_COLUMN} "${raw}" is not a decimal number`);
+        repeatsOf.set(row, { rows: Number(repeatRows), quantity: mapped });
+      }
+    }
+    return row;
   };
   if (first.startsWith('{')) {
     let line: string | null = first;
@@ -246,6 +281,7 @@ export function parseLedgerLines(next: () => string | null, source: string, opts
   const header = tsv ? splitTsvLine(first) : splitCsvLine(first);
   const hx = headerIndex(header);
   if (mapping) assertMappedColumnsExist(mapping, hx.has, header, source);
+  totalsFile = hx.has(TOTALS_ROWS_COLUMN);
   const col = new Map<string, number>();
   header.forEach((h, i) => col.set(h, i)); // a repeated header name: the last column wins, as it always has
   // The first column of each kind that has a value in this row, as before: e.g. customer_id when customer is blank.
@@ -325,6 +361,8 @@ export interface LedgerCheck {
   dimension?: { key: string; values: Record<string, number> };
   /** Which fields come from ledgerColumns (the rest are found by name). */
   mapped?: LedgerField[];
+  /** Set when the file is warehouse totals (`ledger sql --totals`): the usage rows its lines stand for. */
+  totals?: { usageRows: number };
   /** A ledgerColumns mapping for the fields it could not find, to check and paste into the config. */
   suggestion?: LedgerSuggestion & { yaml: string };
   problems: LedgerProblem[];
@@ -386,6 +424,7 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
       rows.push({ n: i + 2, row: Object.fromEntries(keys.map((h, j) => [h, cells[j]])) });
     });
   }
+  const totalsKey = keys.find((k) => k.toLowerCase() === TOTALS_ROWS_COLUMN);
   // Mapped fields are read through their expressions; the others by their usual names.
   let mapping: CompiledColumns | undefined;
   try { mapping = compileLedgerColumns(opts.columns); } catch (e) {
@@ -535,6 +574,7 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
     ...(opts.period && columns.timestamp ? { period: { ...opts.period, inside, before, after } } : {}),
     ...(columns.id ? { ids: { rowsWithId: [...idCount.values()].reduce((s, k) => s + k, 0), distinct: idCount.size, shared: shared.length } } : {}),
     quantity: { total: total.toString(), negative, fractional },
+    ...(totalsKey ? { totals: { usageRows: rows.reduce((n, r) => n + (Number(r.row[totalsKey]) || 0), 0) } } : {}),
     ...(idMatch ? { idMatch } : {}),
     ...(customerMap ? { customerMap } : {}),
     ...(opts.dimension ? { dimension: { key: opts.dimension.key, values: dimValues } } : {}),
@@ -547,12 +587,14 @@ export function checkLedger(text: string, source: string, opts: LedgerCheckOptio
 export function formatLedgerCheck(r: LedgerCheck, source: string): string {
   const pct = (a: number, b: number) => (b === 0 ? '0%' : `${Math.round((a / b) * 100)}%`);
   const out: string[] = [];
-  out.push(`${source}: ${n_(r.rows, 'row')} (${r.format.toUpperCase()}), ${r.billableRows} billable, ${n_(r.customers, 'customer')}, ${r.quantity.total} units`);
+  out.push(`${source}: ${r.totals ? `${n_(r.rows, 'total')} for ${n_(r.totals.usageRows, 'usage row')}, summed in the database` : n_(r.rows, 'row')} (${r.format.toUpperCase()}), ${r.billableRows} billable, ${n_(r.customers, 'customer')}, ${r.quantity.total} units`);
   const c = r.columns;
+  // A totals file's own columns are read, not ignored.
+  const other = r.totals ? c.other.filter((k) => !k.toLowerCase().startsWith('billconcile_')) : c.other;
   if (r.mapped?.length) out.push(`Mapped in ledgerColumns: ${r.mapped.join(', ')}`);
-  out.push(`Columns: customer ← ${c.customer ?? '—'}, quantity ← ${c.quantity ?? '—'}, timestamp ← ${c.timestamp ?? '—'}, id ← ${c.id ?? '—'}${c.billable ? `, billable ← ${c.billable}` : ''}${c.dimension ? `, ${c.dimension} (pricing dimension)` : ''}${c.other.length ? `; ignored: ${c.other.join(', ')}` : ''}`);
+  out.push(`Columns: customer ← ${c.customer ?? '—'}, quantity ← ${c.quantity ?? '—'}, timestamp ← ${c.timestamp ?? '—'}, id ← ${c.id ?? '—'}${c.billable ? `, billable ← ${c.billable}` : ''}${c.dimension ? `, ${c.dimension} (pricing dimension)` : ''}${other.length ? `; ignored: ${other.join(', ')}` : ''}`);
   if (r.period) out.push(`Period ${r.period.start} – ${r.period.end}: ${r.period.inside} rows inside, ${r.period.before} before, ${r.period.after} after`);
-  if (r.ids) out.push(`IDs: ${r.ids.distinct} distinct on ${r.ids.rowsWithId} rows${r.ids.shared ? `, ${r.ids.shared} shared by several rows` : ''}`);
+  if (r.ids && !r.totals) out.push(`IDs: ${r.ids.distinct} distinct on ${r.ids.rowsWithId} rows${r.ids.shared ? `, ${r.ids.shared} shared by several rows` : ''}`);
   if (r.idMatch) out.push(`Matched to the recording: ${pct(r.idMatch.ledgerIdsSent, r.idMatch.ledgerIds)} of ledger IDs were sent; ${pct(r.idMatch.sentIdsInLedger, r.idMatch.sentIds)} of sent IDs are in the ledger`);
   if (r.customerMap) out.push(`Customer map: ${r.customerMap.mapped} mapped, ${r.customerMap.unmapped} not`);
   if (r.dimension) out.push(`${r.dimension.key}: ${Object.entries(r.dimension.values).map(([v, n]) => `${v} (${n})`).join(', ')}`);
@@ -571,6 +613,7 @@ export function formatLedgerCheck(r: LedgerCheck, source: string): string {
   if (r.problems.length > 0) out.push('');
   out.push(!r.ok ? '✗ Fix the errors before reconciling.'
     : warnings ? '! Usable, with the warnings above.'
+    : r.totals ? '✓ Ready, as totals per customer. Events cannot be matched one by one from this file: for that, export the rows (ledger export --customers-from <report.json> for the customers with findings).'
     : r.columns.id ? '✓ Ready: events can be matched one by one.' : '✓ Ready.');
   return `${out.join('\n')}\n`;
 }

@@ -20,14 +20,20 @@ export async function record({ file = RECORDING, createUsageReporter = defaultRe
   });
   const app = createUsageReporter({ fetch: recorder.fetch, apiKey: 'sk_test_not_a_real_key', now });
 
-  await app.recordRequest({ customerId: 'cus_demo_a', requestId: 'r1', units: 1 }); // request 1
-  await app.recordRequest({ customerId: 'cus_demo_a', requestId: 'r2', units: 2 }); // requests 2 (lost) and 3 (retry)
-  await app.recordRequest({ customerId: 'cus_demo_a', requestId: 'r3', units: 3 }); // requests 4 (503) and 5 (retry)
-  await app.recordRequest({ customerId: 'cus_demo_b', requestId: 'r1', units: 5 }); // request 6: same request ID, other customer
-  return { requests: recorder.requests, recorded: recorder.recorded };
+  // Like a request handler: a usage report that fails is logged and the request is served anyway. That is how
+  // usage gets lost without anyone noticing, and what the billing assertions are for.
+  const errors = [];
+  const report = (usage) => app.recordRequest(usage).catch((err) => { errors.push(`${usage.customerId} ${usage.requestId}: ${err.message}`); });
+
+  await report({ customerId: 'cus_demo_a', requestId: 'r1', units: 1 }); // request 1
+  await report({ customerId: 'cus_demo_a', requestId: 'r2', units: 2 }); // requests 2 (lost) and 3 (the retry: Stripe answers 400, it already has it)
+  await report({ customerId: 'cus_demo_a', requestId: 'r3', units: 3 }); // requests 4 (503) and 5 (retry)
+  await report({ customerId: 'cus_demo_b', requestId: 'r1', units: 5 }); // request 6: same request ID, other customer
+  return { requests: recorder.requests, recorded: recorder.recorded, errors };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const r = await record();
   console.log(`Recorded ${r.recorded} of ${r.requests} usage requests to ${RECORDING}`);
+  for (const e of r.errors) console.log(`  usage report failed (logged, request served): ${e}`);
 }

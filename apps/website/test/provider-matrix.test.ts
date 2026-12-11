@@ -33,7 +33,7 @@ describe('/docs/leakage-scenarios/', () => {
     expect(readFileSync(join(__dirname, '../docs/leakage-scenarios/index.html'), 'utf8')).toContain(LEAKAGE_MARKER);
     const html = renderLeakageScenarios();
     expect(html).toContain('Events were never sent to the provider');
-    expect(html).toContain('<code>billconcile stripe drift</code>');
+    expect(html).toContain('<code>billconcile drift</code>');
     // One section per group, each with an id, so the page's own navigation can list them.
     for (const g of LEAKAGE_GROUPS) expect(html.match(new RegExp(`<h2 id="${g.id}">`, 'g'))).toHaveLength(1);
     expect(html.match(/<dt>/g)).toHaveLength(listed.length);

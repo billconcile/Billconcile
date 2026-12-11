@@ -469,7 +469,7 @@ export async function setStatus(tx: Tx, orgId: string, projectId: string, userId
   // Recovered money is at most what the finding was worth: more would inflate "recovered" on every report.
   const worth = cur.amount < 0n ? -cur.amount : cur.amount;
   if (resolved && typeof change.recovered === 'bigint' && change.recovered > worth) {
-    throw new HubError(`The amount recovered can be at most the finding's amount (${worth} in minor units). Record the rest on its own finding.`);
+    throw new HubError(`The amount recovered can be at most the issue's amount (${worth} in minor units). Record the rest on its own issue.`);
   }
   if (takesMoneyOut(change) && cur.amount !== 0n && await requiresSecondApproval(tx)) {
     const pending: PendingDecision = {
@@ -492,11 +492,11 @@ export async function setStatus(tx: Tx, orgId: string, projectId: string, userId
 /** A different member approves the proposed decision, on the same amount; it then applies as proposed. */
 export async function approveDecision(tx: Tx, orgId: string, projectId: string, userId: string, id: string, note: string): Promise<void> {
   const cur = await lockFinding(tx, projectId, id);
-  if (!cur.pending) throw new HubError('No decision is waiting for approval on this finding', 409);
+  if (!cur.pending) throw new HubError('No decision is waiting for approval on this issue', 409);
   if (cur.pending_by === userId) throw new HubError('A second person must approve: you proposed this decision');
   if (note.length > 2000) throw new HubError('Note is longer than 2000 characters');
   const p = cur.pending;
-  if (p.impact_minor !== cur.amount.toString()) throw new HubError('The amount of this finding changed after the decision was proposed. Reject it and propose it again on the new amount', 409);
+  if (p.impact_minor !== cur.amount.toString()) throw new HubError('The amount of this issue changed after the decision was proposed. Reject it and propose it again on the new amount', 409);
   const change: StatusChange = {
     status: p.status, note: p.note ?? '', ...(p.resolution ? { resolution: p.resolution } : {}),
     ...(p.recovered_minor !== null ? { recovered: BigInt(p.recovered_minor) } : {}), ...(p.reference ? { reference: p.reference } : {}),
@@ -511,7 +511,7 @@ export async function approveDecision(tx: Tx, orgId: string, projectId: string, 
 /** Drops the proposed decision: rejected by another member, or withdrawn by the one who proposed it. */
 export async function rejectDecision(tx: Tx, orgId: string, projectId: string, userId: string, id: string, note: string): Promise<'rejected' | 'withdrawn'> {
   const cur = await lockFinding(tx, projectId, id);
-  if (!cur.pending) throw new HubError('No decision is waiting for approval on this finding', 409);
+  if (!cur.pending) throw new HubError('No decision is waiting for approval on this issue', 409);
   if (note.length > 2000) throw new HubError('Note is longer than 2000 characters');
   // Rejecting what the rule proposed tells the rule to leave this finding alone from now on.
   await tx.query(`update discrepancies set ${CLEAR_PENDING}, rule_declined = rule_declined or $3 where project_id = $1 and id = $2`, [projectId, id, cur.pending.rule === 'materiality']);
@@ -529,7 +529,7 @@ export async function rejectDecision(tx: Tx, orgId: string, projectId: string, u
 export async function bulkSetStatus(tx: Tx, orgId: string, projectId: string, userId: string, target: { group?: string; ids?: string[] }, input: StatusChange): Promise<{ applied: number; proposed: number }> {
   const change = normalizeChange(input);
   checkChange(change);
-  if (!target.group && !target.ids?.length) throw new HubError('Choose a cause or some findings');
+  if (!target.group && !target.ids?.length) throw new HubError('Tick the issues to decide, or choose a cause');
   if (target.ids?.some((id) => !/^disc_[0-9a-f]{16}$/.test(id))) throw new HubError('Unknown discrepancy');
   const resolved = change.status === 'resolved';
   const reference = resolved && change.resolution && NEEDS_DOCUMENT.includes(change.resolution) ? change.reference!.trim() : null;
@@ -570,7 +570,7 @@ export async function pendingCount(tx: Tx, projectId: string, period?: { start: 
 export async function assign(tx: Tx, orgId: string, projectId: string, userId: string, id: string, assigneeId: string | null): Promise<string | null> {
   if (assigneeId !== null) {
     const [m] = await tx.query('select 1 from memberships where user_id = $1 and role in (\'owner\', \'admin\', \'member\')', [assigneeId]);
-    if (!m) throw new HubError('Findings are assigned to members who can work on them (not viewers or auditors)');
+    if (!m) throw new HubError('Issues are assigned to members who can work on them (not viewers or auditors)');
   }
   const rows = await tx.query<{ prev: string | null }>(
     'update discrepancies d set assignee_id = $3 from (select assignee_id as prev from discrepancies where project_id = $1 and id = $2) p where d.project_id = $1 and d.id = $2 returning p.prev',
@@ -610,23 +610,58 @@ export async function causes(tx: Tx, projectId: string, f: Filters = {}): Promis
   );
 }
 
-export interface CustomerRow { customer: string; plan?: string; ledgerUsage: string; billedUsage: string | null; invoicedUsage: string | null; expectedChargeMinor: number; invoicedTotalMinor: number | null; open: number; openImpactMinor: number }
+export interface CustomerRow {
+  customer: string; plan?: string; ledgerUsage: string; billedUsage: string | null; invoicedUsage: string | null; expectedChargeMinor: number; invoicedTotalMinor: number | null;
+  open: number;
+  /** Open findings for the period, kept apart by confidence and direction: never added together or netted. */
+  confirmedUnderMinor: number; confirmedOverMinor: number; potentialUnderMinor: number; potentialOverMinor: number;
+}
 
-/** Customers as of the latest run for the latest period, with their open findings. */
-export async function customers(tx: Tx, projectId: string): Promise<{ run: RunRow | null; rows: CustomerRow[] }> {
-  const [run] = await tx.query<RunRow & { customers: Omit<CustomerRow, 'open' | 'openImpactMinor'>[] }>(
+export type CustomerSort = 'exposure' | 'customer' | 'difference';
+
+/** Customers as of the latest run for the latest period, with their open findings for that period. */
+export async function customers(tx: Tx, projectId: string, opts: { sort?: CustomerSort; dir?: 'asc' | 'desc'; q?: string } = {}): Promise<{ run: RunRow | null; rows: CustomerRow[] }> {
+  const [run] = await tx.query<RunRow & { customers: (Omit<CustomerRow, 'open' | 'confirmedUnderMinor' | 'confirmedOverMinor' | 'potentialUnderMinor' | 'potentialOverMinor'> & { customerName?: string })[] }>(
     'select * from runs where project_id = $1 order by period_start desc, generated_at desc limit 1',
     [projectId],
   );
   if (!run) return { run: null, rows: [] };
-  const open = await tx.query<{ customer: string; n: number; impact: string | number }>(
-    `select customer, count(*)::int as n, coalesce(sum(impact_minor) filter (where confidence <> 'investigate'), 0)::bigint as impact
+  const open = await tx.query<{ customer: string; n: number; cu: string | number; co: string | number; pu: string | number; po: string | number }>(
+    `select customer, count(*)::int as n,
+       coalesce(sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor > 0), 0)::bigint as cu,
+       coalesce(-sum(impact_minor) filter (where confidence = 'confirmed' and impact_minor < 0), 0)::bigint as co,
+       coalesce(sum(impact_minor) filter (where confidence = 'potential' and impact_minor > 0), 0)::bigint as pu,
+       coalesce(-sum(impact_minor) filter (where confidence = 'potential' and impact_minor < 0), 0)::bigint as po
      from discrepancies where project_id = $1 and ${ACTIVE} and period_start = $2 and period_end = $3 group by customer`,
     [projectId, run.period_start, run.period_end],
   );
   const byCustomer = new Map(open.map((o) => [o.customer, o]));
-  const rows = run.customers.map((c) => ({ ...c, open: byCustomer.get(c.customer)?.n ?? 0, openImpactMinor: exactMinor(byCustomer.get(c.customer)?.impact ?? 0) }));
-  rows.sort((a, b) => Math.abs(b.openImpactMinor) - Math.abs(a.openImpactMinor) || b.open - a.open || a.customer.localeCompare(b.customer));
+  const q = opts.q?.trim().toLowerCase();
+  let rows: CustomerRow[] = run.customers.map((c) => {
+    const o = byCustomer.get(c.customer);
+    return {
+      ...c, open: o?.n ?? 0,
+      confirmedUnderMinor: exactMinor(o?.cu ?? 0), confirmedOverMinor: exactMinor(o?.co ?? 0),
+      potentialUnderMinor: exactMinor(o?.pu ?? 0), potentialOverMinor: exactMinor(o?.po ?? 0),
+    };
+  });
+  if (q) rows = rows.filter((c) => c.customer.toLowerCase().includes(q) || ((c as { customerName?: string }).customerName ?? '').toLowerCase().includes(q));
+  const sort = opts.sort ?? 'exposure';
+  const sign = (opts.dir ?? (sort === 'customer' ? 'asc' : 'desc')) === 'asc' ? 1 : -1;
+  // Exposure orders by the larger confirmed amount, either direction; potential only breaks ties, so a guess never outranks a proof.
+  const exposureKey = (c: CustomerRow) => Math.max(c.confirmedUnderMinor, c.confirmedOverMinor);
+  const difference = (c: CustomerRow) => (c.invoicedTotalMinor === null ? null : addMinor(c.invoicedTotalMinor, -c.expectedChargeMinor, 'difference'));
+  rows.sort((a, b) => {
+    if (sort === 'customer') return sign * a.customer.localeCompare(b.customer);
+    if (sort === 'difference') {
+      const da = difference(a); const db = difference(b);
+      if (da === null || db === null) return (da === null ? 1 : 0) - (db === null ? 1 : 0);
+      return sign * (da - db) || a.customer.localeCompare(b.customer);
+    }
+    return sign * (exposureKey(a) - exposureKey(b))
+      || sign * (Math.max(a.potentialUnderMinor, a.potentialOverMinor) - Math.max(b.potentialUnderMinor, b.potentialOverMinor))
+      || b.open - a.open || a.customer.localeCompare(b.customer);
+  });
   return { run, rows };
 }
 
@@ -735,7 +770,7 @@ export function chargesToBillCsv(rows: DiscrepancyRow[], minorUnitDigits: number
         period: `${new Date(d.period_start).toISOString().slice(0, 10)}..${new Date(d.period_end).toISOString().slice(0, 10)}`,
       };
     });
-  return chargesCsv({ charges, resend: [], cancel: [], manual: [], toConfirm: [], currency: '' });
+  return chargesCsv({ charges });
 }
 
 /** The note a finding accepted by the materiality rule carries (status_note, or the proposal's note). */

@@ -1,4 +1,7 @@
 /** Log lines never carry an email address or a URL, whatever a library's error text quotes. */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { errorText } from '../src/log.js';
 
@@ -159,6 +162,18 @@ describe('the JSON logger sanitizes every field it writes', () => {
     const line = JSON.parse(text()) as Record<string, unknown>;
     expect(line).toMatchObject({ level: 'error', msg: 'job failed', logError: 'fields dropped: they could not be sanitized' });
     expect(leaks(text())).toEqual([]);
+  });
+
+  it('the counts the hub logs when it starts are written, not redacted', () => {
+    // A number under a name that reads like a secret ("...Key", "tokens") is redacted. server.ts has no test of its
+    // own, so its field names are read from the source: each must be one a count survives under.
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'server.ts'), 'utf8');
+    const names = new Set<string>();
+    for (const call of source.matchAll(/\blog\.(?:info|warn|error)\([^\n]*?\{([^\n]*)\}\s*\)/g)) {
+      for (const key of call[1]!.matchAll(/(?:^|,)\s*([A-Za-z_]\w*)\s*:/g)) names.add(key[1]!);
+    }
+    expect([...names]).toEqual(expect.arrayContaining(['stored', 'undecryptable', 'underPrevious', 'rows', 'port']));
+    for (const name of names) expect(sanitizeFields({ [name]: 3 }), name).toEqual({ [name]: 3 });
   });
 
   it('redactSecrets leaves ordinary text alone', () => {

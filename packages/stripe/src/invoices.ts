@@ -55,6 +55,12 @@ export interface StripeInvoice {
   total_taxes?: AmountEntry[] | null;
   /** Older API versions. */
   tax?: number | null;
+  /**
+   * Credit notes issued on the invoice, before and after it was paid (minor units). From Stripe's API reference;
+   * checked in test mode on 2026-12-09 (scripts/verify/stripe-credit-notes.mjs). Read from the invoice itself: Billconcile never calls the credit notes API.
+   */
+  pre_payment_credit_notes_amount?: number | null;
+  post_payment_credit_notes_amount?: number | null;
 }
 
 const iso = isoFromUnix;
@@ -114,8 +120,10 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
     else if (base) kind = 'base_fee';
     const quantity = l.quantity_decimal ?? (l.quantity == null ? undefined : String(l.quantity));
     // A subscription's line, or a one-off invoice item (added by hand or by API): the engine checks one-off charges.
+    // A proration is the subscription's own doing, though Stripe bills it as an invoice item (a plan change mid-period
+    // adds "Remaining time on ..." lines): never a one-off charge.
     const parentType = l.parent?.type ?? (l.type === 'invoiceitem' ? 'invoice_item_details' : l.type === 'subscription' ? 'subscription_item_details' : undefined);
-    const origin = parentType === 'invoice_item_details' ? 'one_off' as const : parentType === 'subscription_item_details' ? 'subscription' as const : undefined;
+    const origin = proration || parentType === 'subscription_item_details' ? 'subscription' as const : parentType === 'invoice_item_details' ? 'one_off' as const : undefined;
     return {
       id: l.id,
       kind,
@@ -137,6 +145,7 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
   const subscriptions = [...new Set(lines.map((l) => l.parent?.subscription_item_details?.subscription).filter((s): s is string => typeof s === 'string' && s !== ''))].sort();
   const lineSum = out.reduce((s, l) => addMinor(s, l.amountMinor), 0);
   if (lineSum !== inv.total) warnings.push(`Invoice ${inv.id}: its lines add up to ${lineSum}, its total is ${inv.total} (minor units); the difference is not explained.`);
+  const creditNotes = addMinor(exactMinor(inv.pre_payment_credit_notes_amount ?? 0, `Stripe invoice ${inv.id} credit notes`), exactMinor(inv.post_payment_credit_notes_amount ?? 0, `Stripe invoice ${inv.id} credit notes`));
   if (plans.size > 1) warnings.push(`Invoice ${inv.id} bills usage prices of several plans (${[...plans].join(', ')}).`);
   return {
     invoice: {
@@ -149,6 +158,7 @@ export function normalizeStripeInvoice(inv: StripeInvoice, lines: StripeLine[], 
       ...(subscriptions.length ? { subscription: subscriptions.join('+') } : {}),
       lines: out,
       totalMinor: exactMinor(inv.total, `Stripe invoice ${inv.id} total`),
+      ...(creditNotes > 0 ? { creditNotesMinor: creditNotes } : {}),
       source: 'stripe',
     },
     plans: [...plans],

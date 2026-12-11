@@ -10,19 +10,49 @@ import { exactMinor, addMinor } from '@billconcile/core';
 
 export const day = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
 export const when = (d: Date | string | null) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '—');
-export const period = (s: Date | string, e: Date | string) => `${day(s)} → ${day(e)}`;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const midnightUtc = (d: Date) => d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+/**
+ * A billing period as people say it (UTC): "January 2026" for a calendar month, "January – March 2026" for whole
+ * months, otherwise its two boundary days as the provider's invoice shows them ("15 Jan → 15 Feb 2026": the second is
+ * where the next period starts). Display only: links and exports carry the exact timestamps.
+ */
+export function period(s: Date | string, e: Date | string): string {
+  const a = new Date(s);
+  const b = new Date(e);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return `${String(s)} → ${String(e)}`;
+  if (midnightUtc(a) && midnightUtc(b) && a.getUTCDate() === 1 && b.getUTCDate() === 1 && b > a) {
+    const last = new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() - 1, 1));
+    const first = `${MONTHS[a.getUTCMonth()]}`;
+    if (last.getTime() === a.getTime()) return `${first} ${a.getUTCFullYear()}`;
+    return a.getUTCFullYear() === last.getUTCFullYear()
+      ? `${first} – ${MONTHS[last.getUTCMonth()]} ${last.getUTCFullYear()}`
+      : `${first} ${a.getUTCFullYear()} – ${MONTHS[last.getUTCMonth()]} ${last.getUTCFullYear()}`;
+  }
+  const short = (d: Date, year: boolean) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]!.slice(0, 3)}${year ? ` ${d.getUTCFullYear()}` : ''}`;
+  return `${short(a, a.getUTCFullYear() !== b.getUTCFullYear())} → ${short(b, true)}`;
+}
 export const csrfField = (csrf: string) => html`<input type="hidden" name="csrf" value="${csrf}">`;
 
-export function impact(minor: string | number | null, digits: number, currency: string | null): Raw {
-  if (minor === null) return html`<span class="muted">not priced</span>`;
-  const n = BigInt(minor);
-  if (n === 0n) return html`<span class="muted">0</span>`;
-  return html`<span class="${n > 0n ? 'under' : 'over'}">${n > 0n ? '+' : ''}${money(n, digits, currency)}</span>`;
+/** An amount in a column whose heading already says which way it goes: the figure in that colour, nothing for zero. */
+export const amountIn = (minor: string | number | null | undefined, cls: 'under' | 'over', digits: number, currency: string | null): Raw | string => {
+  const n = BigInt(minor ?? 0);
+  return n === 0n ? '' : html`<span class="${cls}">${money(n < 0n ? -n : n, digits, currency)}</span>`;
+};
+/**
+ * What was invoiced against what your records say it should have been, in words, never a sign: "200.00 less" is
+ * invoiced less than expected (revenue missing), "300.00 more" is invoiced more.
+ */
+export function versusExpected(minor: number, digits: number, currency: string | null): Raw {
+  if (minor === 0) return html`<span class="muted">none</span>`;
+  return html`<span class="${minor < 0 ? 'under' : 'over'}">${money(Math.abs(minor), digits, currency)} ${minor < 0 ? 'less' : 'more'}</span>`;
 }
 export const chip = (text: string, kind: string) => html`<span class="chip ${kind}">${text}</span>`;
 /** A customer in a table: the name people know with the ID under it, or the ID alone when there is no name. */
 export const customerCell = (base: string, id: string, name?: string | null) => html`<a href="${base}/customers/${encodeURIComponent(id)}">${name ?? html`<span class="mono">${id}</span>`}</a>${name ? html`<br><span class="muted mono">${id}</span>` : ''}`;
-export const confidenceChip = (c: string) => chip(c, c === 'confirmed' ? 'fail' : c === 'potential' ? 'warn' : 'neutral');
+/** How sure a finding is, as a label: one word, capitalized like every other chip. */
+export const CONFIDENCE_LABEL: Record<string, string> = { confirmed: 'Confirmed', potential: 'Potential', investigate: 'To investigate' };
+export const confidenceChip = (c: string) => chip(CONFIDENCE_LABEL[c] ?? c, c === 'confirmed' ? 'fail' : c === 'potential' ? 'warn' : 'neutral');
 export const WORKFLOW_KIND: Record<Workflow, string> = { new: 'fail', acknowledged: 'warn', investigating: 'warn', correction_prepared: 'warn', recovered: 'ok', accepted_risk: 'neutral', false_positive: 'neutral' };
 export const statusChip = (s: string, resolution?: string | null) => { const w = workflowOf(s, resolution); return chip(WORKFLOW_LABELS[w], WORKFLOW_KIND[w]); };
 /** Open findings below the project's materiality threshold: folded into one line, never hidden from exports. */
@@ -33,10 +63,11 @@ export const isSmallCause = (g: CauseRow, materialityMinor: number) => {
   const total = addMinor(Math.abs(exactMinor(g.confirmed)), Math.abs(exactMinor(g.potential)));
   return materialityMinor > 0 && exactMinor(g.investigate) === 0 && total > 0 && total < materialityMinor;
 };
-export const smallLine = (count: number, totalMinor: number, materialityMinor: number, digits: number, currency: string | null, href: string | null, what = 'open finding') =>
+export const smallLine = (count: number, totalMinor: number, materialityMinor: number, digits: number, currency: string | null, href: string | null, what = 'open issue') =>
   html`${count} ${what}${count === 1 ? '' : 's'} under ${money(materialityMinor, digits, currency)} each, ${money(totalMinor, digits, currency)} in all.${href ? html` <a href="${href}">Show ${count === 1 ? 'it' : 'them'}</a>` : ''}`;
 
-/** Evidence sources in plain words; the raw kind stays in the technical detail. */
+/** What a reconciliation read, by the name each source has in a report (the raw key stays in the report itself). */
+export const SOURCE_LABEL: Record<string, string> = { usage: 'Your usage records', submitted: 'Sent to the provider', billed: 'Counted by the provider', invoices: 'Invoices', provider: 'Provider' };
 
 /** The workflow statuses a person can choose; New only where a finding can be reopened. */
 export const workflowOptions = (current?: Workflow, withNew = true) => WORKFLOW.filter((w) => withNew || w !== 'new').map((w) => html`<option value="${w}" title="${WORKFLOW_HELP[w]}"${w === current ? raw` selected` : ''}>${WORKFLOW_LABELS[w]}</option>`);
@@ -49,11 +80,14 @@ export function causeTitle(g: CauseRow): string {
   return `${n} ${n === 1 && info.one ? info.one : info.label}${g.one_customer ? ` (${g.one_customer_name ?? g.one_customer})` : ` across ${g.customers} customers`}`;
 }
 
+/** A cause's open money, each kind apart and its direction in words: "200.00 USD not billed, confirmed". */
 export function causeMoney(g: CauseRow, digits: number, currency: string | null): Raw {
   const parts: Raw[] = [];
-  if (exactMinor(g.confirmed)) parts.push(html`<span class="${exactMinor(g.confirmed) > 0 ? 'under' : 'over'}">confirmed ${exactMinor(g.confirmed) > 0 ? '+' : ''}${money(g.confirmed, digits, currency)}</span>`);
-  if (exactMinor(g.potential)) parts.push(html`<span>potential ${exactMinor(g.potential) > 0 ? '+' : ''}${money(g.potential, digits, currency)}</span>`);
-  if (exactMinor(g.investigate)) parts.push(html`<span class="muted">to investigate ${money(g.investigate, digits, currency)}</span>`);
+  const abs = (v: string | number) => money(Math.abs(exactMinor(v)), digits, currency);
+  const dir = (v: string | number) => (exactMinor(v) > 0 ? 'not billed' : 'over-billed');
+  if (exactMinor(g.confirmed)) parts.push(html`<span class="${exactMinor(g.confirmed) > 0 ? 'under' : 'over'}">${abs(g.confirmed)}</span> ${dir(g.confirmed)}, confirmed`);
+  if (exactMinor(g.potential)) parts.push(html`<span>${abs(g.potential)} ${dir(g.potential)}, potential</span>`);
+  if (exactMinor(g.investigate)) parts.push(html`<span class="muted">${abs(g.investigate)} to investigate</span>`);
   return parts.length ? html`${parts.map((p, i) => html`${i ? ' · ' : ''}${p}`)}` : html`<span class="muted">no money impact</span>`;
 }
 
@@ -74,7 +108,7 @@ export const resolutionFields = (prefix: string, current?: string | null, refere
 
 export const PATHS: { key: RecoveryPath; title: string; how: string }[] = [
   { key: 'before_close', title: 'Recoverable before the invoice closes', how: 'Send the missing usage or cancel the duplicate: billed the normal way.' },
-  { key: 'investigate', title: 'Confirm first', how: 'Potential or unexplained: check in the provider before acting, or you may bill twice.' },
+  { key: 'investigate', title: 'Confirm first', how: 'Potential or unexplained: check with the provider before acting, or you may bill twice.' },
   { key: 'manual', title: 'Bill by hand', how: 'Past the normal way: an invoice item or one-off charge on the next invoice.' },
   { key: 'credit', title: 'Credit back', how: 'Customers charged too much: a credit note or balance adjustment.' },
 ];
@@ -94,7 +128,7 @@ export const COVERAGE_MARK: Record<string, { mark: string; word: string }> = {
 export const secs = (n: number) => (n < 60 ? `${n}s` : n < 3600 ? `${Math.round(n / 60)}m` : n < 172_800 ? `${Math.round(n / 360) / 10}h` : `${Math.round(n / 86_400)} days`);
 
 /** For pages people file: how to keep a PDF copy (the page prints without navigation, forms or buttons). */
-export const printHint = html`<p class="muted no-print">To keep a copy for the close file, print this page or save it as a PDF (Ctrl+P or ⌘P, then Save as PDF): navigation, forms and buttons are left out, and Stripe links show their address.</p>`;
+export const printHint = html`<p class="muted small no-print">To file a copy, print this page or save it as a PDF (Ctrl+P or ⌘P). Navigation, forms and buttons are left out, and Stripe links show their address.</p>`;
 
 /** "5 minutes ago", "3 days ago": for freshness, next to the exact time. */
 export const ago = (d: Date | string | null, now: Date) => {
@@ -141,6 +175,16 @@ export const NEXT_STEP: Record<string, string> = {
   resend: 'Send the usage', cancel: 'Cancel the duplicate', invoice_item: 'Bill by hand', credit: 'Credit the customer',
   fix_setup: 'Fix the setup', investigate: 'Investigate', none: 'Nothing to recover',
 };
+
+/**
+ * The next step for one finding. A potential or unexplained finding is confirmed with the provider before anyone is
+ * billed or credited, so its next step says that, whatever its stored recovery action would be once confirmed.
+ */
+export function nextStep(f: { recovery_action?: string | null; confidence: string }): string {
+  const action = f.recovery_action ?? '';
+  if (f.confidence !== 'confirmed' && action !== 'fix_setup' && action !== 'none') return 'Confirm with the provider';
+  return NEXT_STEP[action] ?? 'Investigate';
+}
 
 /** An amount with its direction in words, so colour is never the only signal. */
 export function exposure(minor: string | number | null, digits: number, currency: string | null): Raw {

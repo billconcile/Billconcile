@@ -139,6 +139,9 @@ interface MetronomeLine {
   starting_at?: string;
   ending_before?: string;
   credit_type?: { id: string; name: string };
+  /** The commit or credit an applied_commit_or_credit line draws on. */
+  applied_commit_or_credit?: { id: string; type?: string } | null;
+  commit_type?: string | null;
   /** Dimensional pricing: the pricing group this line charges for, e.g. { image_type: "ultra" }. */
   pricing_group_values?: Record<string, string> | null;
 }
@@ -178,7 +181,10 @@ export function normalizeMetronomeInvoice(inv: MetronomeInvoice, ledgerCustomer:
   // Whole, but past what a number holds exactly: JSON parsing has already rounded it, so it cannot be compared to the cent.
   if (amounts.some((a) => !Number.isSafeInteger(a))) return { invoice: null, plans: [], warnings: [`Invoice ${inv.id} has an amount above ${Number.MAX_SAFE_INTEGER} cents, too large to read exactly; it is not compared.`] };
   const plans = new Set<string>();
-  const lines: NormalizedInvoiceLine[] = inv.line_items.map((l, i) => {
+  // A postpaid commit's "applied" line is not in the invoice's total (measured in a sandbox 2026-12-09: usage 100.00,
+  // applied −100.00, total 100.00): the usage is billed, and the commit only counts it. It is left out of the lines.
+  const postpaidApplied = (l: MetronomeLine) => l.type === 'applied_commit_or_credit' && ((l.applied_commit_or_credit?.type ?? '').toUpperCase() === 'POSTPAID' || l.commit_type === 'PostpaidCommit');
+  const lines: NormalizedInvoiceLine[] = inv.line_items.filter((l) => !postpaidApplied(l)).map((l, i) => {
     const isUsage = l.type === 'usage' || l.product_type === 'UsageProductListItem';
     const link = links.find((k) => k.product === l.product_id);
     let kind: NormalizedInvoiceLine['kind'] = 'other';

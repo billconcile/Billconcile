@@ -54,7 +54,7 @@ class Browser {
     const { res } = await this.post('/onboarding', { org, project: 'Production billing' });
     const loc = res.headers.get('location')!;
     const orgId = /\/o\/([0-9a-f-]+)\//.exec(loc)![1]!;
-    const { text } = await this.get(`/o/${orgId}/settings`);
+    const { text } = await this.get(`/o/${orgId}/settings/access`);
     const projectId = /<option value="([0-9a-f-]{36})">/.exec(text)![1]!;
     const created = await this.post(`/o/${orgId}/settings/tokens`, { name: 'CI', project: projectId });
     return { orgId, projectId, base: loc, token: /(bck_[0-9A-Za-z]{43})/.exec(created.text)![1]! };
@@ -109,9 +109,9 @@ describe('failed runs', () => {
     expect(new Date(f!.period_start).toISOString()).toBe('2026-01-01T00:00:00.000Z');
     const alert = mailer.sent.find((m) => m.to === 'ops@fail.test')!;
     expect(alert.subject).toBe('Reconciliation failed in Production billing');
-    expect(alert.text).toContain('new discrepancies in this project are not being detected');
+    expect(alert.text).toContain('new issues in this project are not being detected');
     const runs = await owner.get(`${org.base}/runs`);
-    expect(runs.text).toContain('Failed runs');
+    expect(runs.text).toContain('Failed reconciliations');
   });
 
   it('a crash loop alerts once an hour, not every time', async () => {
@@ -177,7 +177,7 @@ describe('Slack', () => {
     const [row] = await db.tenant(org.orgId, (tx) => tx.query<{ target_encrypted: string; target_hint: string }>('select target_encrypted, target_hint from notification_channels'));
     expect(row!.target_encrypted).not.toContain('hooks.slack.com');
     expect(row!.target_hint).toBe('…uvwx');
-    const page = await owner.get(`/o/${org.orgId}/settings`);
+    const page = await owner.get(`/o/${org.orgId}/settings/alerts`);
     expect(page.text).toContain('#billing');
     expect(page.text).not.toContain(WEBHOOK);
   });
@@ -192,20 +192,20 @@ describe('Slack', () => {
     await assure(org.token, ['--ledger', join(EX, 'ledger.csv'), '--recording', join(EX, 'recording.jsonl'), '--provider-usage', join(EX, 'provider-usage.csv'), '--fail-on', 'never']);
     expect(slackCalls).toHaveLength(1);
     expect(slackCalls[0]!.url).toBe(WEBHOOK);
-    expect(JSON.parse(slackCalls[0]!.body).text).toMatch(/^\*2 new confirmed billing discrepancies in Production billing\*/);
+    expect(JSON.parse(slackCalls[0]!.body).text).toMatch(/^\*2 new confirmed billing issues in Production billing\*/);
     expect(mailer.sent.some((m) => m.to === 'ops@slack.test')).toBe(true);
 
     slackStatus = 500;
     mailer.sent.length = 0;
     await owner.post(`/o/${org.orgId}/settings/channels/test`, {});
     expect(mailer.sent.some((m) => m.subject === 'Billconcile test alert')).toBe(true);
-    expect((await owner.get(`/o/${org.orgId}/settings`)).text).toContain('Slack answered HTTP 500');
+    expect((await owner.get(`/o/${org.orgId}/settings/alerts`)).text).toContain('Slack answered HTTP 500');
     slackStatus = 200;
   });
 
   it('is unavailable without an encryption key', async () => {
     const noKey = createHubApp({ db, mailer, log: silentLogger, baseUrl: BASE, secure: false });
-    const res = await noKey.request(`${BASE}/o/${org.orgId}/settings`, { headers: { Cookie: owner.cookie } });
+    const res = await noKey.request(`${BASE}/o/${org.orgId}/settings/alerts`, { headers: { Cookie: owner.cookie } });
     expect(await res.text()).toContain('Slack alerts need an encryption key');
   });
 });
@@ -244,7 +244,7 @@ describe('causes, bulk decisions and recovered revenue', () => {
     expect(overview.text).toContain('Top causes');
     expect(overview.text).toContain('1 event arrived too old for the provider to accept (cus_cove)');
     const list = await owner.get(`${org.base}/discrepancies?active=1&view=causes`);
-    expect(list.text).toContain('Open findings by cause');
+    expect(list.text).toContain('Open issues by cause');
     expect(list.text).toContain('Retries must reuse the original identifier');
   });
 

@@ -153,6 +153,12 @@ export function suggestLedgerColumns(keys: readonly string[], rows: readonly Rec
     } else {
       const q = take('quantity', ranked, (p) => quote(p.name), (p) => (p.n ? (p.integer ? 'whole numbers' : 'decimal numbers') : 'named like a quantity'));
       if (q && /(^|_)ms$|millis/i.test(q.name)) out.notes.push(`${q.name} looks like milliseconds. To bill another unit, divide: for example ${q.name} / 3600000 for hours.`);
+      // A number column named like money is never picked by itself, but it is said, so a person who knows it counts
+      // usage is not left guessing why nothing was suggested.
+      if (!q) {
+        const money = ps.filter((p) => !used.has(p.name) && p.n > 0 && p.decimal && !timeLike(p) && has(p, 'amount', 'price', 'cost', 'total', 'fee', 'cents', 'balance'));
+        if (money.length) out.notes.push(`${money.map((p) => p.name).join(' and ')} ${money.length === 1 ? 'holds' : 'hold'} numbers but ${money.length === 1 ? 'is' : 'are'} named like money, so not suggested as the quantity. If ${money.length === 1 ? 'it counts' : 'one counts'} usage (units, not money), set quantity: ${quote(money[0]!.name)}.`);
+      }
     }
   }
 

@@ -149,7 +149,9 @@ export async function deleteAccount(db: Db, userId: string, options: DeleteAccou
     if (!u) throw new AccountGoneError();
     // Every organization they are in (auditor access past its end included), locked first, in the order
     // transferOwnership locks them, so a transfer either finishes before this reads the roles or waits for it.
-    await tx.query('select id from organizations where id in (select org_id from memberships where user_id = $1) order by id for update', [userId]);
+    // "for no key update", as in transferOwnership (orgs.ts): a transfer and this deletion still wait for one another,
+    // and other audited actions in these organizations do not deadlock with it.
+    await tx.query('select id from organizations where id in (select org_id from memberships where user_id = $1) order by id for no key update', [userId]);
     // Then their memberships, read and locked in a new statement. The membership row must be locked too: when a lock
     // wait ends, Postgres re-reads only the rows a statement locks, so a role read through an unlocked join would be
     // the one from before a transfer made this person the owner, and the deletion would leave an organization with

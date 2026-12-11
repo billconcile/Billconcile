@@ -20,10 +20,14 @@ export function relyingParty(baseUrl: string): RelyingParty {
 }
 
 export type PasskeyPurpose = 'signin' | 'register' | 'confirm';
-export interface PasskeyRow { id: string; name: string; created_at: Date; last_used_at: Date | null; backed_up: boolean }
+/** approved_for: the organizations that approved it for their passkey rule (migration 038). */
+export interface PasskeyRow { id: string; name: string; created_at: Date; last_used_at: Date | null; backed_up: boolean; approved_for: string[] }
 
 export async function listPasskeys(db: Db, userId: string): Promise<PasskeyRow[]> {
-  return db.system((tx) => tx.query<PasskeyRow>('select id, name, created_at, last_used_at, backed_up from passkeys where user_id = $1 order by created_at', [userId]));
+  return db.system((tx) => tx.query<PasskeyRow>(
+    `select id, name, created_at, last_used_at, backed_up,
+       coalesce((select array_agg(a.org_id::text) from passkey_approvals a where a.passkey_id = passkeys.id), '{}') as approved_for
+     from passkeys where user_id = $1 order by created_at`, [userId]));
 }
 
 async function saveChallenge(tx: Tx, challenge: string, purpose: PasskeyPurpose, now: Date, userId: string | null, session: string | null, next: string | null): Promise<void> {
@@ -69,7 +73,8 @@ export async function registrationOptions(db: Db, rp: RelyingParty, user: { user
   return options;
 }
 
-export async function finishRegistration(db: Db, rp: RelyingParty, userId: string, session: string, response: RegistrationResponseJSON, name: string, now: Date): Promise<string> {
+/** Saves a new passkey. It counts for an organization's passkey rule only where approved (approvals: the caller). */
+export async function finishRegistration(db: Db, rp: RelyingParty, userId: string, session: string, response: RegistrationResponseJSON, name: string, now: Date): Promise<{ id: string; name: string }> {
   const challenge = challengeOf(response?.response?.clientDataJSON);
   await takeChallenge(db, challenge, 'register', now, userId, session);
   let v;
@@ -89,7 +94,7 @@ export async function finishRegistration(db: Db, rp: RelyingParty, userId: strin
       [id, userId, cred.id, Buffer.from(cred.publicKey), cred.counter, cred.transports ?? [], label, v.registrationInfo.credentialBackedUp]);
     if (!added.length) throw new HubError('That passkey is already registered');
   });
-  return label;
+  return { id, name: label };
 }
 
 /** Options for using a passkey: to sign in (any of this site's passkeys) or to confirm (this user's only). */
@@ -105,7 +110,7 @@ export async function authenticationOptions(db: Db, rp: RelyingParty, purpose: '
 }
 
 /** Verifies a passkey assertion. Returns the passkey's owner. The counter must go up when the device keeps one. */
-export async function finishAuthentication(db: Db, rp: RelyingParty, purpose: 'signin' | 'confirm', response: AuthenticationResponseJSON, now: Date, who?: { userId: string; session: string }): Promise<{ userId: string; next: string | null }> {
+export async function finishAuthentication(db: Db, rp: RelyingParty, purpose: 'signin' | 'confirm', response: AuthenticationResponseJSON, now: Date, who?: { userId: string; session: string }): Promise<{ userId: string; passkeyId: string; next: string | null }> {
   const challenge = challengeOf(response?.response?.clientDataJSON);
   const { next } = await takeChallenge(db, challenge, purpose, now, who?.userId ?? null, who?.session ?? null);
   if (typeof response.id !== 'string' || !/^[A-Za-z0-9_-]{1,1400}$/.test(response.id)) throw new HubError('That passkey is not registered here');
@@ -131,11 +136,34 @@ export async function finishAuthentication(db: Db, rp: RelyingParty, purpose: 's
      where id = $1 and user_id = $4 and credential_id = $5 returning user_id`,
     [row.id, v.authenticationInfo.newCounter, now, row.user_id, response.id]));
   if (!used) throw new HubError('That passkey is not registered here. Sign in another way, then add it on your Account page.');
-  return { userId: used.user_id, next };
+  return { userId: used.user_id, passkeyId: row.id, next };
 }
 
 export async function removePasskey(db: Db, userId: string, id: string): Promise<string | null> {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
   const [row] = await db.system((tx) => tx.query<{ name: string }>('delete from passkeys where id = $1 and user_id = $2 returning name', [id, userId]));
   return row?.name ?? null;
+}
+
+/** A passkey of a member of this organization (a system query, scoped by the membership): its owner and name. */
+export async function memberPasskey(db: Db, orgId: string, passkeyId: string): Promise<{ user_id: string; name: string } | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(passkeyId)) return null;
+  const [row] = await db.system((tx) => tx.query<{ user_id: string; name: string }>(
+    'select p.user_id, p.name from passkeys p join memberships m on m.user_id = p.user_id and m.org_id = $1 where p.id = $2', [orgId, passkeyId]));
+  return row ?? null;
+}
+
+/** Approves a passkey for this organization (inside db.tenant). False when it was approved here already. */
+export async function approvePasskey(tx: Tx, orgId: string, passkeyId: string, now: Date): Promise<boolean> {
+  return (await tx.query('insert into passkey_approvals (org_id, passkey_id, approved_at) values ($1, $2, $3) on conflict do nothing returning 1', [orgId, passkeyId, now])).length > 0;
+}
+
+export interface PendingPasskey { id: string; user_id: string; email: string; name: string; created_at: Date }
+/** Members' passkeys that do not count here yet: not approved by this organization. */
+export async function pendingPasskeys(db: Db, orgId: string): Promise<PendingPasskey[]> {
+  return db.system((tx) => tx.query<PendingPasskey>(
+    `select p.id, p.user_id, u.email, p.name, p.created_at from passkeys p join users u on u.id = p.user_id
+     join memberships m on m.user_id = p.user_id and m.org_id = $1
+     where not exists (select 1 from passkey_approvals a where a.passkey_id = p.id and a.org_id = $1)
+     order by p.created_at desc limit 100`, [orgId]));
 }

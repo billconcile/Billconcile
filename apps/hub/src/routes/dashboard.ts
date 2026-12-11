@@ -5,14 +5,15 @@ import { createOrganization, createToken, HubError, listMembers, listProjects, r
 import { ingestReport } from '../reports.js';
 import { reviewAnomaly } from '../anomalies.js';
 import { evidenceFor, evidenceForPeriod, readEvidence } from '../evidence.js';
-import { assign, bulkSetStatus, customerDetail, removeSample, trend, causes, customers, discrepanciesCsv, chargesToBillCsv, facets, getDiscrepancy, listComments, addComment, getRun, listDiscrepancies, listRuns, overview, exposure, setStatus, approveDecision, rejectDecision, pendingCount } from '../queries.js';
+import { type CustomerSort, assign, bulkSetStatus, customerDetail, removeSample, trend, causes, customers, discrepanciesCsv, chargesToBillCsv, facets, getDiscrepancy, listComments, addComment, getRun, listDiscrepancies, listRuns, overview, exposure, setStatus, approveDecision, rejectDecision, pendingCount } from '../queries.js';
 import { parseMajorToMinor } from '../money.js';
 import { sampleReport } from '../sample.js';
-import { ANOMALY_COLUMNS, type AnomalyRow, type FailureRow, connectPage, customerPage, customersPage, evidencePage, discrepanciesPage, discrepancyPage, onboardingPage, homePage, reportsPage, runPage, runsPage } from '../views/pages.js';
+import { ANOMALY_COLUMNS, type AnomalyRow, type FailureRow, connectPage, isConnectProvider, customerPage, customersPage, evidencePage, discrepanciesPage, discrepancyPage, onboardingPage, homePage, reportsPage, runPage, runsPage } from '../views/pages.js';
 import { type HubContext, type Env, PAGE_SIZE } from './shared.js';
 import { errorText } from '../log.js';
 import { csvWithPreamble } from '../exports.js';
-import { issueEvents, priorityIssues, recentActivity } from '../workspace.js';
+import { issueEvents, priorityIssues, recentActivity, sinceLastRun } from '../workspace.js';
+import { closeSummary } from '../close.js';
 
 export function registerDashboardRoutes(h: HubContext): void {
   const { app, cfg, db, log, now, csrfFor, page, requireUser, projectAccess, materialityOf, filtersFrom, requireConfirmed } = h;
@@ -56,7 +57,11 @@ export function registerDashboardRoutes(h: HubContext): void {
     const at = now();
     const data = await db.tenant(a.m.orgId, async (tx) => {
       const ov = await overview(tx, a.project.id);
+      // The latest period as the close page counts it, so the overview's share of invoiced is the close page's.
+      const latest = ov.lastRun ? await closeSummary(tx, a.project.id, { start: ov.lastRun.period_start, end: ov.lastRun.period_end }, at, materialityOf(a.project)) : null;
       return {
+        latestPeriod: latest ? { foundUnderMinor: latest.found.underMinor, invoicedMinor: latest.invoicedMinor, foundBp: latest.rates.foundBp } : null,
+        since: ov.lastRun ? await sinceLastRun(tx, a.project.id, ov.lastRun) : null, trend: ov.lastRun ? await trend(tx, a.project.id) : [],
         o: ov, exposure: await exposure(tx, a.project.id, ov.currency, at), causes: await causes(tx, a.project.id), pending: await pendingCount(tx, a.project.id),
         priority: await priorityIssues(tx, a.project.id, at), activity: await recentActivity(tx, a.project.id),
         sample: (await tx.query('select 1 from runs where project_id = $1 and sample limit 1', [a.project.id])).length > 0,
@@ -69,7 +74,7 @@ export function registerDashboardRoutes(h: HubContext): void {
     return page(c, a.ctx('Overview', 'overview'), homePage(a.base, {
       ...data, health: a.health, counts: a.counts, csrf: csrfFor(c.get('session')!), now: at,
       canUpload: ROLE_RANK[a.m.role] >= ROLE_RANK.admin, canReview: ROLE_RANK[a.m.role] >= ROLE_RANK.member,
-      materialityMinor: materialityOf(a.project), settingsHref: `/o/${a.m.orgId}/settings`,
+      materialityMinor: materialityOf(a.project), settingsHref: `/o/${a.m.orgId}/settings/alerts`,
     }));
   });
 
@@ -176,14 +181,14 @@ export function registerDashboardRoutes(h: HubContext): void {
     const found = await db.tenant(a.m.orgId, async (tx) => ({ x: await getDiscrepancy(tx, a.project.id, c.req.param('id')), comments: await listComments(tx, a.project.id, c.req.param('id')), digits: (await overview(tx, a.project.id)).minorUnitDigits, members: await listMembers(tx),
       requireSecond: (await tx.query<{ r: boolean }>('select require_second_approval as r from organizations'))[0]?.r ?? false }), a.user.userId);
     const pack = found.x ? await db.tenant(a.m.orgId, (tx) => evidenceForPeriod(tx, a.project.id, found.x!.d.customer, found.x!.d.period_start, found.x!.d.period_end), a.user.userId) : null;
-    if (!found.x) throw new HubError('No such discrepancy', 404);
+    if (!found.x) throw new HubError('No such issue', 404);
     const events = await db.tenant(a.m.orgId, (tx) => issueEvents(tx, found.x!.d.id), a.user.userId);
     const d = found.x.d;
     const trail = [{ href: `${a.base}/discrepancies?active=1`, label: 'Issues' }, { href: `${a.base}/customers/${encodeURIComponent(d.customer)}`, label: d.customer_name ?? d.customer }, { label: d.title }];
     return page(c, a.ctx(d.title, 'discrepancies', trail), discrepancyPage(a.base, found.x.d, found.x.history, found.digits, csrfFor(c.get('session')!), ROLE_RANK[a.m.role] >= ROLE_RANK.member,
       found.members.filter((m) => m.role !== 'viewer' && m.role !== 'auditor').map((m) => ({ id: m.user_id, email: m.email })), found.comments,
       // From an alert's link: one click to confirm, never a change on GET.
-      { action: c.req.query('do') === 'acknowledge' || c.req.query('do') === 'assign-me' ? c.req.query('do') as 'acknowledge' | 'assign-me' : null, userId: a.user.userId, canRedact: ROLE_RANK[a.m.role] >= ROLE_RANK.admin, requireSecond: found.requireSecond, ...(pack ? { evidenceId: pack.id } : {}), now: now(), events }));
+      { action: c.req.query('do') === 'acknowledge' || c.req.query('do') === 'assign-me' ? c.req.query('do') as 'acknowledge' | 'assign-me' : null, userId: a.user.userId, canRedact: ROLE_RANK[a.m.role] >= ROLE_RANK.admin, requireSecond: found.requireSecond, ...(pack ? { evidenceId: pack.id } : {}), now: now(), events, pageUrl: `${cfg.baseUrl}${a.base}/discrepancies/${d.id}` }));
   });
 
   app.post('/o/:org/p/:project/discrepancies/:id/comments', async (c) => {
@@ -194,7 +199,7 @@ export function registerDashboardRoutes(h: HubContext): void {
     const url = `${cfg.baseUrl}${a.base}/discrepancies/${id}`;
     // Followers hear that there is a new comment and where; the comment itself stays in the hub.
     for (const to of followers) {
-      await cfg.mailer.send({ to, subject: `${a.user.email} commented on a billing finding in ${a.project.name}`, text: `${a.user.email} added a comment to a finding you follow in ${a.project.name}:\n\n${url}` })
+      await cfg.mailer.send({ to, subject: `${a.user.email} commented on a billing issue in ${a.project.name}`, text: `${a.user.email} added a comment to an issue you follow in ${a.project.name}:\n\n${url}` })
         .catch((err: Error) => log.error('comment email failed', { error: errorText(err) }));
     }
     return c.redirect(`${a.base}/discrepancies/${id}#comments`, 303);
@@ -214,7 +219,7 @@ export function registerDashboardRoutes(h: HubContext): void {
     const notify = await db.tenant(a.m.orgId, (tx) => assign(tx, a.m.orgId, a.project.id, a.user.userId, c.req.param('id'), target ? target : null), a.user.userId);
     if (notify && notify !== a.user.email) {
       const url = `${cfg.baseUrl}${a.base}/discrepancies/${c.req.param('id')}`;
-      await cfg.mailer.send({ to: notify, subject: `${a.user.email} assigned you a billing discrepancy in ${a.project.name}`, text: `${a.user.email} asked you to look into a finding in ${a.project.name}:\n\n${url}` })
+      await cfg.mailer.send({ to: notify, subject: `${a.user.email} assigned you a billing issue in ${a.project.name}`, text: `${a.user.email} asked you to look into an issue in ${a.project.name}:\n\n${url}` })
         .catch((err: Error) => log.error('assignment email failed', { error: errorText(err) }));
     }
     return c.redirect(`${a.base}/discrepancies/${c.req.param('id')}`, 303);
@@ -267,13 +272,15 @@ export function registerDashboardRoutes(h: HubContext): void {
     return c.redirect(`${a.base}/discrepancies?active=1`, 303);
   });
 
-  const renderConnect = async (c: Context<Env>, token?: string) => {
+  const renderConnect = async (c: Context<Env>, token?: string, providerChoice?: string) => {
     const a = await projectAccess(c);
+    const chosen = providerChoice ?? c.req.query('provider');
+    const provider = isConnectProvider(chosen) ? chosen : 'stripe';
     const failures = await db.tenant(a.m.orgId, (tx) => tx.query<{ reported_at: Date; message: string; cli_version: string | null }>(
       'select reported_at, message, cli_version from run_failures where project_id = $1 order by reported_at desc limit 10', [a.project.id]), a.user.userId);
     return page(c, a.ctx('Integrations', 'connect'), connectPage({
       base: a.base, baseUrl: cfg.baseUrl, projectName: a.project.name, canCreateToken: ROLE_RANK[a.m.role] >= ROLE_RANK.admin,
-      csrf: csrfFor(c.get('session')!), settingsUrl: `/o/${a.m.orgId}/settings`, ...(token ? { token } : {}), health: a.health, failures, now: now(),
+      csrf: csrfFor(c.get('session')!), settingsUrl: `/o/${a.m.orgId}/settings`, ...(token ? { token } : {}), health: a.health, failures, now: now(), provider,
     }));
   };
 
@@ -284,13 +291,19 @@ export function registerDashboardRoutes(h: HubContext): void {
     requireConfirmed(c, `${a.base}/connect`);
     const body = await c.req.parseBody();
     const secret = await createToken(db, a.m.orgId, a.user.userId, a.project.id, String(body.name ?? 'GitHub Actions'));
-    return renderConnect(c, secret);
+    return renderConnect(c, secret, String(body.provider ?? ''));
   });
 
   app.get('/o/:org/p/:project/customers', async (c) => {
     const a = await projectAccess(c);
-    const r = await db.tenant(a.m.orgId, (tx) => customers(tx, a.project.id), a.user.userId);
-    return page(c, a.ctx('Customers', 'customers'), customersPage(a.base, r.run, r.rows));
+    const sortParam = c.req.query('sort');
+    const sort: CustomerSort | undefined = sortParam === 'customer' || sortParam === 'difference' || sortParam === 'exposure' ? sortParam : undefined;
+    const dirParam = c.req.query('dir');
+    const dir: 'asc' | 'desc' | undefined = dirParam === 'asc' || dirParam === 'desc' ? dirParam : undefined;
+    const q = (c.req.query('q') ?? '').slice(0, 100) || undefined;
+    const view = { ...(sort ? { sort } : {}), ...(dir ? { dir } : {}), ...(q ? { q } : {}) };
+    const r = await db.tenant(a.m.orgId, (tx) => customers(tx, a.project.id, view), a.user.userId);
+    return page(c, a.ctx('Customers', 'customers'), customersPage(a.base, r.run, r.rows, view));
   });
 
   app.get('/o/:org/p/:project/runs', async (c) => {
@@ -308,7 +321,7 @@ export function registerDashboardRoutes(h: HubContext): void {
       const run = await getRun(tx, a.project.id, c.req.param('run'));
       return { run, anomalies: run ? await tx.query<AnomalyRow>(`select ${ANOMALY_COLUMNS} from usage_anomalies where project_id = $1 and period_start = $2 and period_end = $3 order by customer`, [a.project.id, run.period_start, run.period_end]) : [] };
     }, a.user.userId);
-    if (!run) throw new HubError('No such run', 404);
+    if (!run) throw new HubError('No such reconciliation', 404);
     return page(c, a.ctx('Reconciliation', 'runs', [{ href: `${a.base}/runs`, label: 'Reconciliations' }, { label: new Date(run.uploaded_at).toISOString().slice(0, 16).replace('T', ' ') }]), runPage(a.base, run, anomalies, ROLE_RANK[a.m.role] >= ROLE_RANK.member ? { csrf: csrfFor(c.get('session')!) } : undefined));
   });
 

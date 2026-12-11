@@ -55,7 +55,7 @@ export function buildEvidencePack(input: EvidenceInput): EvidencePack {
   const { report, customer } = input;
   const period = report.period;
   const currency = report.currency.toUpperCase();
-  const digits = input.minorUnitDigits ?? 2;
+  const digits = input.minorUnitDigits ?? report.minorUnitDigits;
   const money = (minor: number | null) => (minor === null ? 'not priced' : `${formatMinor(minor, digits)} ${currency}`);
   const summary = report.customers.filter((c) => c.customer === customer);
   const findings = report.discrepancies.filter((d) => d.customer === customer);

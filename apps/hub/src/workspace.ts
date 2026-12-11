@@ -38,7 +38,12 @@ export async function projectHealth(tx: Tx, projectId: string, now: Date): Promi
     `select count(*)::int as n, max(reported_at) as at,
        (select message from run_failures where project_id = $1 and reported_at > $2 order by reported_at desc limit 1) as message
      from run_failures where project_id = $1 and reported_at > $2`, [projectId, since]);
-  const [{ n: uploadTokens }] = await tx.query<{ n: number }>("select count(*)::int as n from api_tokens where project_id = $1 and revoked_at is null and scope = 'write'", [projectId]) as [{ n: number }];
+  // Ways this project can upload: tokens people made, and CI trust rules (a job then uploads with no stored token).
+  // The 30-minute tokens handed to CI jobs are not counted: they outlive their use until the daily purge, and one
+  // from a job that failed would read as a connection.
+  const [{ n: uploadTokens }] = await tx.query<{ n: number }>(
+    `select (select count(*) from api_tokens where project_id = $1 and revoked_at is null and scope = 'write' and ci_rule_id is null)::int
+          + (select count(*) from ci_trust_rules where project_id = $1 and scope = 'write')::int as n`, [projectId]) as [{ n: number }];
   const connected = Boolean(p?.stripe_refresh_encrypted || p?.stripe_key_encrypted);
   const scan = connected || p?.last_scan_at ? {
     connected, mode: p?.stripe_refresh_encrypted ? (p.stripe_livemode ? 'live' as const : 'test' as const) : p?.stripe_key_encrypted ? 'test' as const : null,
@@ -107,4 +112,31 @@ export async function issueEvents(tx: Tx, id: string): Promise<ActivityRow[]> {
     `select a.action, a.target, a.detail, a.at, a.actor_type, u.email, null as title
      from audit_log a left join users u on a.actor_type = 'user' and u.id::text = a.actor_id
      where a.target = $1 and a.action like 'discrepancy.%' order by a.id limit 200`, [id]);
+}
+
+export interface SinceLastRun {
+  /** When the reconciliation before the latest one was uploaded, or null when the latest is the first. */
+  previousAt: Date | null;
+  /** Issues the latest reconciliation no longer found: last seen by the one before it for the same period. */
+  gone: number;
+}
+
+/**
+ * What changed between the latest reconciliation and the one before it: when that was, and how many issues it found
+ * that are no longer detected. (How many are new is on the latest run itself: new_count.)
+ */
+export async function sinceLastRun(tx: Tx, projectId: string, latest: { id: string; uploaded_at: Date; period_start: Date; period_end: Date }): Promise<SinceLastRun> {
+  const [prev] = await tx.query<{ id: string; uploaded_at: Date }>(
+    'select id, uploaded_at from runs where project_id = $1 and id <> $2 and uploaded_at <= $3 order by uploaded_at desc, id desc limit 1',
+    [projectId, latest.id, latest.uploaded_at]);
+  if (!prev) return { previousAt: null, gone: 0 };
+  // An issue is retired by a reconciliation of its own period, so the ones the latest retired were last seen by the
+  // reconciliation before it for that period. That is not always the upload before it: a job that uploads the closing
+  // period and then the current one alternates between two periods, and counting by upload order found none.
+  const [g] = await tx.query<{ n: number }>(
+    `select count(*)::int as n from discrepancies where project_id = $1 and not still_detected and last_run_id = (
+       select id from runs where project_id = $1 and id <> $2 and period_start = $4 and period_end = $5 and uploaded_at <= $3
+       order by uploaded_at desc, id desc limit 1)`,
+    [projectId, latest.id, latest.uploaded_at, latest.period_start, latest.period_end]);
+  return { previousAt: prev.uploaded_at, gone: g?.n ?? 0 };
 }

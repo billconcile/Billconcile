@@ -31,4 +31,15 @@ Runs: two meters (`dimension: { key: event_name }`, one billable metric per plan
 
 `billconcile assure` on November found 2 confirmed discrepancies, 23.00 USD: the late event (20.00 USD, with November's invoice as evidence) and one event that was never sent (3.00 USD). Covered by `packages/cli/test/metronome-late.test.ts`.
 
-Not checked: whether tiers carry across a rate change (each part is priced on its own in Billconcile, as each line is on the invoice), how long the grace period is on this account (the contract was backdated, so both past invoices were already final), and what voiding and regenerating an invoice does with late usage.
+Not checked: whether tiers carry across a rate change (each part is priced on its own in Billconcile, as each line is on the invoice), how long the grace period is on this account (the contract was backdated, so both past invoices were already final), and what voiding and regenerating an invoice does with late usage. Also not checked: any way to cancel a sent event (none is documented, as read on 9 December 2026), and the length of the 34-day duplicate window (it needs a 34-day wait).
+
+### Four more ingest rules, 9 December 2026
+
+Run with `scripts/verify/metronome-probe.mjs` in the same sandbox, on the fixture's customer and its two SUM billable metrics. The five ingest rules of 3 December gave the same answers.
+
+| What | Result | Profile |
+|---|---|---|
+| One `transaction_id` on two billable metrics (5 for `api_requests`, then 7 for `api_tokens`) | Both `200`; the second metric counted only a control event with its own ID (3), not the 7: **a `transaction_id` is unique across billable metrics**, and the repeat is dropped without an error | `identifiersAcrossMeters: true` (was assumed; the documentation gives no scope) |
+| `transaction_id` of 128 and of 129 characters | `200`, and `400` | `maxIdLength: 128` (was from docs) |
+| Timestamp 23 hours and 25 hours ahead | `200`, and `400` | `maxFutureSkewMinutes: 24 h` (was from docs; the exact boundary still is) |
+| A value of -2 | `200`, and **subtracted**: the metric counted 4 for events of 5, 1 and -2 | `allowNegative: true`. **The profile was wrong:** it refused negative values, so a correction sent as a negative event was reported as rejected. Metronome's documentation does not mention negative values; only a SUM metric was run |

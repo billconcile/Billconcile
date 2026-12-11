@@ -92,7 +92,7 @@ describe('Metronome: late usage is counted and billed on no invoice', () => {
 
   it('only reads: every request is a GET or the usage query', async () => {
     const { calls } = await run({ aggregation_type: 'sum', aggregation_key: 'value' });
-    expect(calls.every((c) => c.startsWith('GET ') || c === 'POST /v1/usage')).toBe(true);
+    expect(calls.every((c) => c.startsWith('GET ') || c === 'POST /v1/usage' || c === 'POST /v2/contracts/list')).toBe(true);
   });
 });
 

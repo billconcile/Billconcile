@@ -6,6 +6,7 @@ build-types/
 !packages/github-action/dist/
 examples/recorder-demo/recordings/
 examples/recorder-demo-python/recordings/
+examples/stripe-guide/recordings/
 .hub-data/
 examples/demo-company/out/
 examples/demo-company/recordings/

@@ -9,6 +9,9 @@
  *       A body with type "cancel" is a POST /v1/billing/meter_event_adjustments: a correction that
  *       cancels the event whose identifier is cancel.identifier.
  *       Without a timestamp Stripe uses the time it received the event.
+ *   {"provider":"stripe","sentAt":"<ISO>","body":{"events":[{"event_name":..,"identifier":..,"timestamp":"<ISO>","payload":{..}}, ...]}}
+ *       A v2 request (POST /v2/billing/meter_event_stream, or one /v2/billing/meter_events event), as the production
+ *       send log writes it. Timestamps are ISO-8601 there. Stripe checks these events after it answers.
  *   {"provider":"metronome","sentAt":"<ISO>","body":[{"transaction_id":..,"customer_id":..,"event_type":..,"timestamp":..,"properties":{..}}, ...]}
  *       One POST /v1/ingest. Its events form one batch (Metronome refuses a request as a whole).
  *   {"provider":"orb" | "lago" | "polar" | "openmeter","sentAt":"<ISO>","body":<the request body as sent>}
@@ -17,9 +20,18 @@
  *   {"id":..,"customer":..,"eventName":..,"quantity":..,"timestamp":..,"receivedAt":..,"idempotencyKey":..,"batch":..}
  *       A Billconcile event, for anything else.
  *
+ * A line may carry "session": the recorder's name for the test session it belongs to (each session is a fresh
+ * account). A file holding several sessions is read one session at a time (`session`), never merged.
+ * A line may carry "unreadable": the recorder's reason why the request's body could not be read as events (a wrapped
+ * Metronome body, text that is not JSON). The request holds nothing to bill and is reported as one event that was not
+ * counted, with that reason. Without the mark, such a body is a configuration error that names the line.
+ *
  * `sentAt` becomes the event's receivedAt, so retries keep their real arrival order and delay.
  * Malformed values are passed through so the meter rejects them like the provider would; only an
- * unreadable line or an unreadable sentAt (which the harness controls) is a configuration error.
+ * unreadable line or an unreadable sentAt (which the harness controls) is a configuration error. A timestamp the
+ * provider would not take is replaced by text that is no timestamp and says why (meter.ts reads it back): for a
+ * Stripe v1 event anything but whole unix seconds, for Lago anything but unix seconds, and a timestamp that is missing
+ * where the provider requires one.
  */
 import { parseTimestamp } from './meter.js';
 
@@ -39,6 +51,13 @@ export interface RecordingOptions {
    * instead of dropping them, so a report can say "sent, refused" rather than "never sent".
    */
   keepRefused?: boolean;
+  /**
+   * Read only this session's lines. The recorder starts a new session at each reset, as if against a fresh account,
+   * so the sessions of one file must not be merged: without this, a file holding several is refused.
+   */
+  session?: string;
+  /** Read only this provider's requests (an app that reports to two providers records both in one file). */
+  provider?: string;
 }
 
 /** The scenario-file event shape (see config.ts). */
@@ -52,6 +71,8 @@ export interface RecordedEvent {
   idempotencyKey?: string;
   batch?: string;
   cancels?: string;
+  /** The provider whose request this event came from (absent for Billconcile-format lines). Its rules judge it. */
+  provider?: string;
   /** With keepRefused: the send log says the provider refused (4xx) or failed (5xx) this request. Never counted. */
   refused?: { outcome: 'rejected' | 'failed'; status?: number; ref: string };
   /** With keepProperties: the event's payload (Stripe) or properties (Metronome), as strings. */
@@ -66,13 +87,31 @@ export class RecordingError extends Error {
 
 const str = (v: unknown): string => (v === undefined || v === null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
+/** Beyond year 9999 cannot be a real event: the likely cause, for the rejection message. Null for a plausible value. */
+const secondsHint = (digits: string): string | null =>
+  Number(digits) > 253_402_300_799 ? `(Stripe expects unix SECONDS; this looks like ${digits.length >= 13 ? 'milliseconds' : 'a value beyond year 9999'})` : null;
+const secondsToIso = (digits: string): string => new Date(Number(digits) * 1000).toISOString().replace('.000Z', 'Z');
+
 function unixToIso(v: unknown): string {
   const s = str(v).trim();
   if (!/^\d+$/.test(s)) return s; // left as is: the meter rejects it as an invalid timestamp
-  // Beyond year 9999 cannot be a real event. Kept unparseable (so it is rejected, as Stripe rejects it as
-  // being in the future), with the likely cause in the value the rejection message shows.
-  if (Number(s) > 253_402_300_799) return `${s} (Stripe expects unix SECONDS; this looks like ${s.length >= 13 ? 'milliseconds' : 'a value beyond year 9999'})`;
-  return new Date(Number(s) * 1000).toISOString().replace('.000Z', 'Z');
+  // Kept unparseable (so it is rejected, as the provider rejects it as being in the future), with the likely cause
+  // in the value the rejection message shows.
+  const hint = secondsHint(s);
+  return hint ? `${s} ${hint}` : secondsToIso(s);
+}
+
+/**
+ * The timestamp of a Stripe v1 meter event: whole unix seconds (Stripe's API reference; the format was not measured).
+ * Anything else, an ISO-8601 string included, is kept as text that is no timestamp and starts with this mark, so the
+ * meter rejects the event and says what Stripe takes (arrivalError in meter.ts reads the mark).
+ */
+const STRIPE_NOT_UNIX_SECONDS = 'Stripe: not unix seconds: ';
+function stripeSeconds(v: unknown): string {
+  const s = str(v).trim();
+  if (!/^\d+$/.test(s)) return `${STRIPE_NOT_UNIX_SECONDS}"${s}"`;
+  const hint = secondsHint(s);
+  return hint ? `${STRIPE_NOT_UNIX_SECONDS}"${s}" ${hint}` : secondsToIso(s);
 }
 
 export function parseRecording(text: string, source: string, opts: RecordingOptions = {}): RecordedEvent[] {
@@ -84,6 +123,8 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
   const valueKey = opts.valueKey ?? 'value';
   const out: RecordedEvent[] = [];
   let request = 0;
+  // Session names in the file, in order of appearance ('' = lines that name none).
+  const sessions: string[] = [];
 
   text.split(/\r?\n/).forEach((raw, idx) => {
     const line = raw.trim();
@@ -96,6 +137,10 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
       throw new RecordingError(`${where}: not valid JSON (${(err as Error).message})`);
     }
     if (typeof rec !== 'object' || rec === null || Array.isArray(rec)) throw new RecordingError(`${where}: expected a JSON object`);
+    const session = rec.session === undefined || rec.session === null ? '' : str(rec.session);
+    if (!sessions.includes(session)) sessions.push(session);
+    if (opts.session !== undefined && session !== opts.session) return;
+    if (opts.provider !== undefined && rec.provider !== undefined && rec.provider !== opts.provider) return;
 
     let sentAt: string | undefined;
     if (rec.sentAt !== undefined) {
@@ -108,12 +153,31 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
     const refusedOutcome = rec.outcome === 'rejected' || rec.outcome === 'failed' ? (rec.outcome as 'rejected' | 'failed') : undefined;
     if (refusedOutcome && !opts.keepRefused) return;
     const before = out.length;
-    parseLine(rec, where, arrival, sentAt);
+    if (typeof rec.unreadable === 'string') {
+      // The recorder could not read this request's body as events and said so on the line. One event that is never
+      // counted stands for the request: its "timestamp" is the reason, which the meter rejects it with.
+      request++;
+      out.push({ id: `unreadable:${where}`, customer: '(unreadable request)', eventName: '(unreadable request)', quantity: '0', timestamp: `unreadable request: ${rec.unreadable}`, ...arrival });
+    } else {
+      parseLine(rec, where, arrival, sentAt);
+    }
+    for (let k = before; k < out.length; k++) {
+      // A provider that requires a timestamp got none: rejected as an invalid timestamp, not refused as a bad file.
+      if (out[k]!.timestamp === '') out[k]!.timestamp = '(missing timestamp)';
+    }
+    if (typeof rec.provider === 'string') for (let k = before; k < out.length; k++) out[k]!.provider = rec.provider;
     if (refusedOutcome) {
       const status = typeof rec.status === 'number' ? rec.status : Number.isInteger(Number(rec.status)) && rec.status !== undefined ? Number(rec.status) : undefined;
       for (let k = before; k < out.length; k++) out[k] = { ...out[k]!, refused: { outcome: refusedOutcome, ...(status !== undefined ? { status } : {}), ref: where } };
     }
   });
+  const named = sessions.filter((n) => n !== '');
+  if (opts.session !== undefined && !sessions.includes(opts.session)) {
+    throw new RecordingError(`${source}: no session "${opts.session}"${named.length ? ` (it holds: ${named.join(', ')})` : ' (its lines name no session)'}`);
+  }
+  if (opts.session === undefined && sessions.length > 1) {
+    throw new RecordingError(`${source} holds ${sessions.length} sessions (${sessions.map((n) => n || '(unnamed)').join(', ')}). Each session is a separate test against a fresh account, so they are not read as one: say which with \`session\` (a scenario's eventsFile: { path, session }; for assure, --recording-session <name>)`);
+  }
   return out;
 
   function parseLine(rec: Record<string, unknown>, where: string, arrival: { receivedAt?: string }, sentAt: string | undefined): void {
@@ -134,9 +198,28 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
         });
         return;
       }
+      if (Array.isArray(body.events)) {
+        // The v2 API (meter event stream, up to 100 events a request): JSON, with ISO-8601 timestamps.
+        for (const [i, raw] of (body.events as Record<string, unknown>[]).entries()) {
+          const e = (raw ?? {}) as Record<string, unknown>;
+          const payload = (e.payload ?? {}) as Record<string, unknown>;
+          const timestamp = e.timestamp === undefined || e.timestamp === null ? sentAt : str(e.timestamp);
+          if (timestamp === undefined) throw new RecordingError(`${where}: Stripe event ${i + 1} has no timestamp and the line has no sentAt`);
+          out.push({
+            id: e.identifier === undefined || e.identifier === null ? `auto:${where}#${i}` : str(e.identifier),
+            customer: str(payload[customerKey]) || '(missing customer)',
+            eventName: str(e.event_name) || '(missing event name)',
+            quantity: str(payload[valueKey]),
+            timestamp,
+            ...arrival,
+            ...(opts.keepProperties ? { metadata: stringProps(payload) } : {}),
+          });
+        }
+        return;
+      }
       const payload = (body.payload ?? {}) as Record<string, unknown>;
       const identifier = body.identifier === undefined ? undefined : str(body.identifier);
-      const timestamp = body.timestamp === undefined ? sentAt : unixToIso(body.timestamp);
+      const timestamp = body.timestamp === undefined ? sentAt : stripeSeconds(body.timestamp);
       if (timestamp === undefined) throw new RecordingError(`${where}: Stripe event has no timestamp and the line has no sentAt`);
       out.push({
         // Stripe generates a unique identifier when none is sent, so such events never collide.
@@ -277,4 +360,22 @@ export function parseRecording(text: string, source: string, opts: RecordingOpti
       throw new RecordingError(`${where}: unknown provider "${str(rec.provider)}" (expected stripe, metronome, lago, orb, openmeter or polar)`);
     }
   }
+}
+
+/**
+ * The provider whose rules judge a recording: the one its requests were sent to. A recording of Metronome requests
+ * read with Stripe's rules gives a bill no provider would produce, so a declared profile that differs is refused,
+ * and with none declared the recording's own provider is used. Undefined when the events name no provider.
+ */
+export function recordingProvider(events: readonly RecordedEvent[], declared: string | undefined, where: string): string | undefined {
+  const providers = [...new Set(events.map((e) => e.provider).filter((p): p is string => p !== undefined))];
+  if (providers.length === 0) return undefined;
+  if (providers.length > 1) {
+    throw new RecordingError(`${where} holds requests for ${providers.join(' and ')}. One check applies one provider's rules: pick one with \`provider\` (eventsFile: { path, provider })`);
+  }
+  const provider = providers[0]!;
+  if (declared !== undefined && declared !== provider) {
+    throw new RecordingError(`${where} holds ${provider} requests, but meter.profile is ${declared}. A ${provider} recording is judged by ${provider}'s rules: set meter.profile: ${provider} (single settings such as dedupeWindowHours can still be overridden)`);
+  }
+  return provider;
 }

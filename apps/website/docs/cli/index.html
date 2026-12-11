@@ -20,7 +20,7 @@
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
         <a href="/#testing">Testing</a>
-        <a href="/#verification">Verification</a>
+        <a href="/#verification">Reconciliation</a>
         <a href="/docs/" aria-current="true">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +28,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="btn btn-small" href="/start/">Get started</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -43,7 +43,7 @@
 
       <h2 id="cli-reconcile">Reconcile</h2>
       <dl class="defs cli">
-        <div><dt><code><b>billconcile assure</b> [-c config] [--period …] [--corrections dir] [--upload] [--fail-on confidence]</code></dt><dd>Revenue assurance: each discrepancy it finds, with confidence, priced impact, evidence, how to recover it and a stable ID, plus when the invoice closes. Sources, period and options come from the config's <code>assure:</code> section; every setting has a flag that overrides it (<code>--ledger</code>, <code>--recording</code>, <code>--stripe-usage</code>, <code>--usage-from lago</code>, <code>--invoices-from orb</code>, <code>--customer-map</code>, <code>--allow-live-read</code>, <code>-o</code>, <code>--markdown</code>, …). See the <a href="/guides/config-reference/#assure">config reference</a> and <code>billconcile assure --help</code>.</dd></div>
+        <div><dt><code><b>billconcile assure</b> [-c config] [--period …] [--corrections dir] [--upload] [--fail-on confidence]</code></dt><dd>Reconciliation: each discrepancy it finds, with confidence, priced impact, evidence, how to recover it and a stable ID, plus when the invoice closes. Sources, period and options come from the config's <code>assure:</code> section; every setting has a flag that overrides it (<code>--ledger</code>, <code>--recording</code>, <code>--stripe-usage</code>, <code>--usage-from lago</code>, <code>--invoices-from orb</code>, <code>--customer-map</code>, <code>--allow-live-read</code>, <code>-o</code>, <code>--markdown</code>, …). See the <a href="/guides/config-reference/#assure">config reference</a> and <code>billconcile assure --help</code>.</dd></div>
         <div><dt><code><b>billconcile scan</b> [--days n] [--allow-live-read] [--json] [--upload]</code></dt><dd><p>No config, no export. It reads Stripe (GET only) and compares every metered line on invoices finalized in the last year with what its meter counted, including the line Stripe bills before a mid-period price change.</p>
           <ul>
             <li>It finds usage counted but not billed (for example, events that arrived after the invoice was finalized), priced with the line’s own Stripe price.</li>
@@ -77,7 +77,7 @@
         <div><dt><code><b>billconcile init</b> [file] [--force]</code></dt><dd>Write the starter scenario file.</dd></div>
         <div><dt><code><b>billconcile run</b> [file]</code></dt><dd>Run scenarios. Options: <code>-f text|json|junit|markdown</code>, <code>-o path</code>, <code>--only name…</code>, <code>-v</code>, <code>-b baseline</code>, <code>-u</code>, <code>-t percent</code>.</dd></div>
         <div><dt><code><b>billconcile simulate</b> [file] -p plan -u usage [-c credits] [--json]</code></dt><dd>Print one plan's invoice for a usage amount.</dd></div>
-        <div><dt><code><b>billconcile record</b> -o file [-c config] [--port 12111] [--host 127.0.0.1] [--control-token token | --allow-remote-control] [--lose-responses n,…] [--fail-requests n,…] [--timeout-requests n,…] [--rate-limit-requests n,…] [--delay-requests n=s,…] [--outage from/to] [--faults preset] [-- command]</code></dt><dd>Stand in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar and record the usage requests your app sends. With <code>-c</code>, your tests can assert billing through <code>/__billconcile/expect</code>. With a command, runs it with <code>BILLCONCILE_RECORDER_URL</code> set and returns its exit code; otherwise records until Ctrl-C. A <code>--host</code> other than this machine needs <code>--control-token</code> (control requests then send <code>Authorization: Bearer</code>) or <code>--allow-remote-control</code>.</dd></div>
+        <div><dt><code><b>billconcile record</b> -o file [-c config] [--port 12111] [--host 127.0.0.1] [--control-token token | --allow-remote-control] [--allow-unexpected] [--lose-responses n,…] [--fail-requests n,…] [--timeout-requests n,…] [--rate-limit-requests n,…] [--delay-requests n=s,…] [--outage from/to] [--faults preset] [-- command]</code></dt><dd>Stand in for Stripe, Metronome, Lago, Orb, OpenMeter or Polar and record the usage requests your app sends. With <code>-c</code>, your tests can assert billing through <code>/__billconcile/expect</code>. With a command, runs it with <code>BILLCONCILE_RECORDER_URL</code> set and returns its exit code, or 1 when it sent requests that are not usage requests (unless <code>--allow-unexpected</code>); otherwise records until Ctrl-C. A <code>--host</code> other than this machine needs <code>--control-token</code> (control requests then send <code>Authorization: Bearer</code>) or <code>--allow-remote-control</code>.</dd></div>
         <div><dt><code><b>billconcile stripe webhooks</b> --url url [--state-url url --reset-url url] [--test-environment] [--json]</code></dt><dd>Play Stripe against your webhook endpoint in a test environment: signatures, duplicates, redelivery after a timeout, out-of-order updates. Reads <code>STRIPE_WEBHOOK_SECRET</code>.</dd></div>
         <div><dt><code><b>billconcile stripe probe</b> [--timeout s] [--min-wait s] [--keep] [--json]</code></dt><dd>Send edge-case events to your Stripe test-mode account and compare what Stripe records with Billconcile's rules, then clean up.</dd></div>
       </dl>
@@ -119,14 +119,15 @@
           <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Billconcile
         </a>
-        <p>Billing testing and verification for usage-based software. Open source, read-only, and it runs where your data is.</p>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
       </div>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing testing</a>
-          <a href="/#verification">Billing verification</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
           <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>
           <a href="/pricing/">Pricing</a>
           <a href="/changelog/">Changelog</a>

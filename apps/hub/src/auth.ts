@@ -32,14 +32,16 @@ export type SignInMethod = 'email' | 'google' | 'microsoft' | 'passkey' | 'sso';
 /** Sensitive actions (API tokens, members, credentials, security settings) need a confirmation this recent. */
 export const CONFIRM_WINDOW_MS = 10 * 60_000;
 
-export interface NewSession { method: SignInMethod; deviceHash?: string | null; userAgent?: string | null; ssoOrgId?: string | null }
+/** passkeyId: the passkey that signed in (method passkey). */
+export interface NewSession { method: SignInMethod; deviceHash?: string | null; userAgent?: string | null; ssoOrgId?: string | null; passkeyId?: string | null }
 
 /** Opens a session for a user who has just proved who they are. Returns the secret for the cookie. */
 export async function openSession(tx: Tx, userId: string, s: NewSession, now: Date): Promise<string> {
   const session = newSecret('bcs_');
-  await tx.query('insert into sessions (token_hash, user_id, expires_at, last_seen_at, created_at, confirmed_at, method, device_hash, user_agent, sso_org_id, passkey_at) values ($1, $2, $3, $4, $4, $4, $5, $6, $7, $8, $9)', [
+  const passkeyId = s.method === 'passkey' ? s.passkeyId ?? null : null;
+  await tx.query('insert into sessions (token_hash, user_id, expires_at, last_seen_at, created_at, confirmed_at, method, device_hash, user_agent, sso_org_id, passkey_at, passkey_id) values ($1, $2, $3, $4, $4, $4, $5, $6, $7, $8, $9, $10)', [
     hashSecret(session), userId, new Date(now.getTime() + SESSION_TTL_MS), now, s.method, s.deviceHash ?? null, s.userAgent ? s.userAgent.slice(0, 200) : null, s.ssoOrgId ?? null,
-    s.method === 'passkey' ? now : null,
+    passkeyId ? now : null, passkeyId,
   ]);
   return session;
 }
@@ -89,14 +91,21 @@ export async function createConfirmToken(db: Db, email: string, session: string,
 }
 
 export interface SessionUser { userId: string; email: string }
-/** The session itself: how and when it proved who it is, and when it last used a passkey (migration 032). */
-export interface SessionInfo { id: string; method: SignInMethod; createdAt: Date; confirmedAt: Date; ssoOrgId: string | null; passkeyAt: Date | null }
+/**
+ * The session itself: how and when it proved who it is, and when it last used a passkey (migration 032) and which
+ * (migration 038), and the organizations that approved that passkey.
+ */
+export interface SessionInfo { id: string; method: SignInMethod; createdAt: Date; confirmedAt: Date; ssoOrgId: string | null; passkeyAt: Date | null; passkey: UsedPasskey | null }
+export interface UsedPasskey { id: string; approvedFor: string[] }
 
 export async function sessionUser(db: Db, secret: string, now = new Date()): Promise<(SessionUser & { session: SessionInfo }) | null> {
   const rows = await db.system(async (tx) => {
     const hash = hashSecret(secret);
-    const found = await tx.query<{ user_id: string; email: string; last_seen_at: Date; id: string; method: SignInMethod; created_at: Date; confirmed_at: Date; sso_org_id: string | null; passkey_at: Date | null }>(
-      'select s.user_id, u.email, s.last_seen_at, s.id, s.method, s.created_at, s.confirmed_at, s.sso_org_id, s.passkey_at from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > $2 and s.last_seen_at > $3',
+    const found = await tx.query<{ user_id: string; email: string; last_seen_at: Date; id: string; method: SignInMethod; created_at: Date; confirmed_at: Date; sso_org_id: string | null; passkey_at: Date | null; passkey_id: string | null; approved_for: string[] }>(
+      `select s.user_id, u.email, s.last_seen_at, s.id, s.method, s.created_at, s.confirmed_at, s.sso_org_id, s.passkey_at, p.id as passkey_id,
+         coalesce((select array_agg(a.org_id::text) from passkey_approvals a where a.passkey_id = p.id), '{}') as approved_for
+       from sessions s join users u on u.id = s.user_id left join passkeys p on p.id = s.passkey_id and p.user_id = s.user_id
+       where s.token_hash = $1 and s.expires_at > $2 and s.last_seen_at > $3`,
       [hash, now, new Date(now.getTime() - SESSION_IDLE_MS)],
     );
     // Seen: written at most once an hour, not on every request.
@@ -104,7 +113,8 @@ export async function sessionUser(db: Db, secret: string, now = new Date()): Pro
     return found;
   });
   const r = rows[0];
-  return r ? { userId: r.user_id, email: r.email, session: { id: r.id, method: r.method, createdAt: new Date(r.created_at), confirmedAt: new Date(r.confirmed_at), ssoOrgId: r.sso_org_id, passkeyAt: r.passkey_at ? new Date(r.passkey_at) : null } } : null;
+  return r ? { userId: r.user_id, email: r.email, session: { id: r.id, method: r.method, createdAt: new Date(r.created_at), confirmedAt: new Date(r.confirmed_at), ssoOrgId: r.sso_org_id, passkeyAt: r.passkey_at ? new Date(r.passkey_at) : null,
+    passkey: r.passkey_id ? { id: r.passkey_id, approvedFor: r.approved_for } : null } } : null;
 }
 
 /** Whether the session confirmed who it is recently enough for a sensitive action. */
@@ -149,7 +159,7 @@ export async function authenticateApiToken(db: Db, secret: string, now = new Dat
   // A read per request; "last used" is written at most once a minute per token, not on every call.
   const rows = await db.system(async (tx) => {
     const found = await tx.query<{ id: string; org_id: string; project_id: string; scope: 'read' | 'write'; last_used_at: Date | null }>(
-      'select id, org_id, project_id, scope, last_used_at from api_tokens where token_hash = $1 and revoked_at is null', [hashSecret(secret)]);
+      'select id, org_id, project_id, scope, last_used_at from api_tokens where token_hash = $1 and revoked_at is null and (expires_at is null or expires_at > $2)', [hashSecret(secret), now]);
     const t = found[0];
     if (t && (!t.last_used_at || now.getTime() - new Date(t.last_used_at).getTime() >= 60_000)) await tx.query('update api_tokens set last_used_at = $2 where id = $1', [t.id, now]);
     return found;

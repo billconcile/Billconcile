@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadTestFile, parseRecording, parseTestFileText, RecordingError, runTestFile } from '../src/index.js';
+import { ConfigError, loadTestFile, parseRecording, parseTestFileText, recordingProvider, RecordingError, runTestFile } from '../src/index.js';
 
 const jsonl = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join('\n');
 
@@ -12,9 +12,9 @@ describe('parseRecording', () => {
       { provider: 'stripe', sentAt: '2026-01-15T12:00:05Z', body: { event_name: 'api', identifier: 'i1', timestamp: '1768478400', payload: { stripe_customer_id: 'cus_1', value: '2' } } },
       { provider: 'stripe', sentAt: '2026-01-15T12:00:06Z', body: { event_name: 'api', payload: { org: 'cus_2', units: '4' } } },
     ), 'rec.jsonl', { customerKey: 'org', valueKey: 'units' });
-    expect(ev[0]).toEqual({ id: 'i1', customer: '(missing customer)', eventName: 'api', quantity: '', timestamp: '2026-01-15T12:00:00Z', receivedAt: '2026-01-15T12:00:05Z' });
+    expect(ev[0]).toEqual({ id: 'i1', customer: '(missing customer)', eventName: 'api', quantity: '', timestamp: '2026-01-15T12:00:00Z', receivedAt: '2026-01-15T12:00:05Z', provider: 'stripe' });
     // No timestamp: Stripe uses the time it received the event.
-    expect(ev[1]).toEqual({ id: 'auto:rec.jsonl:2', customer: 'cus_2', eventName: 'api', quantity: '4', timestamp: '2026-01-15T12:00:06Z', receivedAt: '2026-01-15T12:00:06Z' });
+    expect(ev[1]).toEqual({ id: 'auto:rec.jsonl:2', customer: 'cus_2', eventName: 'api', quantity: '4', timestamp: '2026-01-15T12:00:06Z', receivedAt: '2026-01-15T12:00:06Z', provider: 'stripe' });
   });
 
   it('maps a Metronome request to one batch, quantity from the aggregation property or 1 for counts', () => {
@@ -98,5 +98,45 @@ ${extra}    expect: { customers: { cus_1: { usage: 5 } }, eventStatus: { i1: [co
   it('is refused where no file system is available (browser playground)', () => {
     expect(() => parseTestFileText(suite('rec.jsonl'))).toThrow(ConfigError);
     expect(() => parseTestFileText(suite('rec.jsonl'))).toThrow(/only be loaded from disk/);
+  });
+});
+
+describe('sessions and providers in a recording', () => {
+  const stripeLine = (id: string, session?: string) => ({ provider: 'stripe', sentAt: '2026-01-15T12:00:05Z', ...(session ? { session } : {}), body: { event_name: 'api', identifier: id, timestamp: '1768478400', payload: { stripe_customer_id: 'cus_1', value: '2' } } });
+
+  it('reads one session of a file that holds several, and never merges them', () => {
+    const text = jsonl(stripeLine('a', '1'), stripeLine('a', '2'), stripeLine('b', '2'));
+    expect(parseRecording(text, 'rec.jsonl', { session: '2' }).map((e) => e.id)).toEqual(['a', 'b']);
+    expect(parseRecording(text, 'rec.jsonl', { session: '1' }).map((e) => e.id)).toEqual(['a']);
+    expect(() => parseRecording(text, 'rec.jsonl')).toThrow(/holds 2 sessions \(1, 2\)[\s\S]*eventsFile: \{ path, session \}[\s\S]*--recording-session/);
+    expect(() => parseRecording(text, 'rec.jsonl', { session: 'nope' })).toThrow(/no session "nope" \(it holds: 1, 2\)/);
+    // One session, or lines that name none (a production send log), need nothing.
+    expect(parseRecording(jsonl(stripeLine('a', 'only'), stripeLine('b', 'only')), 'rec.jsonl')).toHaveLength(2);
+    expect(parseRecording(jsonl(stripeLine('a'), stripeLine('b')), 'rec.jsonl')).toHaveLength(2);
+  });
+
+  it('names each event\'s provider, and settles whose rules judge the recording', () => {
+    const metronome = { provider: 'metronome', sentAt: '2026-01-15T12:00:00Z', body: [{ transaction_id: 't1', customer_id: 'c1', event_type: 'api', timestamp: '2026-01-15T11:00:00Z' }] };
+    const mixed = parseRecording(jsonl(stripeLine('a'), metronome), 'rec.jsonl');
+    expect(mixed.map((e) => e.provider)).toEqual(['stripe', 'metronome']);
+    expect(() => recordingProvider(mixed, undefined, 'rec.jsonl')).toThrow(/holds requests for stripe and metronome[\s\S]*provider/);
+    const only = parseRecording(jsonl(stripeLine('a'), metronome), 'rec.jsonl', { provider: 'metronome' });
+    expect(only.map((e) => e.id)).toEqual(['t1']);
+    expect(recordingProvider(only, undefined, 'rec.jsonl')).toBe('metronome');
+    expect(recordingProvider(only, 'metronome', 'rec.jsonl')).toBe('metronome');
+    expect(() => recordingProvider(only, 'stripe', 'rec.jsonl')).toThrow(/holds metronome requests, but meter.profile is stripe/);
+    // Billconcile-format lines name no provider: the file's profile stands.
+    expect(recordingProvider(parseRecording(jsonl({ id: 'x', customer: 'c', timestamp: '2026-01-15T12:00:00Z' }), 'rec.jsonl'), 'lago', 'rec.jsonl')).toBeUndefined();
+  });
+
+  it('reads a Stripe v2 request (the meter event stream) as one event each, with ISO timestamps', () => {
+    const ev = parseRecording(jsonl({ provider: 'stripe', api: 'v2', sentAt: '2026-01-15T12:00:05Z', outcome: 'accepted', status: 200, body: { events: [
+      { event_name: 'api', identifier: 'v2-1', timestamp: '2026-01-15T12:00:00Z', payload: { stripe_customer_id: 'cus_1', value: '7' } },
+      { event_name: 'api', payload: { stripe_customer_id: 'cus_2', value: '1' } },
+    ] } }), 'send.jsonl');
+    expect(ev).toEqual([
+      { id: 'v2-1', customer: 'cus_1', eventName: 'api', quantity: '7', timestamp: '2026-01-15T12:00:00Z', receivedAt: '2026-01-15T12:00:05Z', provider: 'stripe' },
+      { id: 'auto:send.jsonl:1#1', customer: 'cus_2', eventName: 'api', quantity: '1', timestamp: '2026-01-15T12:00:05Z', receivedAt: '2026-01-15T12:00:05Z', provider: 'stripe' },
+    ]);
   });
 });

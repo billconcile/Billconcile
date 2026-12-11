@@ -33,7 +33,7 @@ describe('customer page and recovery advice', () => {
     const page = await b.get(`${org.base}/customers/cus_acme`);
     expect(page.res.status).toBe(200);
     expect(page.text).toContain('<h1>Acme Robotics</h1>');
-    expect(page.text).toContain('2026-01-01 → 2026-02-01');
+    expect(page.text).toContain('January 2026');
     expect(page.text).toContain('Bill 100.00 USD by hand, as an invoice item');
     expect((await b.get(`${org.base}/customers/nobody`)).res.status).toBe(404);
     const [d] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>("select id from discrepancies where cause = 'never_sent'"));

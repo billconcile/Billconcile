@@ -2,8 +2,9 @@
  * The part shared by the in-process recorder (a fetch) and the recording server (HTTP): numbering usage
  * requests, applying fault injection, writing the JSON Lines file and choosing the provider's reply.
  */
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { arrivalError, checkRecordedEvents, meterNames, METER_PROFILES, parseRecording, parseTimestamp, resolveMeter, type CheckResult, type MeterConfig, type RecordedEvent, type RecordingOptions, type TestFile } from '@billconcile/core';
 
 export type Provider = 'stripe' | 'metronome' | 'lago' | 'orb' | 'openmeter' | 'polar';
 
@@ -34,6 +35,37 @@ export interface UsageLogOptions {
   outages?: Outage[];
   /** A named set of faults (FAULT_PRESETS); explicit faults are added to it. */
   preset?: FaultPreset;
+  /**
+   * The scenario file whose meter and plans price what is recorded (bill and expect). Its meter settings also
+   * replace the provider profile's when the simulated provider judges a request, and for Stripe its meters' event
+   * names and value key are known, so an event for no meter or without a numeric value is refused as Stripe refuses it.
+   */
+  billing?: { file: TestFile; recording?: RecordingOptions };
+}
+
+/** What a check of a session takes: a scenario's `expect`, and what else a scenario may set. */
+export interface CheckRequest {
+  expect?: unknown;
+  plan?: string;
+  period?: { start: string; end: string };
+  name?: string;
+  /** Credit balance per customer, as a scenario's `credits`. */
+  credits?: unknown;
+  /** Meter settings for this check only, as a scenario's `meter`. */
+  meter?: unknown;
+  /** Which of the file's meters to check, by event name (default `meter.eventName`). */
+  eventName?: string;
+}
+
+/** A check's result; `meters` holds the file's other meters when it lists several and none was asked for. */
+export type SessionCheck = CheckResult & { meters?: Record<string, CheckResult> };
+
+/** Which session a request belongs to, and the header Stripe replays a request by. */
+export interface RequestContext {
+  /** A session name (parallel tests each use their own); without one, the current session. */
+  session?: string;
+  /** Stripe's Idempotency-Key header: the same key and body again gets the first answer and is not ingested twice. */
+  idempotencyKey?: string;
 }
 
 export interface Outage { from: string; to: string; status?: number }
@@ -94,15 +126,23 @@ export type Outcome =
   /** Recorded, but the caller must make the response disappear (reject the fetch, drop the connection). */
   | { kind: 'lose'; request: number };
 
-/** Decodes Stripe's form encoding (payload[stripe_customer_id]=x) into nested objects. */
+/**
+ * Decodes Stripe's form encoding (payload[stripe_customer_id]=x) into nested objects. Keys are read and written as
+ * own properties only: a key such as __proto__[x] or constructor[prototype][x] becomes data in the result and never
+ * reaches Object.prototype, which every object of the process shares.
+ */
 export function decodeStripeForm(body: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
+  const set = (node: Record<string, unknown>, key: string, value: unknown) => { Object.defineProperty(node, key, { value, enumerable: true, writable: true, configurable: true }); };
   for (const [key, value] of new URLSearchParams(body)) {
     const path = key.split('[').map((p) => p.replace(/\]$/, ''));
     let node = out;
     path.forEach((p, i) => {
-      if (i === path.length - 1) node[p] = value;
-      else node = (node[p] ??= {}) as Record<string, unknown>;
+      if (i === path.length - 1) return set(node, p, value);
+      let next = Object.hasOwn(node, p) ? node[p] : undefined;
+      // A key used first as a value and then as a parent (a=1&a[b]=2) keeps the later, nested form.
+      if (typeof next !== 'object' || next === null) set(node, p, (next = {}));
+      node = next as Record<string, unknown>;
     });
   }
   return out;
@@ -120,6 +160,15 @@ export function classify(method: string, pathname: string): Provider | null {
   return null;
 }
 
+/**
+ * A Stripe v2 usage request: the meter event stream, or one v2 meter event. Both carry JSON, not a form. The
+ * production send log records them; the recorder does not stand in for them (Stripe checks v2 events after it
+ * answers, and the stream runs in live mode only, so there is nothing measured to simulate).
+ */
+export function isStripeV2(method: string, pathname: string): boolean {
+  return classify(method, pathname) === null && method.toUpperCase() === 'POST' && (pathname === '/v2/billing/meter_event_stream' || pathname === '/v2/billing/meter_events');
+}
+
 /** Settles the providers that share a path, from the parsed body: Orb sends { events }, OpenMeter CloudEvents. */
 export function providerOf(byPath: Provider, body: unknown): Provider {
   if (byPath === 'metronome' && body && typeof body === 'object' && !Array.isArray(body) && Array.isArray((body as { events?: unknown }).events)) return 'orb';
@@ -130,43 +179,173 @@ export function providerOf(byPath: Provider, body: unknown): Provider {
   return byPath;
 }
 
+type Reply = { status: number; body: unknown };
+
+/** The usage requests the recorder stands in for, for the hint on a request that is not one. */
+export const USAGE_ROUTES = ['/v1/billing/meter_events', '/v1/billing/meter_event_adjustments', '/v1/ingest', '/api/v1/events', '/api/v1/events/batch', '/v1/events/ingest'] as const;
+
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = row[0]!;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const up = row[j]!;
+      row[j] = Math.min(up + 1, row[j - 1]! + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = up;
+    }
+  }
+  return row[b.length]!;
+}
+
+/**
+ * The usage request a request that is not one most likely meant, as "POST /path", or null: the same path with
+ * another method, or a path a few characters away (a typo, a missing "s", a base URL that drops or adds a prefix).
+ */
+export function closestUsageRoute(method: string, pathname: string): string | null {
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (USAGE_ROUTES.includes(path as (typeof USAGE_ROUTES)[number])) return method.toUpperCase() === 'POST' && path === pathname ? null : `POST ${path}`;
+  const suffix = USAGE_ROUTES.find((r) => path.endsWith(r) || r.endsWith(path) && path.length > 8);
+  if (suffix) return `POST ${suffix}`;
+  let best: { route: string; d: number } | null = null;
+  for (const r of USAGE_ROUTES) {
+    const d = editDistance(path, r);
+    if (!best || d < best.d) best = { route: r, d };
+  }
+  return best && best.d <= 3 ? `POST ${best.route}` : null;
+}
+
+/** What happened to a usage request, as the request log reports it. */
+export type JournalOutcome = 'recorded' | 'refused' | 'lost' | 'replayed' | 'failed' | 'outage' | 'rate_limited' | 'timeout';
+
+/** One usage request as the recorder saw it (GET /__billconcile/requests, recorder.journal()). */
+export interface JournalEntry {
+  /** The request's number in its session (1 = first): the number fault injection uses. */
+  request: number;
+  session: string;
+  provider: Provider;
+  /** recorded (reached the provider and accepted), refused (reached it, answered 4xx), lost (accepted, response lost), replayed (an idempotent repeat), or a fault that kept it from the provider. */
+  outcome: JournalOutcome;
+  /** The HTTP status the app got (absent when it got none: lost or timed out). */
+  status?: number;
+  /** When it reached the provider (the recorder's clock, delays included); absent when it never did. */
+  sentAt?: string;
+  /** Customers its events are for, as Billconcile reads them. */
+  customers: string[];
+  /** Number of events in it. */
+  events: number;
+  /** What the app sent, parsed (Stripe's form decoded). */
+  body: unknown;
+  /** The provider's answer, when there was one. */
+  reply?: unknown;
+}
+
+/** Filters for the request log. */
+export interface JournalFilter {
+  customer?: string;
+  outcome?: JournalOutcome;
+  /** Only the last n. */
+  limit?: number;
+}
+
+export function filterJournal(entries: readonly JournalEntry[], f: JournalFilter = {}): JournalEntry[] {
+  const out = entries.filter((e) => (f.customer === undefined || e.customers.includes(f.customer)) && (f.outcome === undefined || e.outcome === f.outcome));
+  return f.limit !== undefined && f.limit >= 0 ? out.slice(Math.max(0, out.length - f.limit)) : out;
+}
+
+interface Session {
+  /** Written on each of its lines, and unique in the file. */
+  label: string;
+  /** Usage requests so far: fault numbers count from the first. */
+  requests: number;
+  lines: string[];
+  lose: Set<number>;
+  fail: Set<number>;
+  timeouts: Set<number>;
+  limited: Set<number>;
+  outages: { from: number; to: number; status: number }[];
+  delay: Map<number, number>;
+  /** Identifiers the simulated provider holds, with when each arrived (Stripe, Metronome, Orb). */
+  seen: Map<string, number>;
+  /** Lago refuses what it already holds: transaction_id per subscription. */
+  lagoSeen: Set<string>;
+  /** Polar skips an external_id it already holds (per organization, forever) and counts it as a duplicate. */
+  polarSeen: Set<string>;
+  /** Every usage request of the session, whatever happened to it. */
+  journal: JournalEntry[];
+  /** Stripe Idempotency-Key -> the request body it came with, its answer and when. */
+  replays: Map<string, { text: string; reply: Reply; at: number }>;
+  /** This session's clock, when a test set one for it alone (milliseconds added to the base clock). */
+  offsetMs: number | null;
+}
+
+const HOUR = 3_600_000;
+/** Stripe keeps an idempotency key for at least 24 hours (documented). */
+const IDEMPOTENCY_HOURS = 24;
+
 export function createUsageLog(opts: UsageLogOptions) {
   mkdirSync(dirname(opts.file), { recursive: true });
   if (!opts.append) writeFileSync(opts.file, '');
-  const now = opts.now ?? (() => new Date());
-  let lose = new Set<number>();
-  let fail = new Set<number>();
-  let timeouts = new Set<number>();
-  let limited = new Set<number>();
-  let outages: { from: number; to: number; status: number }[] = [];
-  let delay = new Map<number, number>();
-  const setFaults = (f: Faults) => {
-    const r = resolveFaults(f);
-    lose = new Set(r.loseResponses);
-    fail = new Set(r.failRequests);
-    timeouts = new Set(r.timeoutRequests);
-    limited = new Set(r.rateLimitRequests);
-    outages = r.outages.map((o) => ({ from: Date.parse(o.from), to: Date.parse(o.to), status: o.status ?? 503 }));
-    delay = new Map(Object.entries(r.delayRequests).map(([k, v]) => [Number(k), v]));
-  };
-  setFaults(opts);
+  const base = opts.now ?? (() => new Date());
+  let offsetMs = 0;
+  const clock = (s: Session) => base().getTime() + (s.offsetMs ?? offsetMs);
+
   let requests = 0;
   let recorded = 0;
-  // A session starts at creation or reset(): fault numbers count from its first request, and its lines
-  // are kept in memory for billing checks. The file always keeps everything.
-  let sessionRequests = 0;
-  let session: string[] = [];
-  // Lago refuses what it already holds: transaction_id per subscription, kept for the session.
-  let lagoSeen = new Set<string>();
-  // Polar skips an external_id it already holds (per organization, forever) and counts it as a duplicate.
-  let polarSeen = new Set<string>();
+  const labels = new Set<string>();
+  let ordinal = 0;
+  if (opts.append) {
+    // The file's earlier sessions keep their labels. A session started now must not take one of them: its lines would
+    // be read back with theirs as one account, and its first event judged a duplicate of an earlier run's.
+    let earlier = '';
+    try { earlier = readFileSync(opts.file, 'utf8'); } catch { /* no file yet: nothing to continue from */ }
+    for (const line of earlier.split('\n')) {
+      if (!line.trim()) continue;
+      let session: unknown;
+      try { session = (JSON.parse(line) as { session?: unknown }).session; } catch { continue; /* not a recorded line */ }
+      if (typeof session !== 'string' && typeof session !== 'number') continue;
+      labels.add(String(session));
+      if (/^\d+$/.test(String(session))) ordinal = Math.max(ordinal, Number(session));
+    }
+  }
+  const newSession = (faults: Faults, name?: string): Session => {
+    const r = resolveFaults(faults);
+    let label = name ?? String(++ordinal);
+    // A name used again is a new session (a fresh account): its lines must not join the earlier one's in the file.
+    for (let k = 2; labels.has(label); k++) label = name === undefined ? String(++ordinal) : `${name}#${k}`;
+    labels.add(label);
+    return {
+      label, requests: 0, lines: [],
+      lose: new Set(r.loseResponses), fail: new Set(r.failRequests), timeouts: new Set(r.timeoutRequests), limited: new Set(r.rateLimitRequests),
+      outages: r.outages.map((o) => ({ from: Date.parse(o.from), to: Date.parse(o.to), status: o.status ?? 503 })),
+      delay: new Map(Object.entries(r.delayRequests).map(([k, v]) => [Number(k), v])),
+      seen: new Map(), lagoSeen: new Set(), polarSeen: new Set(), replays: new Map(), offsetMs: null, journal: [],
+    };
+  };
+  // The session of requests that name none: created with the log, replaced by reset().
+  let current = newSession(opts);
+  // Sessions requests name themselves (parallel tests): created on first use or by reset(faults, name).
+  const named = new Map<string, Session>();
+  const sessionOf = (name?: string): Session => {
+    if (name === undefined) return current;
+    let s = named.get(name);
+    if (!s) { s = newSession({}, name); named.set(name, s); }
+    return s;
+  };
+
+  /** The rules the simulated provider applies: its profile, with the scenario file's meter settings when they are for it. */
+  const meterFor = (provider: Provider): MeterConfig => {
+    const file = opts.billing?.file;
+    if (file && (file.meter.profile ?? provider) === provider) return resolveMeter({ ...file, meter: { ...file.meter, profile: provider } });
+    return { ...METER_PROFILES[provider], eventName: file?.meter.eventName ?? '' };
+  };
 
   /**
    * Polar's answer, from its source (polarsource/polar @ 4dcc4ee): a timestamp more than 5 seconds ahead of its
    * clock fails validation and refuses the whole request (422, FastAPI's detail list); otherwise 200 with how many
    * events were inserted and how many were skipped as duplicates of an earlier external_id.
    */
-  const polarReply = (body: unknown, at: Date): { status: number; body: unknown } => {
+  const polarReply = (s: Session, body: unknown, at: Date): Reply => {
     const events = ((body ?? {}) as { events?: Record<string, unknown>[] }).events;
     if (!Array.isArray(events)) return { status: 422, body: { detail: [{ type: 'missing', loc: ['body', 'events'], msg: 'Field required' }] } };
     const detail: unknown[] = [];
@@ -182,8 +361,8 @@ export function createUsageLog(opts: UsageLogOptions) {
     let duplicates = 0;
     for (const e of events) {
       const id = e?.external_id === undefined || e?.external_id === null ? null : String(e.external_id);
-      if (id !== null && polarSeen.has(id)) { duplicates++; continue; }
-      if (id !== null) polarSeen.add(id);
+      if (id !== null && s.polarSeen.has(id)) { duplicates++; continue; }
+      if (id !== null) s.polarSeen.add(id);
       inserted++;
     }
     return { status: 200, body: { inserted, duplicates } };
@@ -195,7 +374,7 @@ export function createUsageLog(opts: UsageLogOptions) {
    * refuses the whole batch. Everything else is 200, including events Lago will never bill (an unknown
    * subscription or metric, a non-numeric value): that is what Billconcile's reconciliation is for.
    */
-  const lagoReply = (body: unknown): { status: number; body: unknown } => {
+  const lagoReply = (s: Session, body: unknown): Reply => {
     const b = (body ?? {}) as { event?: Record<string, unknown>; events?: Record<string, unknown>[] };
     const events = b.event ? [b.event] : Array.isArray(b.events) ? b.events : [];
     const errors: Record<string, Record<string, string[]>> = {};
@@ -203,31 +382,128 @@ export function createUsageLog(opts: UsageLogOptions) {
       const err: Record<string, string[]> = {};
       const ts = e?.timestamp;
       if (ts !== undefined && ts !== null && !/^\d+(\.\d+)?$/.test(String(ts))) err.timestamp = ['invalid_format'];
-      if (lagoSeen.has(`${String(e?.transaction_id)}|${String(e?.external_subscription_id)}`)) err.transaction_id = ['value_already_exist'];
+      if (s.lagoSeen.has(`${String(e?.transaction_id)}|${String(e?.external_subscription_id)}`)) err.transaction_id = ['value_already_exist'];
       if (Object.keys(err).length) errors[String(i)] = err;
     });
     if (Object.keys(errors).length) {
       return { status: 422, body: { status: 422, error: 'Unprocessable Entity', code: 'validation_errors', error_details: b.event ? errors['0'] : errors } };
     }
-    for (const e of events) lagoSeen.add(`${String(e?.transaction_id)}|${String(e?.external_subscription_id)}`);
+    for (const e of events) s.lagoSeen.add(`${String(e?.transaction_id)}|${String(e?.external_subscription_id)}`);
     return { status: 200, body: b.event ? { event: b.event } : { events: b.events ?? [] } };
   };
 
-  const handle = (provider: Provider, text: string): Outcome => {
+  /**
+   * What Stripe, Metronome or Orb answers when the request arrives, from the same rules the bill is computed with
+   * (the provider's meter profile), so a reply and a bill agree:
+   *   Stripe    refuses at once (400): an identifier it already holds, a timestamp older than 35 days or more than
+   *             5 minutes ahead, an identifier over 100 characters (all measured in test mode,
+   *             docs/stripe-verification.md), and with a scenario file an event for no meter or without a numeric
+   *             value (measured too). Not simulated: an unknown customer (404) or a payload without the customer
+   *             key (400), because the recorder does not know your customers.
+   *   Metronome refuses the whole request (400) when one event is out of range or its transaction_id is too long
+   *             (measured in a sandbox, docs/metronome-verification.md); also when a transaction_id is missing or
+   *             the body is not a bare array (required by its API reference, not measured); a repeated
+   *             transaction_id is accepted (200) and dropped.
+   *   Orb       a failing event gets a 400 that lists it (from Orb's documentation, not measured); a repeated
+   *             idempotency_key is accepted.
+   * Accepted identifiers are remembered for the profile's window; a refused event does not take its identifier.
+   */
+  const ruleReply = (s: Session, provider: 'stripe' | 'metronome' | 'orb', line: string, total: number, at: number): Reply => {
+    const meter = meterFor(provider);
+    let events: RecordedEvent[];
+    try {
+      events = parseRecording(line, `request-${total}`, opts.billing?.recording ?? {});
+    } catch (err) {
+      const message = (err as Error).message.replace(/^request-\d+:1: /, '');
+      return provider === 'orb' ? { status: 400, body: { status: 400, title: 'Bad Request', detail: message } } : { status: 400, body: { message } };
+    }
+    const known = opts.billing ? meterNames(opts.billing.file) : null;
+    const holds = (key: string) => { const prior = s.seen.get(key); return prior !== undefined && (meter.dedupeWindowHours === null || (meter.dedupeWindowHours > 0 && at - prior <= meter.dedupeWindowHours * HOUR)); };
+    const keyOf = (e: RecordedEvent) => `${meter.identifiersAcrossMeters ? '' : `${e.eventName}|`}${e.idempotencyKey ?? e.id}`;
+    const checks = events.map((e) => {
+      const error = arrivalError(meter, e, parseTimestamp(e.timestamp), at);
+      return { e, key: keyOf(e), error, repeat: e.cancels === undefined && holds(keyOf(e)) };
+    });
+    const take = (list: typeof checks) => { for (const c of list) if (c.e.cancels === undefined && !c.repeat) s.seen.set(c.key, at); };
+
+    if (provider === 'stripe') {
+      const refuse = (message: string, param?: string): Reply => ({ status: 400, body: { error: { type: 'invalid_request_error', message, ...(param ? { param } : {}) } } });
+      const c = checks[0];
+      const b = (JSON.parse(line) as { body: Record<string, unknown> }).body;
+      if (!c || c.e.cancels !== undefined) {
+        // A cancellation (meter event adjustment): Stripe takes it and applies it later; the bill says what it did.
+        return { status: 200, body: { object: 'billing.meter_event_adjustment', event_name: b.event_name, type: 'cancel', cancel: b.cancel, status: 'pending', livemode: false } };
+      }
+      if (c.error?.[0] === 'invalid_id') return refuse(`Invalid string: ${c.e.id.slice(0, 20)}...; must be at most ${meter.maxIdLength} characters`, 'identifier');
+      if (c.error) return refuse(`Invalid timestamp: ${c.error[1]} (Stripe accepts timestamps from ${meter.maxEventAgeDays} days in the past to ${meter.maxFutureSkewMinutes} minutes in the future, in unix seconds)`, 'timestamp');
+      if (known && !known.includes(c.e.eventName)) return refuse(`No active meter found for event name ${c.e.eventName} (Billconcile: the scenario file's meters are ${known.join(', ')}; list another under dimension: { key: event_name, plans: { ${c.e.eventName}: <plan> } })`, 'event_name');
+      // A count meter counts events: whether Stripe wants a value on them was not measured, so none is demanded.
+      if (known && meter.aggregation !== 'count' && !/^-?\d+(\.\d+)?$/.test(c.e.quantity.trim())) return refuse(`The payload must contain a numeric value under the key "${opts.billing?.recording?.valueKey ?? 'value'}" (got "${c.e.quantity}")`, 'payload');
+      if (c.repeat) return refuse(`An event already exists with identifier ${c.e.id}.`, 'identifier');
+      take(checks);
+      return { status: 200, body: { object: 'billing.meter_event', event_name: b.event_name, identifier: b.identifier, livemode: false } };
+    }
+    const failing = checks.filter((c) => c.error || /^missing-(transaction-id|idempotency-key):/.test(c.e.id));
+    const why = (c: (typeof checks)[number]) => c.error?.[1] ?? (provider === 'orb' ? 'idempotency_key is required' : 'transaction_id is required (1-128 characters)');
+    if (provider === 'metronome') {
+      if (failing.length) return { status: 400, body: { message: `Billconcile: Metronome refuses the whole request: event ${failing[0]!.e.id}: ${why(failing[0]!)}` } };
+      take(checks);
+      return { status: 200, body: {} };
+    }
+    // Orb: the failing events are listed; whether the others of that request are kept is not documented, and the
+    // model keeps them, so they take their identifiers here too.
+    take(checks.filter((c) => !failing.includes(c)));
+    if (failing.length) return { status: 400, body: { status: 400, title: 'Ingestion failed', validation_failed: failing.map((c) => ({ idempotency_key: c.e.id, validation_errors: [why(c)] })) } };
+    return { status: 200, body: { validation_failed: [] } };
+  };
+
+  /** Handles a usage request and writes it to the session's request log. */
+  const handle = (byPath: Provider, text: string, ctx: RequestContext = {}): Outcome => {
+    const s = sessionOf(ctx.session);
+    noted = null;
+    const outcome = answer(byPath, text, ctx);
+    const info = noted as { outcome?: JournalOutcome; sentAt?: string } | null;
+    let body: unknown;
+    try { body = byPath === 'stripe' ? decodeStripeForm(text) : JSON.parse(text); } catch { body = text; }
+    const provider = providerOf(byPath, body);
+    let events: RecordedEvent[] = [];
+    try { events = parseRecording(JSON.stringify({ provider, sentAt: new Date(0).toISOString(), body }), 'journal', opts.billing?.recording ?? {}); } catch { /* malformed: no events read */ }
+    const status = outcome.kind === 'reply' ? outcome.status : undefined;
+    const kind: JournalOutcome = outcome.kind === 'lose' ? 'lost' : outcome.kind === 'timeout' ? 'timeout'
+      : info?.outcome ?? (status !== undefined && status >= 400 ? 'refused' : 'recorded');
+    s.journal.push({
+      request: s.requests, session: s.label, provider, outcome: kind,
+      ...(status !== undefined ? { status } : {}),
+      ...(info?.sentAt ? { sentAt: info.sentAt } : {}),
+      customers: [...new Set(events.map((e) => e.customer))], events: events.length, body,
+      ...(outcome.kind === 'reply' && outcome.body !== undefined ? { reply: outcome.body } : {}),
+    });
+    return outcome;
+  };
+
+  /** What the journal entry cannot tell from the answer alone: a fault, a replay, and when it arrived. */
+  let noted: { outcome?: JournalOutcome; sentAt?: string } | null = null;
+  const note = (n: { outcome?: JournalOutcome; sentAt?: string }) => { noted = { ...(noted ?? {}), ...n }; };
+
+  const answer = (provider: Provider, text: string, ctx: RequestContext = {}): Outcome => {
+    const s = sessionOf(ctx.session);
     const total = ++requests;
-    const n = ++sessionRequests;
-    if (fail.has(n)) {
+    const n = ++s.requests;
+    if (s.fail.has(n)) {
+      note({ outcome: 'failed' });
       return { kind: 'reply', status: 503, body: { error: { type: 'api_error', message: `Billconcile: simulated failure of usage request ${n} (never reached the provider)` } } };
     }
-    const t = now().getTime();
-    const down = outages.find((o) => t >= o.from && t < o.to);
+    const t = clock(s);
+    const down = s.outages.find((o) => t >= o.from && t < o.to);
     if (down) {
+      note({ outcome: 'outage' });
       return { kind: 'reply', status: down.status, body: { error: { type: 'api_error', message: `Billconcile: simulated provider outage (usage request ${n} never reached the provider)` } } };
     }
-    if (limited.has(n)) {
+    if (s.limited.has(n)) {
+      note({ outcome: 'rate_limited' });
       return { kind: 'reply', status: 429, headers: { 'retry-after': '1' }, body: { error: { type: 'rate_limit_error', message: `Billconcile: simulated rate limit on usage request ${n} (not ingested; retry after 1 second)` } } };
     }
-    if (timeouts.has(n)) return { kind: 'timeout', request: n };
+    if (s.timeouts.has(n)) return { kind: 'timeout', request: n };
     let body: unknown;
     try {
       body = provider === 'stripe' ? decodeStripeForm(text) : JSON.parse(text);
@@ -235,42 +511,97 @@ export function createUsageLog(opts: UsageLogOptions) {
       body = text; // recorded as sent; Billconcile reports the malformed request
     }
     provider = providerOf(provider, body);
-    const sentAt = new Date(now().getTime() + (delay.get(n) ?? 0) * 1000);
-    const line = JSON.stringify({ provider, sentAt: sentAt.toISOString(), request: total, body });
-    appendFileSync(opts.file, `${line}\n`);
-    session.push(line);
-    recorded++;
-    // Lago's verdict is reached when the request arrives, whether or not its response then gets lost.
-    const lagoAnswer = provider === 'lago' ? lagoReply(body) : null;
-    const polarAnswer = provider === 'polar' ? polarReply(body, sentAt) : null;
-    if (lose.has(n)) return { kind: 'lose', request: n };
-    if (provider === 'stripe') {
-      const b = (body ?? {}) as Record<string, unknown>;
-      if (b.type === 'cancel') {
-        return { kind: 'reply', status: 200, body: { object: 'billing.meter_event_adjustment', event_name: b.event_name, type: 'cancel', cancel: b.cancel, status: 'pending', livemode: false } };
+    const at = t + (s.delay.get(n) ?? 0) * 1000;
+
+    // Stripe replays a request that repeats an Idempotency-Key: the first successful answer again, and nothing
+    // ingested twice (from Stripe's documentation of idempotent requests; not measured for meter events). The same
+    // key with another body is an error.
+    const replayKey = provider === 'stripe' && ctx.idempotencyKey ? ctx.idempotencyKey : null;
+    const first = replayKey === null ? undefined : s.replays.get(replayKey);
+    if (first && at - first.at <= IDEMPOTENCY_HOURS * HOUR) {
+      if (first.text !== text) {
+        return { kind: 'reply', status: 400, body: { error: { type: 'idempotency_error', message: `Keys for idempotent requests can only be used with the same parameters they were first used with. Try using a key other than '${replayKey}' if you meant to execute a different request.` } } };
       }
-      return { kind: 'reply', status: 200, body: { object: 'billing.meter_event', event_name: b.event_name, identifier: b.identifier, livemode: false } };
+      note({ outcome: 'replayed' });
+      if (s.lose.has(n)) return { kind: 'lose', request: n };
+      return { kind: 'reply', status: first.reply.status, body: first.reply.body, headers: { 'idempotent-replayed': 'true' } };
     }
-    if (provider === 'orb') return { kind: 'reply', status: 200, body: { validation_failed: [] } };
-    if (provider === 'lago') return { kind: 'reply', ...lagoAnswer! };
-    if (provider === 'polar') return { kind: 'reply', ...polarAnswer! };
-    // OpenMeter answers 204 with no body, duplicates included: it drops them silently after accepting.
-    if (provider === 'openmeter') return { kind: 'reply', status: 204, body: undefined };
-    return { kind: 'reply', status: 200, body: {} };
+
+    const sentAt = new Date(at);
+    note({ sentAt: sentAt.toISOString() });
+    const record = { provider, sentAt: sentAt.toISOString(), request: total, session: s.label };
+    // A body that cannot be read as this provider's events holds nothing to bill. Its line says so, so that the bill,
+    // and a scenario that reads the file, list the request as not counted with the reason instead of stopping on it.
+    let unreadable: string | undefined;
+    try {
+      parseRecording(JSON.stringify({ ...record, body }), 'request', opts.billing?.recording ?? {});
+    } catch (err) {
+      unreadable = (err as Error).message.replace(/^request:1: /, '');
+    }
+    // The provider's verdict is reached when the request arrives, whether or not its response then gets lost.
+    const reply: Reply = provider === 'lago' ? lagoReply(s, body)
+      : provider === 'polar' ? polarReply(s, body, sentAt)
+      // OpenMeter answers 204 with no body, duplicates included: it drops them silently after accepting.
+      : provider === 'openmeter' ? { status: 204, body: undefined }
+      : ruleReply(s, provider, JSON.stringify({ ...record, body }), total, at);
+    // Every request that reached the provider is written, refused ones too, with the answer it got: the bill
+    // judges each event by the same rules and explains it.
+    const line = JSON.stringify({ ...record, status: reply.status, ...(unreadable !== undefined ? { unreadable } : {}), body });
+    appendFileSync(opts.file, `${line}\n`);
+    s.lines.push(line);
+    recorded++;
+    // Stripe saves a result only once the request has started executing: a request that failed validation (every
+    // refusal here, a 400) saves none, so a retry under the same key is judged afresh (idempotent requests, Stripe's
+    // API reference).
+    if (replayKey !== null && reply.status < 400) s.replays.set(replayKey, { text, reply, at });
+    if (s.lose.has(n)) return { kind: 'lose', request: n };
+    return { kind: 'reply', ...reply };
+  };
+
+  /** Prices a session's requests with the scenario file, exactly like a scenario with eventsFile. */
+  const check = (req: CheckRequest = {}, session?: string): SessionCheck => {
+    if (!opts.billing) throw new Error('Billing checks need the scenario file: start the recorder with --config billing-tests.yml (createRecorder: billing: { file })');
+    const { file, recording } = opts.billing;
+    const events = parseRecording(sessionOf(session).lines.join('\n'), 'recording', recording);
+    const one = (eventName?: string): CheckResult => checkRecordedEvents(file, events, {
+      ...(req.plan && eventName === req.eventName ? { plan: req.plan } : {}),
+      ...(req.period ? { period: req.period } : {}),
+      ...(req.expect !== undefined && eventName === req.eventName ? { expect: req.expect } : {}),
+      ...(typeof req.name === 'string' ? { name: req.name } : {}),
+      ...(req.credits !== undefined ? { credits: req.credits } : {}),
+      ...(req.meter !== undefined ? { meter: req.meter } : {}),
+      ...(eventName !== undefined ? { eventName } : {}),
+    });
+    const result: SessionCheck = one(req.eventName);
+    // With several meters and none asked for, the others are priced too, each with its own plan.
+    const others = req.eventName === undefined && req.expect === undefined ? meterNames(file).filter((m) => m !== file.meter.eventName) : [];
+    if (others.length) result.meters = Object.fromEntries(others.map((m) => [m, one(m)]));
+    return result;
   };
 
   return {
     handle,
-    /** Starts a new session: forgets in-memory lines, restarts fault numbering, and sets new faults. */
-    reset(faults: Faults = {}) {
-      session = [];
-      sessionRequests = 0;
-      lagoSeen = new Set();
-      polarSeen = new Set();
-      setFaults(faults);
+    check,
+    /**
+     * Starts a new session, as if against a fresh account: its own fault numbering, identifiers and lines. Without a
+     * name it replaces the current session; with one it (re)starts that named session and leaves the others alone.
+     */
+    reset(faults: Faults = {}, name?: string) {
+      const s = newSession(faults, name);
+      if (name === undefined) current = s; else named.set(name, s);
+      return s.label;
     },
-    /** The current session's recorded lines (JSON Lines text). */
-    sessionText: () => session.join('\n'),
+    /** Sets the clock to `instant` (epoch ms): for one named session, or for every session without its own. */
+    setClock(instant: number, session?: string) {
+      if (session === undefined) offsetMs = instant - base().getTime();
+      else sessionOf(session).offsetMs = instant - base().getTime();
+    },
+    /** A session's recorded lines (JSON Lines text). */
+    sessionText: (session?: string) => sessionOf(session).lines.join('\n'),
+    /** A session's request log: every usage request and what happened to it. */
+    journal: (session?: string, filter: JournalFilter = {}) => filterJournal(sessionOf(session).journal, filter),
+    /** The label written on a session's lines (`eventsFile: { path, session }` reads them back). */
+    sessionLabel: (session?: string) => sessionOf(session).label,
     get requests() { return requests; },
     get recorded() { return recorded; },
   };

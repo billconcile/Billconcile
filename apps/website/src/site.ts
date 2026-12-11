@@ -5,10 +5,15 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Waitlist forms post JSON to their data-endpoint (a newsletter or form service).
- * With no endpoint configured the site says so plainly instead of pretending to sign anyone up.
+ * A form is hidden in the page, beside a [data-signup-fallback] block that asks for an email instead. With an endpoint
+ * configured the form replaces that block; with none the email request stays, so a sign-up is never silently lost.
  */
 function initSignupForms(): void {
   document.querySelectorAll<HTMLFormElement>('form.signup').forEach((form) => {
+    if (form.dataset.endpoint || import.meta.env.VITE_SIGNUP_ENDPOINT) {
+      form.hidden = false;
+      form.parentElement?.querySelectorAll<HTMLElement>('[data-signup-fallback]').forEach((el) => { el.hidden = true; });
+    }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const input = form.querySelector<HTMLInputElement>('input[type="email"]')!;

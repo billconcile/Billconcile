@@ -125,6 +125,37 @@ describe('invariants over generated worlds', () => {
     }
   });
 
+  it('a gap anywhere in the send log never creates a confirmed loss when the provider counted or invoiced everything', () => {
+    // A send log is written after each request: a crash, a failed write or a sender that does not log leaves a hole
+    // in the middle. The provider's count (or the invoice) says the usage arrived, so the hole is in the log.
+    for (const seed of SEEDS) for (const use of [{ sent: true, counted: true, invoices: true }, { sent: true, counted: true }, { sent: true, invoices: true }]) {
+      const w = world(seed);
+      const r0 = rng(seed * 31);
+      const kept = w.sent.filter(() => r0() > 0.3);
+      const r = run({ ...w, sent: kept }, use);
+      expect(confirmedMinor(r), `seed ${seed}, ${w.sent.length - kept.length} lines missing, ${JSON.stringify(use)}`).toBe(0);
+      expect(r.discrepancies.filter((d) => d.cause === 'never_sent' && d.confidence === 'confirmed'), `seed ${seed}`).toEqual([]);
+    }
+  });
+
+  it('an event missing from the log is confirmed against the provider\'s count only as far as that count is short', () => {
+    for (const seed of SEEDS) {
+      const w = world(seed);
+      if (w.sent.length < 3) continue;
+      // Two lines are missing from the log; the provider really lacks only the first event.
+      const [lost, gap] = [w.sent[0]!, w.sent[1]!];
+      if (lost.customer !== gap.customer) continue;
+      w.counted[lost.customer]! -= Number(lost.quantity);
+      const r = run({ ...w, sent: w.sent.slice(2) }, { sent: true, counted: true });
+      const never = r.discrepancies.filter((d) => d.cause === 'never_sent');
+      // Which of the two is missing cannot be told from a total: neither is confirmed, and no more than the
+      // provider's shortfall is counted as explained.
+      expect(never.map((d) => d.confidence), `seed ${seed}`).toEqual(['potential', 'potential']);
+      expect(r.summary.confirmedUnderBilledMinor, `seed ${seed}`).toBe(0);
+      expect(r.discrepancies.filter((d) => d.category === 'unexplained_difference'), `seed ${seed}`).toEqual([]);
+    }
+  });
+
   it('with only a send log, nothing missing from its end is confirmed', () => {
     for (const seed of SEEDS) {
       const w = world(seed);

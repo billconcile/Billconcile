@@ -57,7 +57,8 @@ describe('tenant isolation, route by route', () => {
       `/o/${A.orgId}`, A.base, `${A.base}/reports`, `${A.base}/discrepancies`, `${A.base}/discrepancies/${findingId}`,
       `${A.base}/discrepancies.csv`, `${A.base}/charges.csv`, `${A.base}/close`, `${A.base}/close.csv?period=2026-01-01T00:00:00.000Z..2026-02-01T00:00:00.000Z`,
       `${A.base}/customers`, `${A.base}/runs`, `${A.base}/runs/${runId}`, `${A.base}/connect`,
-      `/o/${A.orgId}/settings`, `/o/${A.orgId}/settings/export`, `/o/${A.orgId}/audit`, `/o/${A.orgId}/audit.csv`, `/o/${A.orgId}/coverage`,
+      `/o/${A.orgId}/settings`, `/o/${A.orgId}/settings/members`, `/o/${A.orgId}/settings/access`, `/o/${A.orgId}/settings/alerts`, `/o/${A.orgId}/settings/rules`,
+      `/o/${A.orgId}/settings/scan`, `/o/${A.orgId}/settings/data`, `/o/${A.orgId}/settings/export`, `/o/${A.orgId}/audit`, `/o/${A.orgId}/audit.csv`, `/o/${A.orgId}/coverage`,
     ];
     for (const path of paths) {
       const { res, text } = await outsider.get(path);
@@ -81,6 +82,9 @@ describe('tenant isolation, route by route', () => {
       [`/o/${A.orgId}/settings/projects/${projectId}/stripe-key`, { key: '' }],
       [`/o/${A.orgId}/settings/projects/${projectId}/stripe-disconnect`, {}],
       [`/o/${A.orgId}/settings/delete`, { confirm: 'Tenant A' }],
+      [`/o/${A.orgId}/settings/security/passkeys/00000000-0000-4000-8000-000000000000/approve`, {}],
+      [`/o/${A.orgId}/settings/ci-rules`, { provider: 'github', repository: 'evil/repo', project: projectId }],
+      [`/o/${A.orgId}/settings/ci-rules/00000000-0000-4000-8000-000000000000/delete`, {}],
     ];
     for (const [path, form] of posts) expect((await outsider.post(path, form)).res.status, path).toBe(404);
     expect(await hub.db.system((tx) => tx.query('select status, status_note from discrepancies where org_id = $1 order by id', [A.orgId]))).toEqual(before);
@@ -111,7 +115,7 @@ describe('credentials', () => {
 
   it('are never returned by pages, the organization export or the API', async () => {
     const bodies = [
-      (await owner.get(`/o/${A.orgId}/settings`)).text,
+      ...(await Promise.all(['', '/members', '/access', '/alerts', '/rules', '/scan', '/data'].map(async (s) => (await owner.get(`/o/${A.orgId}/settings${s}`)).text))),
       (await owner.get(`/o/${A.orgId}/settings/export`)).text,
       await (await hub.api(A.token, '/api/v1/runs')).text(),
       await (await hub.api(A.token, '/api/v1/discrepancies')).text(),

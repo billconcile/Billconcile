@@ -7,11 +7,12 @@
  * base fees are not compared per value (put a base fee on one plan only, or leave it out).
  */
 import { Decimal } from 'decimal.js';
-import type { PricingModel } from '@billconcile/pricing-engine';
+import { defaultMinorUnitDigits, type PricingModel } from '@billconcile/pricing-engine';
 import { ConfigError } from './config.js';
 import { addMinor } from './minor.js';
 import {
-  buildGroups, reconcileRevenue, type AppUsageRecord, type AssuranceInput, type AssuranceReport, type NormalizedInvoice, type SubmittedEvent,
+  buildGroups, reconcileInvoiceTerms, reconcileRevenue, tallyDiscrepancies,
+  type AppUsageRecord, type AssuranceInput, type AssuranceReport, type Discrepancy, type NormalizedInvoice, type SubmittedEvent,
 } from './assurance.js';
 
 export interface DimensionAssuranceInput extends Omit<AssuranceInput, 'plan' | 'customerPlans' | 'usage' | 'submitted' | 'providerTotals' | 'invoices' | 'scope'> {
@@ -26,6 +27,9 @@ export interface DimensionAssuranceInput extends Omit<AssuranceInput, 'plan' | '
 }
 
 const NONE = '(none)';
+
+/** The digits each value's run counts in (engine/context.ts): the plan's own, or its currency's default. */
+const digitsOf = (m: PricingModel) => m.minorUnitDigits ?? defaultMinorUnitDigits(m.currency);
 
 export function ledgerDimension(r: AppUsageRecord, key: string): string {
   return r.fields?.[key]?.trim() || NONE;
@@ -46,7 +50,7 @@ export function reconcileRevenueByDimension(input: DimensionAssuranceInput): Ass
   if (unmapped.length > 0) {
     throw new ConfigError(`No plan for ${key} ${unmapped.map((v) => `"${v}"`).join(', ')}: add ${unmapped.length === 1 ? 'it' : 'them'} to dimension.plans so the usage is priced with the right plan`);
   }
-  const currencies = new Set(Object.values(plans).map((p) => `${p.model.currency}/${p.model.minorUnitDigits ?? 2}`));
+  const currencies = new Set(Object.values(plans).map((p) => `${p.model.currency}/${digitsOf(p.model)}`));
   if (currencies.size > 1) throw new ConfigError('Every plan in dimension.plans must use the same currency');
 
   const unlabeled = (input.invoices ?? []).flatMap((i) => i.lines.filter((l) => l.kind === 'usage' && !l.dimension).map((l) => `${i.id}/${l.id}`));
@@ -71,22 +75,25 @@ export function reconcileRevenueByDimension(input: DimensionAssuranceInput): Ass
     };
     return { value, report: reconcileRevenue(part) };
   });
-  return mergeReports(reports, input, unlabeled);
+  // The invoices as issued, once: discounts, credits, credit notes and commitments belong to no single value, and a
+  // value's part (usage lines only) cannot check them. Without this, each part would repeat them or get them wrong.
+  let terms: ReturnType<typeof reconcileInvoiceTerms> | undefined;
+  if (input.invoices) {
+    const { dimension: _d, usage: _u, submitted: _s, providerTotals: _p, invoices: _i, ledgerDuplicates: _l, ...common } = input;
+    terms = reconcileInvoiceTerms({ ...common, plan: Object.values(plans)[0]!, usage: [], invoices: input.invoices });
+  }
+  return mergeReports(reports, input, unlabeled, terms);
 }
 
-function mergeReports(parts: { value: string; report: AssuranceReport }[], input: DimensionAssuranceInput, unlabeled: string[]): AssuranceReport {
+function mergeReports(parts: { value: string; report: AssuranceReport }[], input: DimensionAssuranceInput, unlabeled: string[], terms?: { discrepancies: Discrepancy[]; notChecked: string[] }): AssuranceReport {
   const { key, plans } = input.dimension;
   const first = parts[0]?.report;
   const sum = (f: (r: AssuranceReport) => number) => parts.reduce((s, p) => addMinor(s, f(p.report)), 0);
   const dsum = (f: (r: AssuranceReport) => string | null) => parts.reduce((s, p) => s.plus(f(p.report) ?? '0'), new Decimal(0)).toString();
-  const byConfidence = { confirmed: 0, potential: 0, investigate: 0 };
-  const byCategory: AssuranceReport['summary']['byCategory'] = {};
-  for (const { report } of parts) {
-    for (const [k, v] of Object.entries(report.summary.byConfidence)) byConfidence[k as keyof typeof byConfidence] += v;
-    for (const [k, v] of Object.entries(report.summary.byCategory)) byCategory[k as keyof typeof byCategory] = (byCategory[k as keyof typeof byCategory] ?? 0) + v;
-  }
+  const discrepancies = [...parts.flatMap((p) => p.report.discrepancies), ...(terms?.discrepancies ?? [])];
+  const { byConfidence, byCategory, sums } = tallyDiscrepancies(discrepancies);
   const anyModel = Object.values(plans)[0]!.model;
-  const notChecked = [...new Set(parts.flatMap((p) => p.report.notChecked).filter((n) => !n.startsWith('Plans per customer')))];
+  const notChecked = [...new Set([...parts.flatMap((p) => p.report.notChecked), ...(terms?.notChecked ?? [])].filter((n) => !n.startsWith('Plans per customer')))];
   notChecked.push(`Pricing by ${key}: each value's plan is applied on its own (allowances and tiers do not carry across values), and base fees are not compared per value.`);
   if (unlabeled.length) notChecked.push(`Invoice usage lines that name no ${key} (${unlabeled.slice(0, 5).join(', ')}${unlabeled.length > 5 ? ', ...' : ''}) are not compared.`);
   return {
@@ -95,25 +102,25 @@ function mergeReports(parts: { value: string; report: AssuranceReport }[], input
     period: { ...input.period },
     plan: `by ${key}: ${parts.map((p) => `${p.value} → ${plans[p.value]!.name}`).join(', ')}`,
     currency: anyModel.currency,
-    minorUnitDigits: anyModel.minorUnitDigits ?? 2,
+    minorUnitDigits: digitsOf(anyModel),
     sources: first?.sources ?? { usage: input.usageSource ?? 'ledger' },
     summary: {
       customers: new Set(parts.flatMap((p) => p.report.customers.map((c) => c.customer))).size,
       ledgerRecords: sum((r) => r.summary.ledgerRecords),
       ledgerUnits: dsum((r) => r.summary.ledgerUnits),
       billedUnits: parts.some((p) => p.report.summary.billedUnits !== null) ? dsum((r) => r.summary.billedUnits) : null,
-      discrepancies: sum((r) => r.summary.discrepancies),
+      discrepancies: discrepancies.length,
       byConfidence,
       byCategory,
-      confirmedUnderBilledMinor: sum((r) => r.summary.confirmedUnderBilledMinor),
-      confirmedOverBilledMinor: sum((r) => r.summary.confirmedOverBilledMinor),
-      potentialUnderBilledMinor: sum((r) => r.summary.potentialUnderBilledMinor),
-      potentialOverBilledMinor: sum((r) => r.summary.potentialOverBilledMinor),
-      investigateMinor: sum((r) => r.summary.investigateMinor),
+      confirmedUnderBilledMinor: sums.cu,
+      confirmedOverBilledMinor: sums.co,
+      potentialUnderBilledMinor: sums.pu,
+      potentialOverBilledMinor: sums.po,
+      investigateMinor: sums.inv,
     },
     customers: parts.flatMap((p) => p.report.customers),
-    discrepancies: parts.flatMap((p) => p.report.discrepancies),
-    groups: buildGroups(parts.flatMap((p) => p.report.discrepancies)),
+    discrepancies,
+    groups: buildGroups(discrepancies),
     compared: [...new Set(parts.flatMap((p) => p.report.compared))],
     ...(input.unit ? { unit: input.unit } : {}),
     noLongerDetected: [],

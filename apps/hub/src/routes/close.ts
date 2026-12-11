@@ -21,7 +21,7 @@ export function registerCloseRoutes(h: HubContext): void {
       const chosen: PeriodKey | null = asked ?? (periods[0] ? { start: periods[0].period_start, end: periods[0].period_end } : null);
       return { periods, requireSecond, summary: chosen ? await closeSummary(tx, a.project.id, chosen, at, materialityOf(a.project)) : null, pending: chosen ? await pendingCount(tx, a.project.id, chosen) : 0 };
     }, a.user.userId);
-    if (periodText && !summary) throw new HubError('No run for this period', 404);
+    if (periodText && !summary) throw new HubError('No reconciliation for this period', 404);
     return page(c, a.ctx('Close', 'close'), closePage(a.base, summary, periods, {
       csrf: csrfFor(c.get('session')!), canSign: ROLE_RANK[a.m.role] >= ROLE_RANK.member, now: at, materialitySet: materialityOf(a.project) > 0, requireSecond, meId: a.user.userId, pendingDecisions: pending, ...(error ? { error } : {}),
     }), error ? 400 : 200);
@@ -34,7 +34,7 @@ export function registerCloseRoutes(h: HubContext): void {
     const p = parsePeriod(c.req.query('period'));
     if (!p) throw new HubError('Choose a period', 400);
     const s = await db.tenant(a.m.orgId, (tx) => closeSummary(tx, a.project.id, p, now(), materialityOf(a.project)), a.user.userId);
-    if (!s) throw new HubError('No run for this period', 404);
+    if (!s) throw new HubError('No reconciliation for this period', 404);
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="close-${a.project.slug}-${p.start.toISOString().slice(0, 10)}.csv"`);
     return c.body(csvWithPreamble(c, closeCsv(s), { orgId: a.m.orgId, project: a.project, generatedAt: now(), scope: [

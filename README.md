@@ -4,9 +4,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Node 22+](https://img.shields.io/badge/node-%3E%3D22-informational)
 
-**Test your billing. Trust your revenue.** Billconcile is an open-source billing testing and verification framework
-for usage-based software: catch billing regressions before deployment, and find the revenue your billing system lost
-or overcharged in production.
+**Test your billing before you ship. Check your invoices after.** Billconcile is an open-source tool for usage-based
+billing. Before release, it tests that your code bills what you intend. In production, it compares your own usage
+records with what your billing provider counted and invoiced, and shows each difference with its evidence.
 
 Usage billing is a chain: your app records usage, sends it to a billing provider, the provider counts it, and an
 invoice is issued. Any link can fail without an error. Billconcile compares every link, customer by customer, and
@@ -16,7 +16,7 @@ your data is.
 Website and guides: **[billconcile.com](https://billconcile.com)**.
 
 Billconcile is for engineering and finance teams that bill by usage (API calls, tokens, GPU-hours) on Stripe,
-Metronome, Lago, Orb, OpenMeter, Polar or Chargebee.
+Metronome, Lago, Orb, OpenMeter, Polar, Chargebee or 3scale.
 
 ## Why Billconcile?
 
@@ -61,7 +61,7 @@ Record what your app sends during its own test suite, in any language, and asser
 retries, cutoffs, tier boundaries, rounding. Deterministic, with no account and no network.
 
 ```bash
-npx billconcile record -o recordings/usage.jsonl -- npm test   # stands in for Stripe or Metronome
+npx billconcile record -- npm test   # stands in for your billing provider; writes recordings/usage.jsonl
 ```
 
 ```
@@ -144,6 +144,7 @@ billing tests on every pull request ([GitLab example](examples/gitlab-ci/README.
 | Lago | ✓ | ✓ | self-hosted (v1.57) |
 | Orb, OpenMeter, Polar | ✓ | ✓ | not yet: built from the published API spec or SDK |
 | Chargebee | ✓ | — | not yet: built from the published API spec |
+| 3scale | ✓ | — | not yet: built from its source code (end of life in 2027) |
 
 Any other source can be given as files. Before relying on a reader marked "not yet", check it against your own
 sandbox. Details, keys and caveats: [Providers](docs/providers.md).

@@ -28,6 +28,13 @@ const invoice = (over: Partial<StripeInvoice> & Record<string, unknown> = {}): S
 });
 
 describe('normalizeStripeInvoice', () => {
+  it('reads credit notes from the invoice, apart from its lines, which still add up to its total', () => {
+    const n = normalizeStripeInvoice(invoice({ pre_payment_credit_notes_amount: 300, post_payment_credit_notes_amount: 200 }), invoice().lines.data, links);
+    expect(n.invoice!.creditNotesMinor).toBe(500);
+    expect(n.invoice!.lines.reduce((s, l) => s + l.amountMinor, 0)).toBe(n.invoice!.totalMinor);
+    expect(n.warnings.join('\n')).not.toMatch(/add up to/);
+    expect(normalizeStripeInvoice(invoice({ pre_payment_credit_notes_amount: 0, post_payment_credit_notes_amount: null }), invoice().lines.data, links).invoice).not.toHaveProperty('creditNotesMinor');
+  });
   it('classifies lines by the plans\' stripe links and keeps each line\'s own period', () => {
     const n = normalizeStripeInvoice(invoice(), invoice().lines.data, links);
     expect(n.plans).toEqual(['growth']);
@@ -64,6 +71,26 @@ describe('normalizeStripeInvoice', () => {
     expect(n.invoice.lines.map((l) => [l.kind, l.amountMinor])).toEqual([['other', -1000], ['credit', -300]]);
     expect(n.warnings[0]).toMatch(/il_pro is a proration/);
     expect(n.warnings[1]).toMatch(/lines add up to -1300, its total is 1/);
+  });
+});
+
+describe('where a line comes from', () => {
+  const quiet = { total_discount_amounts: [], total_taxes: [], total_pretax_credit_amounts: [] };
+  const item = (extra: Record<string, unknown> = {}) => ({ parent: { type: 'invoice_item_details', invoice_item_details: { proration: false, subscription: null, ...extra } } });
+
+  it('an invoice item added by hand or by API is a one-off charge', () => {
+    const fee = line('il_fee', 'price_setup', 2500, [JAN, FEB], item());
+    const n = normalizeStripeInvoice(invoice({ total: 2500, ...quiet }), [fee as never], links);
+    expect(n.invoice.lines.map((l) => [l.kind, l.origin])).toEqual([['other', 'one_off']]);
+  });
+
+  it('a proration is the subscription\'s, though Stripe bills it as an invoice item: a plan change is not a one-off charge', () => {
+    // An upgrade mid-period: Stripe adds "Remaining time on Pro" (and "Unused time on Starter") as invoice items.
+    const remaining = line('il_remaining', 'price_base_pro', 500, [JAN + 14 * 86_400, FEB], item({ proration: true, subscription: 'sub_1' }));
+    const legacy = { id: 'il_legacy', amount: 300, type: 'invoiceitem', proration: true, period: { start: JAN, end: FEB }, price: { id: 'price_base_pro' } };
+    const n = normalizeStripeInvoice(invoice({ total: 800, ...quiet }), [remaining as never, legacy as never], links);
+    expect(n.invoice.lines.map((l) => [l.id, l.kind, l.origin])).toEqual([['il_remaining', 'other', 'subscription'], ['il_legacy', 'other', 'subscription']]);
+    expect(n.warnings).toEqual(['Invoice in_1 line il_remaining is a proration; prorations are not compared.', 'Invoice in_1 line il_legacy is a proration; prorations are not compared.']);
   });
 });
 

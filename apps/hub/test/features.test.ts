@@ -88,13 +88,13 @@ describe('unusual usage', () => {
     expect(((await res.json()) as { unusualUsage: number }).unusualUsage).toBe(2);
     const alert = hub.mailer.sent.find((m) => m.subject.startsWith('Unusual usage'))!;
     expect(alert.subject).toBe('Unusual usage in Production billing: 2 customers');
-    expect(alert.text).toContain('- cus_b: fell -70% (1000 → 300)');
-    expect(alert.text).toContain('- cus_c: stopped -100% (1000 → 0)');
+    expect(alert.text).toContain('- cus_b: fell by 70% (1000 → 300)');
+    expect(alert.text).toContain('- cus_c: stopped (1000 → 0)');
     hub.mailer.sent.length = 0;
     await upload(jan, 'customer,quantity\ncus_a,1000\ncus_b,301'); // a later run of the same period
     expect(hub.mailer.sent.filter((m) => m.subject.startsWith('Unusual usage'))).toEqual([]);
     const overview = await b.get(org.base);
-    expect(overview.text).toContain('Unusual usage, 2026-01-01');
+    expect(overview.text).toContain('Unusual usage, January 2026');
     // A period still in progress is never judged.
     const now = new Date();
     const thisMonth = { start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(), end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString() };
@@ -135,7 +135,7 @@ describe('unusual usage against the usual, reviewed by a person', () => {
     expect((await b.post(`/o/${org.orgId}/settings/projects/${projectId}/anomaly-thresholds`, { drop_pct: '150', spike: '3' })).text).toContain('Enter a whole percent from 1 to 99');
     expect((await b.post(`/o/${org.orgId}/settings/projects/${projectId}/anomaly-thresholds`, { drop_pct: '90', spike: '1' })).text).toContain('Enter a multiple above 1');
     await b.post(`/o/${org.orgId}/settings/projects/${projectId}/anomaly-thresholds`, { drop_pct: '90', spike: '2.5' });
-    expect((await b.get(`/o/${org.orgId}/settings`)).text).toContain('value="90"');
+    expect((await b.get(`/o/${org.orgId}/settings/alerts`)).text).toContain('value="90"');
     expect((await upload(month(2026, 0), 'customer,quantity\ncus_a,1000\ncus_b,850')).unusualUsage).toBe(1);
     const overview = (await b.get(org.base)).text;
     expect(overview).toContain('the median of up to six earlier periods (here 4)');
@@ -164,7 +164,7 @@ describe('assignment', () => {
     const [u] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>("select id from users where email = 'analyst@assign.test'"));
     hub.mailer.sent.length = 0;
     expect((await owner.post(`${org.base}/discrepancies/${d!.id}/assign`, { assignee: u!.id })).res.status).toBe(303);
-    expect(hub.mailer.sent.map((m) => [m.to, m.subject])).toEqual([['analyst@assign.test', 'lead@assign.test assigned you a billing discrepancy in Production billing']]);
+    expect(hub.mailer.sent.map((m) => [m.to, m.subject])).toEqual([['analyst@assign.test', 'lead@assign.test assigned you a billing issue in Production billing']]);
     const mine = await analyst.get(`${org.base}/discrepancies?assignee=me`);
     expect(mine.text).toContain('Event evt_3 was never sent to the provider');
     expect(mine.text).not.toContain('retry-9f2c');
@@ -214,15 +214,15 @@ describe('one-click actions on a finding', () => {
     await hub.assure(org.token);
     const [d] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>("select id from discrepancies where cause = 'never_sent'"));
     const url = `${org.base}/discrepancies/${d!.id}`;
-    expect((await owner.get(`${url}?do=acknowledge`)).text).toContain('Mark this finding as acknowledged?');
+    expect((await owner.get(`${url}?do=acknowledge`)).text).toContain('Mark this issue as acknowledged?');
     const [still] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ status: string }>('select status from discrepancies where id = $1', [d!.id]));
     expect(still!.status).toBe('open');
     expect((await owner.post(`${url}/status`, { status: 'acknowledged', note: '' })).res.status).toBe(303);
     const [now] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ status: string }>('select status from discrepancies where id = $1', [d!.id]));
     expect(now!.status).toBe('acknowledged');
-    expect((await owner.get(`${url}?do=assign-me`)).text).toContain('Assign this finding to yourself?');
+    expect((await owner.get(`${url}?do=assign-me`)).text).toContain('Assign this issue to yourself?');
     const viewer = await new hub.Browser().signIn('viewer@quick.test');
-    expect((await viewer.get(`${url}?do=acknowledge`)).text).not.toContain('Mark this finding as acknowledged?');
+    expect((await viewer.get(`${url}?do=acknowledge`)).text).not.toContain('Mark this issue as acknowledged?');
   });
 });
 
@@ -336,11 +336,11 @@ describe('before the invoice closes', () => {
     closing.mailer.sent.length = 0;
     expect((await upload(report('e1,acme,100,2026-02-10T10:00:00Z\ne2,acme,500,2026-02-11T10:00:00Z\n'))).status).toBe(201);
     const mail = closing.mailer.sent.find((m) => m.subject.startsWith('Fix before'))!;
-    expect(mail.subject).toBe('Fix before 2026-03-01 01:00 UTC: 1 billing finding in Production billing');
-    expect(mail.text).toContain("Stripe closes this period's invoice at 2026-03-01 01:00 UTC. Until then, this finding can be fixed the normal way (50.00 USD not billed, confirmed); after it, only by hand.");
+    expect(mail.subject).toBe('Fix before 2026-03-01 01:00 UTC: 1 billing issue in Production billing');
+    expect(mail.text).toContain("Stripe closes this period's invoice at 2026-03-01 01:00 UTC. Until then, this issue can be fixed the normal way (50.00 USD not billed, confirmed); after it, only by hand.");
     expect(mail.text).toContain('- by 2026-03-01 01:00 UTC: acme, send the usage (50.00 USD)');
     // The banner, and the run page with what to send.
-    expect((await b.get(org.base)).text).toContain('Stripe closes the invoice for 2026-02-01 → 2026-03-01 at 2026-03-01 01:00 UTC.');
+    expect((await b.get(org.base)).text).toContain('Stripe closes the invoice for February 2026 at 2026-03-01 01:00 UTC.');
     const runs = (await (await closing.api(org.token, '/api/v1/runs')).json()) as { data: { id: string }[] };
     const run = (await b.get(`${org.base}/runs/${runs.data[0]!.id}`)).text;
     expect(run).toContain('<h2>Invoice close</h2>');
@@ -351,7 +351,7 @@ describe('before the invoice closes', () => {
     await upload(report('e1,acme,100,2026-02-10T10:00:00Z\ne2,acme,500,2026-02-11T10:00:00Z\ne3,acme,200,2026-02-12T10:00:00Z\n'));
     const again = closing.mailer.sent.filter((m) => m.subject.startsWith('Fix before'));
     expect(again).toHaveLength(1);
-    expect(again[0]!.subject).toContain('1 billing finding');
+    expect(again[0]!.subject).toContain('1 billing issue');
     expect(again[0]!.text).toContain('(20.00 USD)');
   });
 });

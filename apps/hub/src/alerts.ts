@@ -35,9 +35,9 @@ export async function alertNewConfirmed(
   const over = result.newConfirmed.reduce((s, d) => s + BigInt(d.impactMinor !== null && d.impactMinor < 0 ? -d.impactMinor : 0), 0n);
   const lines = result.newConfirmed.slice(0, 20).map((d) => `- ${d.customer}: ${d.title}${d.impactMinor === null ? '' : ` (${d.impactMinor > 0 ? '+' : ''}${money(d.impactMinor, ctx.digits, ctx.currency)})`}`);
   await notifier.send(ctx.orgId, {
-    subject: `${plural(n, 'new confirmed billing discrepancy', 'new confirmed billing discrepancies')} in ${ctx.projectName}`,
+    subject: `${plural(n, 'new confirmed billing issue', 'new confirmed billing issues')} in ${ctx.projectName}`,
     text: [
-      `Billconcile found ${plural(n, 'new confirmed billing discrepancy', 'new confirmed billing discrepancies')} in ${ctx.projectName}.`,
+      `Billconcile found ${plural(n, 'new confirmed billing issue', 'new confirmed billing issues')} in ${ctx.projectName}.`,
       '',
       `Not billed: ${money(under, ctx.digits, ctx.currency)}. Over-billed: ${money(over, ctx.digits, ctx.currency)}.`,
       '',
@@ -62,7 +62,7 @@ export async function alertReopened(
   await notifier.send(ctx.orgId, {
     subject: `${plural(n, 'billing fix', 'billing fixes')} did not take in ${ctx.projectName}`,
     text: [
-      `${plural(n, 'finding was', 'findings were')} marked resolved by correcting the usage, but the provider still bills the old amount. ${n === 1 ? 'It is' : 'They are'} open again.`,
+      `${plural(n, 'issue was', 'issues were')} marked resolved by correcting the usage, but the provider still bills the old amount. ${n === 1 ? 'It is' : 'They are'} open again.`,
       '',
       ...result.reopened.slice(0, 20).map((d) => `- ${d.customer}${d.impactMinor === null ? '' : ` (${money(Math.abs(d.impactMinor), ctx.digits, ctx.currency)})`}: ${d.reason}`),
       ...(n > 20 ? [`...and ${n - 20} more.`] : []),
@@ -87,9 +87,9 @@ export async function alertClosing(
   const P = PROVIDER[c.provider ?? ''] ?? 'the provider';
   const under = c.fixable.reduce((s, f) => s + BigInt(f.confidence === 'confirmed' && f.amountMinor !== null && f.amountMinor > 0 ? f.amountMinor : 0), 0n);
   await notifier.send(ctx.orgId, {
-    subject: `Fix before ${utc(c.closesAt)}: ${plural(n, 'billing finding', 'billing findings')} in ${ctx.projectName}`,
+    subject: `Fix before ${utc(c.closesAt)}: ${plural(n, 'billing issue', 'billing issues')} in ${ctx.projectName}`,
     text: [
-      `${P} closes this period's invoice at ${utc(c.closesAt)}. Until then, ${n === 1 ? 'this finding' : `these ${n} findings`} can be fixed the normal way${under > 0n ? ` (${money(under, ctx.digits, ctx.currency)} not billed, confirmed)` : ''}; after it, only by hand.`,
+      `${P} closes this period's invoice at ${utc(c.closesAt)}. Until then, ${n === 1 ? 'this issue' : `these ${n} issues`} can be fixed the normal way${under > 0n ? ` (${money(under, ctx.digits, ctx.currency)} not billed, confirmed)` : ''}; after it, only by hand.`,
       '',
       ...c.fixable.slice(0, 20).map((f) => `- by ${utc(f.deadline)}: ${f.customer}, ${f.action === 'cancel' ? 'cancel the duplicate' : 'send the usage'}${f.amountMinor === null ? '' : ` (${f.amountMinor > 0 ? '' : '-'}${money(Math.abs(f.amountMinor), ctx.digits, ctx.currency)}${f.confidence === 'potential' ? ', potential' : ''})`}`),
       ...(n > 20 ? [`...and ${n - 20} more.`] : []),
@@ -108,7 +108,7 @@ export async function alertAnomalies(notifier: Notifier, ctx: { orgId: string; p
   const what = { stopped: 'stopped', dropped: 'fell', spiked: 'jumped' } as Record<string, string>;
   const recorded = anomalies.filter((a) => !a.kind.startsWith('submitted_'));
   const submitted = anomalies.filter((a) => a.kind.startsWith('submitted_'));
-  const line = (a: typeof anomalies[number]) => `- ${a.customer}: ${what[a.kind.replace('submitted_', '')] ?? a.kind}${a.changePct === null ? '' : ` ${a.changePct > 0 ? '+' : ''}${a.changePct}%`} (${a.previous} → ${a.current})`;
+  const line = (a: typeof anomalies[number]) => `- ${a.customer}: ${what[a.kind.replace('submitted_', '')] ?? a.kind}${a.changePct === null || a.kind.endsWith('stopped') ? '' : ` by ${Math.abs(a.changePct)}%`} (${a.previous} → ${a.current})`;
   const span = `${ctx.period.start.slice(0, 10)} to ${ctx.period.end.slice(0, 10)}`;
   await notifier.send(ctx.orgId, {
     subject: submitted.length
@@ -121,7 +121,7 @@ export async function alertAnomalies(notifier: Notifier, ctx: { orgId: string; p
         ...submitted.slice(0, 20).map(line),
         ...(submitted.length > 20 ? [`...and ${submitted.length - 20} more.`] : []),
         '',
-        'That is the signature of a broken integration: a reporter that stopped, a queue that is stuck, a key that was rotated. Check the findings for this period.',
+        'That is the signature of a broken integration: a reporter that stopped, a queue that is stuck, a key that was rotated. Check the issues for this period.',
         ...(recorded.length ? [''] : []),
       ] : []),
       ...(recorded.length ? [
@@ -169,7 +169,7 @@ export async function recordFailure(
         '',
         redactSecrets(failure.message).slice(0, 500),
         '',
-        'Until it runs again, new discrepancies in this project are not being detected.',
+        'Until it runs again, new issues in this project are not being detected.',
       ].join('\n'),
       url: `${baseUrl}/o/${auth.orgId}/p/${project.slug}/runs`,
     });
@@ -198,7 +198,7 @@ export async function checkMissedRuns(db: Db, notifier: Notifier, baseUrl: strin
       text: [
         `${p.name} expects a report every ${plural(p.expected_every_hours, 'hour', 'hours')}, and none has arrived for ${hours} hours.`,
         '',
-        'Check that the scheduled job still runs and that its BILLCONCILE_HUB_TOKEN is valid. Until it runs, new discrepancies are not being detected.',
+        'Check that the scheduled job still runs and that its BILLCONCILE_HUB_TOKEN is valid (or, without a stored token, that the repository is still trusted in Settings → API access). Until it runs, new issues are not being detected.',
       ].join('\n'),
       url: `${baseUrl}/o/${p.org_id}/p/${p.slug}/runs`,
     });

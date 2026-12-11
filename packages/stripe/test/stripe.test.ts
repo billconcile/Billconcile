@@ -9,7 +9,15 @@ import { main } from '../../cli/src/cli.js';
 
 const KEY = 'sk_test_51FakeKeyForUnitTestsOnly000000000000000000000000000000';
 
-interface FakeOpts { dedupe?: boolean; livemode?: boolean; failSummaries?: boolean; dropNegatives?: boolean }
+interface FakeOpts {
+  dedupe?: boolean; livemode?: boolean; failSummaries?: boolean; dropNegatives?: boolean;
+  /** Identifiers unique within each meter only, unlike the model. */
+  identifiersPerMeter?: boolean;
+  /** The longest identifier taken (the model: 100). */
+  maxIdentifier?: number;
+  /** Adjustments are accepted and then change nothing. */
+  ignoreCancels?: boolean;
+}
 
 function fakeStripe(opts: FakeOpts = {}) {
   const calls: { method: string; path: string; params: URLSearchParams; auth: string }[] = [];
@@ -17,7 +25,9 @@ function fakeStripe(opts: FakeOpts = {}) {
   const deleted: string[] = [];
   const deactivated: string[] = [];
   const seen = new Set<string>();
-  const recorded = new Map<string, number>(); // customer -> sum
+  const recorded = new Map<string, number>(); // meter's event name and customer -> sum
+  const events = new Map<string, { key: string; value: number }>(); // identifier (as `seen` holds it) -> what it added
+  const meters = new Map<string, string>(); // mtr_... -> event name
   let n = 0;
   const now = () => clock.t;
   const clock = { t: 1_800_000_000 };
@@ -28,7 +38,7 @@ function fakeStripe(opts: FakeOpts = {}) {
     const ok = (body: unknown) => ({ status: 200, text: async () => JSON.stringify(body) });
     const err = (status: number, code: string, message: string) => ({ status, text: async () => JSON.stringify({ error: { code, message, type: 'invalid_request_error' } }) });
     const p = u.pathname;
-    if (p === '/v1/billing/meters') return ok({ id: 'mtr_1', livemode: opts.livemode ?? false });
+    if (p === '/v1/billing/meters') { const id = `mtr_${meters.size + 1}`; meters.set(id, params.get('event_name')!); return ok({ id, livemode: opts.livemode ?? false }); }
     if (p === '/v1/customers') { const id = `cus_${++n}`; customers.add(id); return ok({ id, livemode: false }); }
     if (p.startsWith('/v1/customers/') && init.method === 'DELETE') { deleted.push(p.split('/').pop()!); return ok({ deleted: true }); }
     if (p.endsWith('/deactivate')) { deactivated.push(p.split('/')[4]!); return ok({ status: 'inactive' }); }
@@ -36,19 +46,29 @@ function fakeStripe(opts: FakeOpts = {}) {
       const ts = Number(params.get('timestamp'));
       if (now() - ts > 35 * 86400) return err(400, 'timestamp_too_far_in_past', 'too old');
       if (ts - now() > 300) return err(400, 'timestamp_in_future', 'too far ahead');
-      const id = params.get('identifier');
+      const raw = params.get('identifier');
+      if (raw && raw.length > (opts.maxIdentifier ?? 100)) return err(400, 'parameter_invalid_string', 'identifier is too long');
+      const id = raw && (opts.identifiersPerMeter ? `${params.get('event_name')}/${raw}` : raw);
       if (id && opts.dedupe !== false && seen.has(id)) return err(400, 'duplicate_meter_event', 'duplicate');
       if (id) seen.add(id);
       const v = Number(params.get('payload[value]'));
       if (v < 0 && opts.dropNegatives) return ok({ livemode: false }); // accepted, then dropped asynchronously
-      const c = params.get('payload[stripe_customer_id]')!;
-      recorded.set(c, (recorded.get(c) ?? 0) + v);
+      const key = `${params.get('event_name')}/${params.get('payload[stripe_customer_id]')}`;
+      recorded.set(key, (recorded.get(key) ?? 0) + v);
+      if (id) events.set(id, { key, value: v });
       return ok({ livemode: false });
+    }
+    if (p === '/v1/billing/meter_event_adjustments') {
+      if (params.get('type') !== 'cancel') return err(400, 'parameter_invalid', 'type');
+      const raw = params.get('cancel[identifier]')!;
+      const e = events.get(opts.identifiersPerMeter ? `${params.get('event_name')}/${raw}` : raw);
+      if (e && !opts.ignoreCancels) { recorded.set(e.key, recorded.get(e.key)! - e.value); events.delete(raw); }
+      return ok({ status: 'pending', livemode: false });
     }
     if (p.endsWith('/event_summaries')) {
       if (opts.failSummaries) return err(500, 'api_error', 'boom');
-      const c = params.get('customer')!;
-      return ok({ data: recorded.has(c) ? [{ aggregated_value: recorded.get(c) }] : [] });
+      const key = `${meters.get(p.split('/')[4]!)}/${params.get('customer')}`;
+      return ok({ data: recorded.has(key) ? [{ aggregated_value: recorded.get(key) }] : [] });
     }
     return err(404, 'resource_missing', `no fake for ${p}`);
   };
@@ -100,7 +120,7 @@ describe('probe', () => {
     const r = await run(f);
     expect(r.cases.filter((c) => !c.match).map((c) => c.name)).toEqual([]);
     expect(f.deleted.sort()).toEqual([...f.customers].sort());
-    expect(f.deactivated).toEqual(['mtr_1']);
+    expect(f.deactivated).toEqual(['mtr_1', 'mtr_2']);
     expect(f.calls.every((c) => c.auth === `Bearer ${KEY}`)).toBe(true);
     // Identifiers are prefixed per run, so two runs never collide.
     const ids = f.calls.map((c) => c.params.get('identifier')).filter(Boolean);
@@ -110,9 +130,51 @@ describe('probe', () => {
   it('catches a provider that does not deduplicate', async () => {
     const r = await run(fakeStripe({ dedupe: false }));
     const bad = r.cases.filter((c) => !c.match).map((c) => c.name);
-    expect(bad).toEqual(['duplicate_identifier', 'same_identifier_new_payload', 'cross_customer_identifier']);
+    expect(bad).toEqual(['duplicate_identifier', 'same_identifier_new_payload', 'cross_customer_identifier', 'cross_meter_identifier']);
     const dup = r.cases.find((c) => c.name === 'duplicate_identifier')!;
     expect(dup.customers[0]).toMatchObject({ predicted: '10', recorded: '20' });
+  });
+
+  it('one identifier on two meters: the second meter\'s event is predicted dropped, and a provider that counts it is caught', async () => {
+    const same = (await run(fakeStripe())).cases.find((c) => c.name === 'cross_meter_identifier')!;
+    expect(same.sends.map((s) => [s.secondMeter ?? false, s.response.slice(0, 8), s.predicted])).toEqual([[false, 'accepted', 'counted'], [true, 'HTTP 400', 'duplicate']]);
+    expect(same.customers).toEqual([{ slot: 'a', predicted: '10', recorded: '10', match: true }, { slot: 'a (second meter)', predicted: '0', recorded: '0', match: true }]);
+    const perMeter = await run(fakeStripe({ identifiersPerMeter: true }));
+    expect(perMeter.cases.filter((c) => !c.match).map((c) => c.name)).toEqual(['cross_meter_identifier']);
+    expect(perMeter.cases.find((c) => c.name === 'cross_meter_identifier')!.customers[1]).toMatchObject({ slot: 'a (second meter)', predicted: '0', recorded: '7' });
+  });
+
+  it('identifier length: exactly 100 and 101 characters are sent, and a provider with another limit is caught', async () => {
+    const f = fakeStripe();
+    const r = await run(f);
+    const lengths = f.calls.filter((c) => c.path === '/v1/billing/meter_events' && /identifier_10[01]_characters/.test(c.params.get('identifier') ?? '')).map((c) => c.params.get('identifier')!.length);
+    expect(lengths).toEqual([100, 101]);
+    expect(r.cases.find((c) => c.name === 'identifier_101_characters')!.sends[0]).toMatchObject({ response: expect.stringMatching(/^HTTP 400/), predicted: 'rejected (invalid_id)' });
+    const longer = await run(fakeStripe({ maxIdentifier: 255 }));
+    expect(longer.cases.filter((c) => !c.match).map((c) => c.name)).toEqual(['identifier_101_characters']);
+    const shorter = await run(fakeStripe({ maxIdentifier: 64 }));
+    expect(shorter.cases.filter((c) => !c.match).map((c) => c.name)).toEqual(['identifier_100_characters']);
+  });
+
+  it('cancelling: one adjustment names the first event, after a wait; a provider that ignores it is caught', async () => {
+    const f = fakeStripe();
+    const r = await run(f);
+    const adjustments = f.calls.filter((c) => c.path === '/v1/billing/meter_event_adjustments');
+    expect(adjustments.map((c) => [c.method, c.params.get('type'), c.params.get('cancel[identifier]')])).toEqual([['POST', 'cancel', `${r.runId}_cancel_event_c1`]]);
+    const c = r.cases.find((x) => x.name === 'cancel_event')!;
+    expect(c.sends.map((s) => s.predicted)).toEqual(['cancelled', 'counted', 'adjustment']);
+    expect(Date.parse(c.sends[2]!.sentAt) - Date.parse(c.sends[1]!.sentAt)).toBe(75_000);
+    expect(c.customers).toEqual([{ slot: 'a', predicted: '4', recorded: '4', match: true }]);
+    const ignored = await run(fakeStripe({ ignoreCancels: true }));
+    expect(ignored.cases.filter((x) => !x.match).map((x) => x.name)).toEqual(['cancel_event']);
+    expect(ignored.cases.find((x) => x.name === 'cancel_event')!.customers[0]).toMatchObject({ predicted: '4', recorded: '14' });
+  });
+
+  it('without a case for it, no second meter is made', async () => {
+    const f = fakeStripe();
+    const r = await run(f, { cases: [{ name: 'one', question: '?', sends: [{ customer: 'a', value: '1', identifier: 'x' }] }] });
+    expect(r.secondMeterId).toBeUndefined();
+    expect(f.deactivated).toEqual(['mtr_1']);
   });
 
   it('catches a provider that drops negative values instead of subtracting them', async () => {
@@ -135,7 +197,7 @@ describe('probe', () => {
     const f = fakeStripe({ failSummaries: true });
     await expect(run(f)).rejects.toThrow(/boom/);
     expect(f.deleted.length).toBe(f.customers.size);
-    expect(f.deactivated).toEqual(['mtr_1']);
+    expect(f.deactivated).toEqual(['mtr_1', 'mtr_2']);
   });
 
   it('--keep leaves the objects in place', async () => {
@@ -167,7 +229,7 @@ describe('billconcile stripe probe (CLI)', () => {
     const t = io({ STRIPE_SECRET_KEY: KEY }, f);
     expect(await main(['stripe', 'probe', '--timeout', '120', '--min-wait', '30'], t.io)).toBe(0);
     const all = t.out.join('') + t.err.join('');
-    expect(all).toContain('All 11 cases match');
+    expect(all).toContain('All 15 cases match');
     expect(all).not.toContain(KEY.slice(8));
   });
 
@@ -180,7 +242,7 @@ describe('billconcile stripe probe (CLI)', () => {
 });
 
 describe('the Stripe address (baseUrl, STRIPE_API_URL)', () => {
-  const KEY = 'sk_test_51AddressRuleKey000000000000000000000000000000000000';
+  const KEY = 'sk_test_51FakeAddressRuleKey0000000000000000000000000000000000';
   const seen: string[] = [];
   const fetch: FetchLike = async (url) => { seen.push(url); return { status: 200, text: async () => '{"object":"list","data":[],"has_more":false,"livemode":false}' }; };
 

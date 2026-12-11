@@ -42,18 +42,22 @@ jobs:
     kind: search
     schedule: quarterly
     sites: [getlago.com, doc.getlago.com]
-    look_for: Also find Lago's current page on the invoice grace period (getlago.com/docs/guide/invoicing/grace-period returns 404).
+    look_for: >-
+      The grace period page is https://getlago.com/docs/guide/invoicing/invoicing-settings/grace-period; correcting
+      events is on https://getlago.com/docs/guide/events/ingesting-usage ("Correcting events").
     checks:
       - rule: lago.late_arrival_grace
         model: 0s
-        look_for: The invoice grace period setting and its default.
+        look_for: The invoice grace period setting and a default for it (none is stated as of 2026-12-09).
       - rule: lago.cancel_window
         model: null
-        look_for: Deleting or correcting a single event after it is ingested.
+        look_for: >-
+          Deleting or correcting a single event after it is ingested. As of 2026-12-09: "Use a new `transaction_id` to
+          correct an event" (Postgres store); a new endpoint to delete or change an event would contradict the rule.
       - rule: lago.max_identifier_length
         model: null
-        look_for: A maximum length for transaction_id.
-    last_result: { on: 2026-12-08, status: not_mentioned }
+        look_for: A maximum length for transaction_id (none in the docs or the code as of 2026-12-09).
+    last_result: { on: 2026-12-09, status: supports, note: no default grace period and no identifier limit stated }
 
   - id: openmeter-polar-open-questions
     kind: search

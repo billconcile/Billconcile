@@ -228,7 +228,7 @@ type Report = { sources: Record<string, string>; discrepancies: { id: string; cu
 const rows = (r: Report) => r.discrepancies.map((d) => [d.customer, d.category, d.confidence, d.impact.amount]);
 
 describe('Stripe over HTTP (STRIPE_API_URL, test mode, GET only)', () => {
-  const KEY = 'sk_test_51IntegrationStandInKey000000000000000000000000000000';
+  const KEY = 'sk_test_51FakeIntegrationStandInKey000000000000000000000000000';
   const JAN = 1767225600;
   const FEB = 1769904000;
   const price = (id: string, lookup: string, metered: boolean) => ({

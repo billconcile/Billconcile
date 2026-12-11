@@ -18,6 +18,13 @@ async function cli(args: string[]) {
 
 // One table drives the flags, the config's assure: section and the merge. These checks keep them in step.
 describe('the assure options table', () => {
+  it('lists every less common option in assure --help', async () => {
+    const { out } = await cli(['assure', '--help']);
+    const listed = out.slice(out.indexOf('Less common options'));
+    const missing = Object.values(ASSURE_OPTIONS).filter((o: { hidden?: boolean }) => o.hidden)
+      .map((o) => o.flag.split(',').at(-1)!.trim().split(' ')[0]!).filter((f) => !listed.includes(f));
+    expect(missing, 'a hidden option must still appear under "Less common options"').toEqual([]);
+  });
   it('covers every key of the config\'s assure: section, and nothing the schema lacks', () => {
     const schemaKeys = Object.keys(testFileSchema.shape.assure.unwrap().shape).sort();
     const tableKeys = [...directConfigKeys(), ...CONFIG_KEYS_OF_KINDS.source, ...CONFIG_KEYS_OF_KINDS.customers].sort();

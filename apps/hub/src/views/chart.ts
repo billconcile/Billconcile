@@ -38,11 +38,16 @@ function trendTable(data: { label: string; found: number; over: number; recovere
 <tbody>${data.map((d) => html`<tr><td>${d.label}</td>${SERIES.map((s) => html`<td class="num">${money(d[s.key], digits, currency)}</td>`)}</tr>`)}</tbody></table></div>`;
 }
 
-export function trendChart(rows: TrendRow[], digits: number, currency: string | null): Raw {
+/**
+ * `chartOnly` (the overview): the figure alone, and nothing while there are too few periods to chart; Reports has the
+ * table for those.
+ */
+export function trendChart(rows: TrendRow[], digits: number, currency: string | null, opts: { chartOnly?: boolean } = {}): Raw {
   const data = rows.map((r) => ({ label: new Date(r.period_start).toISOString().slice(0, 7), found: exactMinor(r.found), over: exactMinor(r.over ?? 0), recovered: exactMinor(r.recovered), r }));
   if (data.length === 0 || data.every((d) => d.found === 0 && d.over === 0 && d.recovered === 0)) return html``;
   const title = `Found and recovered, per billing period${currency ? `, ${currency.toUpperCase()}` : ''}`;
   // A chart of one or two periods shows no trend: the table says the same, plainly.
+  if (data.length < 3 && opts.chartOnly) return html``;
   if (data.length < 3) return html`<section class="trend"><h2 class="trend-title">${title}</h2>${trendTable(data, digits, null)}<p class="muted">A chart appears once there are three billing periods.</p></section>`;
   const max = niceMax(Math.max(...data.flatMap((d) => [d.found, d.over, d.recovered])));
   const plotW = W - PAD.left - PAD.right;

@@ -1,6 +1,6 @@
 import { Decimal } from 'decimal.js';
 import { calculateInvoice, type Invoice } from '@billconcile/pricing-engine';
-import { ConfigError, resolveMeter, resolvePlan, type ScenarioDef, type TestFile } from './config.js';
+import { ConfigError, meterNames, resolveMeter, resolvePlan, type ScenarioDef, type TestFile } from './config.js';
 import { processEvents, type EventOutcome, type EventStatus, type UsageEvent } from './meter.js';
 
 /** An event's quantity as an exact decimal, or null when it is not a finite number (the meter refuses those). */
@@ -220,8 +220,15 @@ export function runScenario(file: TestFile, s: ScenarioDef): ScenarioResult {
   try {
     const meter = resolveMeter(file, s);
     const plan = resolvePlan(file, s.plan);
-    const events = toEvents(s, meter.eventName);
-    const { outcomes, usageByCustomer } = processEvents(meter, events, s.period);
+    const all = toEvents(s, meter.eventName);
+    const processed = processEvents(meter, all, s.period);
+    const { usageByCustomer } = processed;
+    // Events of the file's other meters still take their identifiers (where the provider shares them across
+    // meters), but they are those meters' events: this check neither counts them nor calls them refused.
+    const siblings = new Set(meterNames(file).filter((n) => n !== meter.eventName));
+    const mine = all.map((e) => !siblings.has(e.eventName));
+    const events = all.filter((_, i) => mine[i]);
+    const outcomes = processed.outcomes.filter((_, i) => mine[i]);
     result.outcomes = outcomes;
     for (const o of outcomes) result.eventCounts[o.status]++;
 
@@ -308,7 +315,7 @@ export function runScenario(file: TestFile, s: ScenarioDef): ScenarioResult {
 export function runTestFile(file: TestFile, opts: { only?: string[] } = {}): RunResult {
   if (file.scenarios.length === 0) {
     // Passing with nothing checked would be a green build that proves nothing.
-    throw new ConfigError('The file has no scenarios to run. It can still configure `billconcile record --config` (assertions in your own tests) and `billconcile stripe drift`.');
+    throw new ConfigError('The file has no scenarios to run. It can still configure `billconcile record --config` (assertions in your own tests) and `billconcile drift`.');
   }
   const selected = opts.only?.length ? file.scenarios.filter((s) => opts.only!.includes(s.name)) : file.scenarios;
   const scenarios = selected.map((s) => runScenario(file, s));

@@ -53,7 +53,7 @@ podman run --rm --network zap -v /tmp/zap:/zap/wrk ghcr.io/zaproxy/zaproxy:2.17.
 
 | Scanner | Real problem | False positive or accepted |
 |---|---|---|
-| gitleaks | **Revoke the key at the provider first**, then remove it from the code. It stays in git history, so treat it as public | A fake key in a test: add that exact value to `.gitleaks.toml`, never a whole folder |
+| gitleaks | **Revoke the key at the provider first**, then remove it from the code. It stays in git history, so treat it as public | A fake key in a test: add that exact value to `.gitleaks.toml`, never a whole folder. A fake already in pushed history under another name: rename it to an allowed one, and list each past finding (`commit:file:rule:line`) in `.gitleaksignore` |
 | Semgrep | Fix it, and add a test that fails without the fix | `// nosemgrep: <rule-id>` on the line, with a comment saying why |
 | npm audit / osv-scanner | Merge Renovate's fix, or `npm update <package>`. For a dependency of a dependency, an `overrides` entry in `package.json` | Development-only packages (the osv job is not blocking) wait for Renovate |
 | Trivy | Rebuild (Debian fixes are applied at build time), or update the base image | `--ignore-unfixed` already skips what has no fix |

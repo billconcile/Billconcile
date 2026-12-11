@@ -1,7 +1,7 @@
 {
   "name": "billconcile",
   "version": "0.2.0",
-  "description": "Find the revenue your usage billing is losing: reconcile your usage with what Stripe, Metronome or Lago counted and invoiced, read-only, before the invoice closes.",
+  "description": "Test usage billing before you ship, and check your invoices after: reconcile your usage with what Stripe, Metronome or Lago counted and invoiced, read-only, before the invoice closes.",
   "license": "MIT",
   "repository": {
     "type": "git",

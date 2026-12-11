@@ -1,14 +1,47 @@
 # @billconcile/recorder
 
-Records the usage requests your app sends to its billing provider, simulates the provider's ingest rules for tests, and writes a production send log (createUsageLedger).
+Three things for [Billconcile](https://www.npmjs.com/package/billconcile), in one package:
 
-This is a library inside [Billconcile](https://www.npmjs.com/package/billconcile). Most people want the CLI:
+| | What it is | Where it runs |
+|---|---|---|
+| `createRecorder`, `startRecordingServer` | A stand-in for your billing provider (Stripe, Metronome, Lago, Orb, OpenMeter, Polar): records the usage requests your app sends, answers them as the provider would, and says what would be billed | Your tests |
+| `createSendLog` | A `fetch` wrapper that logs each usage request your app sends and how the provider answered. Best effort: it never holds a request up, and a failed write is dropped | Production |
+| `createUsageLedger` | A durable record of each billable event, written before you send it | Production |
+
+In tests, most people use the CLI, which starts the recording server around any test command, in any language:
 
 ```
-npx billconcile scan
+npx billconcile record --config billing-tests.yml -- npm test
 ```
 
-## What the usage ledger guarantees
+In a Node test, the recorder can also run in-process:
+
+```js
+import { createRecorder } from '@billconcile/recorder';
+import { loadTestFile } from '@billconcile/core';
+
+const recorder = createRecorder({ file: 'recordings/usage.jsonl', billing: { file: loadTestFile('billing-tests.yml') } });
+const stripe = new Stripe(key, { httpClient: Stripe.createFetchHttpClient(recorder.fetch) });
+
+recorder.reset({ loseResponses: [2] });           // Stripe takes request 2; its response is lost
+await reportUsage(stripe);
+const result = recorder.expect({ customers: { cus_a: { usage: 3 } } });
+assert.ok(result.passed, result.report);
+```
+
+The recorder is a model of the provider, not the provider: what it answers, what was measured against the real
+provider and what was not are in [docs/recorder.md](https://github.com/billconcile/Billconcile/blob/main/docs/recorder.md#what-the-recorder-answers).
+
+## The send log and the ledger are different records
+
+`createSendLog` writes a line after a request finishes, so a line shows that a request was sent and how it was
+answered. A missing line shows nothing by itself: the process may have stopped between the request and the write.
+`billconcile assure` reads it that way, and reports an event missing from the log as a confirmed loss only when the
+provider's own count or the invoice is short by it too. `createUsageLedger` is the record of what should be billed,
+and the one to make durable. Stripe's v2 meter event stream is logged by the send log (one line per request); the
+recorder does not simulate it.
+
+## What "written" means in the usage ledger
 
 `createUsageLedger` appends one JSON line per billable event. What "written" means depends on what you ask for:
 
@@ -37,5 +70,13 @@ of usage records to a power cut matters more than that; otherwise call `sync()` 
 start (`RecorderExposureError`) unless you set `controlToken` (control requests must then send
 `Authorization: Bearer <token>`) or `allowRemoteControl: true` (open to whoever can reach the port). Usage requests
 need no token either way.
+
+
+## In your tests
+
+`useRecorder(options, { beforeEach })` gives a Node test file one recorder, reset before each test, with
+`assertBilled(expect)` that throws with Billconcile's report. `recorder.journal()` lists what was sent and what
+happened to each request. For pytest and Go, see `clients/python` and `clients/go` in the repository; for a container,
+`packages/recorder/Dockerfile`. Details: [docs/recorder.md](https://github.com/billconcile/Billconcile/blob/main/docs/recorder.md).
 
 MIT licensed.

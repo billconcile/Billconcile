@@ -65,6 +65,12 @@ export async function fetchMetronomeRate(client: MetronomeClient, rateCard: stri
   return res.data.find((r) => r.product_id === product) ?? null;
 }
 
+/** A product's tags as they are now (POST /v1/contract-pricing/products/get, `current.tags`; a read). */
+export async function fetchMetronomeProductTags(client: MetronomeClient, product: string): Promise<string[]> {
+  const p = await client.request<{ data: { current?: { tags?: string[] | null } } }>('POST', '/v1/contract-pricing/products/get', { body: { id: product } });
+  return p.data.current?.tags ?? [];
+}
+
 /** Compares each plan linked to a Metronome rate card and product with the rate in force at `at`. */
 export async function checkMetronomeDrift(client: MetronomeClient, file: TestFile, opts: { at: string; plans?: string[] }): Promise<DriftResult> {
   const names = Object.keys(file.plans).filter((n) => !opts.plans || opts.plans.includes(n));

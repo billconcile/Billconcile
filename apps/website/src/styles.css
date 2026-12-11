@@ -929,3 +929,18 @@ kbd { border: 1px solid var(--rule-strong); border-bottom-width: 2px; border-rad
   .hub-shots { grid-template-columns: minmax(0, 1fr); }
   .hub-bar { padding: 8px 10px; }
 }
+
+/* Home: the one-finding sample is followed by the three labels; link rows under a closing line; the hub film beside copy. */
+.term + .trio { margin-top: 48px; }
+.section-foot + .foot-links { margin-top: 16px; gap: 12px 28px; }
+.split > .hub-film { margin: 0; }
+
+/* Early access without a sign-up service: an email request stands in for the form. */
+.signup-mail { display: flex; flex-direction: column; gap: 12px; }
+.signup-mail h3 { margin-bottom: 0; color: var(--ink); }
+.signup-mail a.btn { color: var(--on-carbon); text-decoration: none; }
+.signup-mail .note { font-size: var(--step--1); color: var(--muted); }
+
+/* A still inside the hub window frame (the finance page). */
+.hub-frame img { display: block; width: 100%; height: auto; }
+.prose .hub-film { margin: 28px 0; }

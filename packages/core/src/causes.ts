@@ -158,7 +158,7 @@ export const CAUSES: Record<string, CauseInfo> = {
   usage_price: {
     label: 'invoices charge a different price from the plan',
     one: 'invoice charges a different price from the plan',
-    advice: 'The price in the billing system differs from your plan: a stale price, a changed tier or a missing allowance. Run `billconcile stripe drift` and correct the price or the plan.',
+    advice: 'The price in the billing system differs from your plan: a stale price, a changed tier or a missing allowance. Run `billconcile drift` and correct the price or the plan.',
   },
   unbilled_overage: {
     label: 'customers used more than their allowance with no usage charge',
@@ -184,6 +184,16 @@ export const CAUSES: Record<string, CauseInfo> = {
     label: 'customers paid for usage their prepaid credit should have covered',
     one: 'customer paid for usage their prepaid credit should have covered',
     advice: 'Check which prices the credit applies to and whether it was active: if it should have applied, credit the customer the difference.',
+  },
+  commitment_shortfall: {
+    label: 'commitments ended with a true-up that does not match what was unused',
+    one: 'commitment ended with a true-up that does not match what was unused',
+    advice: 'A minimum-spend commitment ended below its amount: the shortfall should be billed as a true-up. Check the commitment and its invoice schedule (not set to skip invoicing), then bill or correct the true-up.',
+  },
+  credit_note: {
+    label: 'customers were credited on credit notes after their invoice was issued',
+    one: 'customer was credited on a credit note after their invoice was issued',
+    advice: 'A credit note gives money back after the invoice. If it corrects an over-billing in this report, that finding is settled; if it was goodwill, nothing to do; if nobody can say why it was issued, find out who issues them. Shown to investigate, never counted as exposure.',
   },
   wrong_discount: {
     label: 'invoices discount differently from the agreed terms',

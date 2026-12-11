@@ -41,7 +41,7 @@ describe('report ingestion integrity', () => {
     const [{ id: projectId }] = await hub.db.system((tx) => tx.query<{ id: string }>('select id from projects where org_id = $1', [s.orgId]));
     const [{ id: userId }] = await hub.db.system((tx) => tx.query<{ id: string }>("select id from users where email = 'b@recovered.test'"));
     await expect(hub.db.tenant(s.orgId, (tx) => setStatus(tx, s.orgId, projectId!, userId!, 'disc_00000000000000b1', { status: 'resolved', resolution: 'invoiced', reference: 'in_1', recovered: 101n, note: '' }), userId))
-      .rejects.toThrow(/at most the finding's amount/);
+      .rejects.toThrow(/at most the issue's amount/);
     await hub.db.tenant(s.orgId, (tx) => setStatus(tx, s.orgId, projectId!, userId!, 'disc_00000000000000b1', { status: 'resolved', resolution: 'invoiced', reference: 'in_1', recovered: 100n, note: '' }), userId);
     expect(Number((await row(s.orgId, 'disc_00000000000000b1')).recovered_minor)).toBe(100);
   });

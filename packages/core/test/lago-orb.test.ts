@@ -53,4 +53,19 @@ describe('Orb', () => {
     expect(r.customers.acct_a!.usage).toBe('1');
     expect(r.notCounted.map((n) => n.status)).toEqual(['duplicate', 'rejected']);
   });
+
+  // From Orb's documentation, read 2026-12-09, not measured: a numeric property may be negative (event-ingestion), and
+  // a usage invoice is issued 12 hours after the period ends by default (invoice-issuance).
+  it('subtracts a negative value, and counts usage that arrives within 12 hours of the period\'s end', () => {
+    const file = parseTestFile({ version: 1, meter: { eventName: 'api', profile: 'orb' }, plans });
+    const line = (key: string, n: number, timestamp: string, sentAt: string) => JSON.stringify({ provider: 'orb', sentAt, body: { events: [{ idempotency_key: key, external_customer_id: 'acct_a', event_name: 'api', timestamp, properties: { n } }] } });
+    const recorded = parseRecording([
+      line('k1', 100, T, T), line('k2', -30, T, T),
+      line('k3', 5, '2026-01-31T23:00:00Z', '2026-02-01T11:00:00Z'), // 11 hours after the period ended: still on its invoice
+      line('k4', 7, '2026-01-31T23:00:00Z', '2026-02-01T13:00:00Z'), // 13 hours after: the invoice is issued
+    ].join('\n'), 'r', { quantityProperty: 'n' });
+    const r = checkRecordedEvents(file, recorded, { period: { start: '2026-01-01T00:00:00Z', end: '2026-02-01T00:00:00Z' } });
+    expect(r.customers.acct_a!.usage).toBe('75');
+    expect(r.notCounted.map((n) => [n.id, n.status])).toEqual([['k4', 'late']]);
+  });
 });

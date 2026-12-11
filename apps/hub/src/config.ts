@@ -42,11 +42,15 @@
  *                     custom authentication domain. Origins only: no path, no wildcard.
  *   HUB_SSO_EVERY_PLAN  1: single sign-on and directory sync for every organization, not only plans that include them.
  *                     For a self-hosted hub with a commercial licence for src/ee/.
+ *   HUB_CI_ISSUERS    Optional, comma-separated provider=issuer pairs for CI uploads without a stored token, besides
+ *                     GitHub Actions and gitlab.com: gitlab=https://gitlab.example.com (self-managed GitLab),
+ *                     github=https://ghe.example.com/_services/token (GitHub Enterprise Server).
  *   HUB_SCHEDULER     0 to run no scheduled jobs in this process (they are claimed in the database, so any
  *                     number of processes may run them; see scheduler.ts).
  */
 import type { WorkosConfig } from './enterprise.js';
 import type { OidcClient } from './oidc.js';
+import { DEFAULT_CI_ISSUERS, parseCiIssuers, type CiIssuer } from './ci-identity.js';
 import { parseKeyring, type Keyring } from './secrets.js';
 import { parseRateLimits, type RateLimits } from './ratelimit.js';
 
@@ -83,6 +87,8 @@ export interface HubEnvConfig {
   /** HUB_SSO_REDIRECT_ORIGINS: further origins the single sign-on page may refresh to (https, origins only). */
   ssoRedirectOrigins: string[];
   ssoEveryPlan: boolean;
+  /** CI providers whose ID tokens may be exchanged for a project token (ci-identity.ts). */
+  ciIssuers: CiIssuer[];
   scheduler: boolean;
   rateLimits: RateLimits;
   /** Each one is a reason not to start. */
@@ -182,6 +188,8 @@ export function readConfig(env: Record<string, string | undefined>): HubEnvConfi
     if (emailToLog) warnings.push('remote access with HUB_DEV_EMAIL_TO_LOG=1: sign-in links go to this output, so only whoever reads it can sign in. For a private demo only.');
   }
 
+  let ciIssuers = DEFAULT_CI_ISSUERS;
+  try { ciIssuers = parseCiIssuers(env.HUB_CI_ISSUERS); } catch (err) { errors.push((err as Error).message); }
   let rateLimits: RateLimits = parseRateLimits({});
   try { rateLimits = parseRateLimits(env); } catch (err) { errors.push((err as Error).message); }
 
@@ -197,6 +205,7 @@ export function readConfig(env: Record<string, string | undefined>): HubEnvConfi
     ...(google ? { google } : {}), ...(microsoft ? { microsoft } : {}), ...(workos ? { workos } : {}),
     ssoRedirectOrigins,
     ssoEveryPlan: env.HUB_SSO_EVERY_PLAN === '1',
+    ciIssuers,
     scheduler: env.HUB_SCHEDULER !== '0',
     errors, warnings,
   };

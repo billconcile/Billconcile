@@ -50,7 +50,7 @@ export const RATE_LIMIT_DEFAULTS = {
   SIGNIN_IP: { max: 30, windowMs: 15 * 60_000 },
   /** Passkey, Google, Microsoft and single sign-on attempts per client address. */
   AUTH_IP: { max: 60, windowMs: 15 * 60_000 },
-  /** Failed API token checks per client address; past it, every API call from there is refused for a while. */
+  /** Failed API token checks per client address; past it, wrong tokens from there get 429 for a while (valid ones pass). */
   API_AUTH_FAILURES: { max: 20, windowMs: 15 * 60_000 },
   /** API calls per project, whichever of its tokens makes them (more tokens are no way around it). */
   API_READ: { max: 600, windowMs: 60_000 },
@@ -58,7 +58,10 @@ export const RATE_LIMIT_DEFAULTS = {
   API_UPLOAD: { max: 120, windowMs: 3_600_000 },
   /** CSV and JSON exports, evidence downloads and the audit log CSV, per person. */
   EXPORT: { max: 30, windowMs: 10 * 60_000 },
-  /** Hosted scans started by hand and sample data loads, per organization (each reads a billing provider). */
+  /**
+   * Hosted scans started by hand and sample data loads, per organization (each reads a billing provider). Counted
+   * once the person is known to be an admin there; each attempt also counts as a change by that person (WRITE).
+   */
   SCAN: { max: 6, windowMs: 3_600_000 },
   /** Organization settings changes (members, tokens, credentials, retention, deletion), per person. */
   ADMIN: { max: 60, windowMs: 10 * 60_000 },
@@ -157,9 +160,11 @@ export type Limiters = ReturnType<typeof makeLimiters>;
 /** Removes hits and counters older than any window (the daily maintenance job). */
 export async function purgeRateLimits(db: Db, now: Date, olderThanMs = 24 * 3_600_000, limits: RateLimits = RATE_LIMIT_DEFAULTS): Promise<number> {
   return db.system(async (tx) => {
-    const hits = await tx.query('delete from rate_limit_hits where at < $1 returning 1', [new Date(now.getTime() - olderThanMs)]);
-    // Counters: kept two of the longest windows (a previous window still weighs on the current one), at least a day.
+    // Kept as long as the longest configured window (a limit may be set to up to seven days), at least a day: purged
+    // sooner, a longer window would count only the hits that were left.
     const longest = Math.max(...Object.values(limits).map((l) => l.windowMs), olderThanMs);
+    const hits = await tx.query('delete from rate_limit_hits where at < $1 returning 1', [new Date(now.getTime() - longest)]);
+    // Counters: kept two of the longest windows (a previous window still weighs on the current one).
     const counters = await tx.query('delete from rate_limit_counters where window_start < $1 returning 1', [new Date(now.getTime() - 2 * longest)]);
     return hits.length + counters.length;
   });

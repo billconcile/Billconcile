@@ -31,6 +31,7 @@ export const pages: Record<string, string> = {
   guideRejected: here('guides/stripe-rejected-events/index.html'),
   guideMigrate: here('guides/switch-billing-providers/index.html'),
   guideReconciliation: here('guides/usage-based-billing-reconciliation/index.html'),
+  forFinance: here('for-finance/index.html'),
   pricing: here('pricing/index.html'),
   providers: here('providers/index.html'),
   trust: here('trust/index.html'),

@@ -42,6 +42,18 @@ export function priceFindings(ctx: EngineContext, customers: string[], ledger: M
   const providerWord = providerName(input.rules?.provider);
   const ruleBasis = input.rules ? (input.rules.verified ? `${providerWord}'s rules, as confirmed in test mode` : `${providerWord}'s documented rules (not verified against a live account)`) : 'Billconcile\'s model of the provider\'s rules';
   const nowMs = parseTimestamp(input.detectedAt) ?? Date.now();
+  // A customer whose price the plan may not describe (a contract override Billconcile cannot model): comparing
+  // prices is only to investigate, and amounts priced with the plan are left out, never shown as proven.
+  const priceUnknown = input.priceUnknown ?? {};
+  const COMPARES_PRICE = new Set(['usage-amount', 'minimum', 'base-fee']);
+  const plannedAmount = (d: (typeof sorted)[number]) => d.measure === 'units' || d.key === 'invoice-quantity' || d.category === 'missing_invoice';
+  for (const d of sorted) {
+    const why = priceUnknown[d.customer];
+    if (why && (COMPARES_PRICE.has(d.key) || d.category === 'unbilled_overage')) {
+      d.confidence = 'investigate';
+      d.title += ` (to investigate: ${why})`;
+    }
+  }
   for (const d of sorted) {
     d.title = withUnit(d.title);
     for (const e of d.evidence) {
@@ -62,6 +74,11 @@ export function priceFindings(ctx: EngineContext, customers: string[], ledger: M
     } else {
       amountMinor = d.amountMinor ?? null;
       method = d.method ?? '';
+    }
+    const unknownPrice = priceUnknown[d.customer];
+    if (unknownPrice && plannedAmount(d) && !COMPARES_PRICE.has(d.key)) {
+      amountMinor = null;
+      method = `not priced: ${unknownPrice}, so plan ${planFor(d.customer).name} may not be this customer's price`;
     }
     const direction: FinancialImpact['direction'] = amountMinor === null ? 'unknown' : amountMinor > 0 ? 'under_billed' : amountMinor < 0 ? 'over_billed' : 'none';
     let severity: Severity;
@@ -97,7 +114,7 @@ export function priceFindings(ctx: EngineContext, customers: string[], ledger: M
         const r = recoveryFor(d.cause, {
           now: nowMs, periodEnd: end, ...(input.rules ? { rules: input.rules } : {}),
           ...(eventTime !== undefined ? { eventTime } : {}), ...(receivedAt !== undefined ? { receivedAt } : {}),
-          ...(['key', 'total', 'repeated', 'invoice', 'unmapped', 'currency', 'invoice-quantity', 'usage-amount', 'base-fee'].includes(id) ? {} : { identifier: id }),
+          ...(['key', 'total', 'repeated', 'invoice', 'unmapped', 'currency', 'invoice-quantity', 'usage-amount', 'base-fee', 'credit-notes'].includes(id) ? {} : { identifier: id }),
           customer: name ? `${name} (${d.customer})` : d.customer,
           ...(invoiceClosed.has(d.customer) ? { invoiceClosed: true } : {}),
           amount: amountMinor === null ? null : `${amountMinor < 0 ? '−' : ''}${toMajor(Math.abs(amountMinor))} ${currency.toUpperCase()}`,
@@ -113,5 +130,12 @@ export function priceFindings(ctx: EngineContext, customers: string[], ledger: M
     };
   });
 
+  // A credit note on a customer this report finds over-billed may be the correction: say so on those findings.
+  const creditNotes = new Map(discrepancies.filter((d) => d.cause === 'credit_note').map((d) => [d.customer, d]));
+  for (const d of discrepancies) {
+    const cn = creditNotes.get(d.customer);
+    if (!cn || d === cn || d.impact.direction !== 'over_billed') continue;
+    d.evidence.push({ kind: 'invoice', ref: cn.evidence.map((e) => e.ref).join(', '), detail: `credit notes of ${cn.impact.amount} ${currency.toUpperCase()} were issued on this customer's invoices after they were issued: if they were for this, it is already credited` });
+  }
   return { discrepancies, names, providerWord };
 }

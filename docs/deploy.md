@@ -33,7 +33,7 @@ printed in the hub's log:
 docker compose logs hub | grep -o 'http://localhost:8787/auth/verify?token=[^ "\\]*'
 ```
 
-Create an organization, a project, and an API token (Settings → API tokens). Then send it a report from this
+Create an organization, a project, and an API token (Settings → API access). Then send it a report from this
 repository. `npx billconcile` works once the CLI is published to npm; until then, use the build in this checkout:
 
 ```bash

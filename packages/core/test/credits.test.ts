@@ -34,7 +34,7 @@ describe('prepaid credit', () => {
   it('flags credit not used while the balance lasted as potential over-billing', () => {
     const [d] = credit(run(inv(0), { balance: '40' }));
     expect(d).toMatchObject({ cause: 'credit_not_applied', confidence: 'potential', impact: { amountMinor: -4000, direction: 'over_billed' } });
-    expect(d!.recovery.text).toBe('Not proven yet: confirm it with the provider first. Once confirmed: Credit 40.00 USD to acme (a credit note or a balance adjustment).');
+    expect(d!.recovery.text).toBe('Not proven yet: confirm it with the provider first. Once confirmed: Credit 40.00 USD to acme (a credit note or a balance adjustment). If the period\'s invoice is still open (not paid or void), Stripe can instead replace it with a revised invoice that carries the correction; for subscription invoices, revisions are in public preview and need flexible billing mode with send_invoice collection.');
   });
 
   it('applies credit after discounts, and treats credit that expired before the period as none', () => {

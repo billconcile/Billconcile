@@ -207,7 +207,7 @@ export async function createProject(db: Db, orgId: string, userId: string, name:
 export interface TokenRow { id: string; name: string; prefix: string; project: string; scope: 'read' | 'write'; created_at: Date; last_used_at: Date | null; revoked_at: Date | null }
 
 export async function listTokens(tx: Tx): Promise<TokenRow[]> {
-  return tx.query<TokenRow>('select t.id, t.name, t.prefix, p.name as project, t.scope, t.created_at, t.last_used_at, t.revoked_at from api_tokens t join projects p on p.id = t.project_id order by t.created_at desc');
+  return tx.query<TokenRow>('select t.id, t.name, t.prefix, p.name as project, t.scope, t.created_at, t.last_used_at, t.revoked_at from api_tokens t join projects p on p.id = t.project_id where t.ci_rule_id is null order by t.created_at desc');
 }
 
 /** Returns the token secret once; only its hash is kept. */
@@ -271,7 +271,10 @@ export async function addMember(db: Db, orgId: string, actorId: string, email: s
 
 export async function updateMember(db: Db, orgId: string, actorId: string, userId: string, change: { role?: Role; accessUntil?: Date | null; remove?: boolean; alerts?: boolean; digest?: boolean }): Promise<void> {
   await db.tenant(orgId, async (tx) => {
-    const [target] = await tx.query<{ role: Role }>('select role from memberships where user_id = $1', [userId]);
+    // Locked: the role is read and acted on as one step. An ownership transfer to this member either finishes first
+    // (this then sees the owner, and refuses) or waits; read without the lock, a role from before the transfer would
+    // let the new owner be removed or demoted, leaving the organization with no owner.
+    const [target] = await tx.query<{ role: Role }>('select role from memberships where user_id = $1 for update', [userId]);
     if (!target) throw new HubError('Unknown member', 404);
     if (target.role === 'owner' && (change.remove || change.role)) throw new HubError('The owner cannot be removed or changed');
     if (change.role === 'owner') throw new HubError('There is one owner per organization');
@@ -298,7 +301,11 @@ export async function updateMember(db: Db, orgId: string, actorId: string, userI
 export async function transferOwnership(db: Db, orgId: string, ownerId: string, toUserId: string): Promise<void> {
   if (ownerId === toUserId) throw new HubError('You are already the owner');
   await db.system(async (tx) => {
-    const [org] = await tx.query<{ id: string }>('select id from organizations where id = $1 for update', [orgId]);
+    // "for no key update": transfers and account deletions in this organization wait for one another, but a foreign-key
+    // check on the organization row does not. Every other audited action takes the audit lock first and then inserts
+    // an audit row that references the organization; with "for update" here that insert would wait for this
+    // transaction while this one waits for the audit lock: a deadlock, and one of the two requests fails.
+    const [org] = await tx.query<{ id: string }>('select id from organizations where id = $1 for no key update', [orgId]);
     if (!org) throw new HubError('No such organization', 404);
     // Locked: a member deleting their account at the same time either finishes first (their row is then gone) or
     // waits for this transfer and sees they are the owner.
@@ -378,6 +385,8 @@ export async function purgeExpired(db: Db, now = new Date()): Promise<{ runs: nu
     // (creating a link also clears old ones, auth.ts). The same for Stripe connections started and not finished.
     await tx.query('delete from login_tokens where expires_at <= $1', [now]);
     await tx.query('delete from stripe_oauth_states where expires_at <= $1', [now]);
+    // Tokens a CI job was given (ci-identity.ts) once they expired: they can no longer be used.
+    await tx.query('delete from api_tokens where expires_at <= $1', [now]);
     await tx.query("delete from security_events where at < $1::timestamptz - interval '400 days'", [now]);
     await tx.query("delete from webhook_events where received_at < $1::timestamptz - interval '30 days'", [now]);
     return { runs: runs.length, discrepancies: d.length, sessions: s.length };

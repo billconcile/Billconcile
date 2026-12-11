@@ -23,7 +23,8 @@
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
 
 # Secrets in commits. A merge request or push checks its own commits; a schedule or manual run, the whole history.
-# Allowed fake keys are listed, value by value, in .gitleaks.toml.
+# Allowed fake keys are listed, value by value, in .gitleaks.toml; past findings of fakes since renamed, one by one,
+# in .gitleaksignore (read from the repository root).
 secrets:
   extends: .security
   image: { name: docker.io/zricethezav/gitleaks:v8.30.1, entrypoint: [""] }
@@ -67,13 +68,16 @@ dependencies-all:
   image: { name: ghcr.io/google/osv-scanner:v2.7.1, entrypoint: [""] }
   allow_failure: true
   script:
-    - osv-scanner scan source --lockfile package-lock.json
+    # The image keeps the binary at the root, not on PATH.
+    - /osv-scanner scan source --lockfile package-lock.json
 
 # The hub's container image, built and pushed to this project's registry for the scan and the DAST job.
 # Set a cleanup policy (Settings → Packages and registries) to keep the last few tags.
 hub-image:
   extends: .security
   <<: *hub-changed
+  # Docker-in-Docker needs a privileged runner: only the self-hosted runner tagged dind is (protected branches only).
+  tags: [dind]
   image: docker.io/library/docker:29
   services:
     - name: docker.io/library/docker:29-dind

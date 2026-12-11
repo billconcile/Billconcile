@@ -10,6 +10,9 @@
 #   billconcile-<UTC time>.sha256         checksums of both.
 # Then deletes backups older than BACKUP_RETENTION_DAYS (default 30) from that directory.
 #
+# The database password is taken out of DATABASE_URL and given to pg_dump in the environment (PGPASSWORD), never on
+# its command line, which other users of the machine can read (connection.sh).
+#
 # A backup is not tested until it has been restored: run restore.sh into a scratch database and verify-restore
 # (restore-drill in the docs) on a schedule.
 #
@@ -28,6 +31,8 @@ retention=${BACKUP_RETENTION_DAYS:-30}
 [[ "$retention" =~ ^[0-9]+$ ]] && [ "$retention" -ge 1 ] || { echo "BACKUP_RETENTION_DAYS must be a whole number of days, at least 1" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 hub=${HUB_DIR:-$here/../../apps/hub}
+. "$here/connection.sh"
+split_connection "$DATABASE_URL"
 
 pg() {
   if [ -n "${PG_TOOLS_IMAGE:-}" ]; then docker run --rm -i --network host -e PGPASSWORD "$PG_TOOLS_IMAGE" "$@"; else "$@"; fi
@@ -43,7 +48,7 @@ base="$out/billconcile-$stamp"
 DATABASE_URL="$DATABASE_URL" node "$hub/dist/verify-restore.js" --manifest "$base.manifest.json" >/dev/null
 
 # --no-owner: the restoring role owns the tables, as the hub's own role does. Privileges (hub_app grants) are kept.
-pg pg_dump --format=custom --no-owner --dbname="$DATABASE_URL" \
+pg pg_dump --format=custom --no-owner --dbname="$PG_ADDRESS" \
   | gpg --batch --yes --quiet --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
         --force-mdc --passphrase-file "$BACKUP_PASSPHRASE_FILE" --output "$base.dump.gpg"
 [ -s "$base.dump.gpg" ] || { echo "backup is empty" >&2; exit 1; }

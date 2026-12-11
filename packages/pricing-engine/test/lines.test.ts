@@ -92,5 +92,11 @@ describe('input checks', () => {
 
   it('refuses amounts too large to hold exactly, per line and in total', () => {
     expect(() => calculateInvoice(flat, { usage: '100000000000000000000' })).toThrow(expect.objectContaining({ name: 'PricingError' }));
+    // One line too large is named by its description, before any total is formed.
+    expect(() => calculateInvoice(usd({ type: 'per_unit', unitPrice: '1' }, { baseFee: '100000000000000' }), { usage: '1' }))
+      .toThrow(/^Subscription base fee: amount 10000000000000000 minor units exceeds/);
+    // Two lines that each fit, whose sum does not.
+    expect(() => calculateInvoice(usd({ type: 'per_unit', unitPrice: '1' }, { baseFee: '60000000000000' }), { usage: '60000000000000' }))
+      .toThrow(/^Invoice subtotal: amount 12000000000000000 minor units exceeds/);
   });
 });

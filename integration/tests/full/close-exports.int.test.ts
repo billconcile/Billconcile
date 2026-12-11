@@ -29,14 +29,14 @@ beforeAll(async () => {
 describe('month-end close', () => {
   it('shows invoiced against expected, with potential amounts never added to confirmed', async () => {
     const t = text((await owner.get(`${org.projectPath}/close`)).text);
-    expect(t).toContain('Month-end close: 2026-01-01 → 2026-02-01');
+    expect(t).toContain('Month-end close: January 2026');
     expect(t).toMatch(/Confirmed, not billed 300\.00 USD/);
-    expect(t).toContain('potential findings , not yet confirmed: 180.00 USD over-billed');
+    expect(t).toContain('potential issues , not yet confirmed: 180.00 USD over-billed');
   });
 
   it('with second approval: the preparer cannot approve their own sign-off; a different member can', async () => {
     await owner.post(`${org.settings}/second-approval`, { on: '1' });
-    expect(text((await owner.post(`${org.projectPath}/close/sign-off`, { period, note: '' })).text)).toContain('confirmed findings are still open for this period: add a note');
+    expect(text((await owner.post(`${org.projectPath}/close/sign-off`, { period, note: '' })).text)).toContain('confirmed issues are still open for this period: add a note');
     expect((await owner.post(`${org.projectPath}/close/sign-off`, { period, note: `Billing by hand, FIN-${id}` })).status).toBe(303);
     const [so] = await sql<{ id: string }>('hub_main', "select id from period_signoffs where project_id = $1 and kind = 'prepared'", [projectId]);
     expect(text((await owner.post(`${org.projectPath}/close/approve`, { period, signoff: so!.id, note: '' })).text)).toContain('A second person must approve');

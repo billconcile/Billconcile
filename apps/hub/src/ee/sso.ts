@@ -164,7 +164,8 @@ export function registerSsoRoutes(h: HubContext, { startFlow, takeFlow, fail, li
   /** Someone left the customer's directory: their membership goes, and every session of theirs ends at once. */
   const deprovision = async (orgId: string, userId: string) => {
     const removed = await db.tenant(orgId, async (tx) => {
-      const [m] = await tx.query<{ role: string }>('select role from memberships where user_id = $1', [userId]);
+      // Locked, as in updateMember: an ownership transfer to this member cannot slip between the check and the removal.
+      const [m] = await tx.query<{ role: string }>('select role from memberships where user_id = $1 for update', [userId]);
       if (!m) return false;
       if (m.role === 'owner') {
         // The organization must keep an owner: kept, and said so in the audit log for the owner to resolve.

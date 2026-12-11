@@ -18,6 +18,16 @@ billconcile assure ... --upload  ── GET  /api/v1/statuses ──▶  statuse
 
 1. Sign in with an emailed link, create an organization and a project, and create an API token in Settings.
 2. Set `BILLCONCILE_HUB_URL` and `BILLCONCILE_HUB_TOKEN` in the job and add `--upload` to `billconcile assure`.
+   From GitHub Actions or GitLab CI you can store no token at all: trust the repository in Settings → API access
+   ("CI without a stored token"), give the job an ID token for the hub (GitHub: `permissions: id-token: write`;
+   GitLab: `id_tokens: BILLCONCILE_ID_TOKEN: aud: <hub address>`), set `BILLCONCILE_HUB_PROJECT` to the project's id
+   (shown with the rule; not a secret), and leave `BILLCONCILE_HUB_TOKEN` unset. The CLI exchanges the ID token for a
+   project token that lasts 30 minutes. The job names its project because a rule only says who may upload: any
+   organization on a hub can write a rule for any repository, and it must not thereby receive that repository's
+   reports. On GitLab a rule's branch must be protected, and an environment named without a branch must be a
+   protected environment, since a job on any branch can name an unprotected one; on GitHub a rule that names an
+   environment must name the branch too. Self-managed GitLab or GitHub
+   Enterprise Server: list the issuer in `HUB_CI_ISSUERS`.
 3. Each upload is a run. Findings keep their stable IDs across runs: new ones are marked and emailed (confirmed
    only), findings a newer run no longer finds are marked as such, and statuses set in the dashboard are applied
    to the next run, so resolved findings stop failing the job.
@@ -123,7 +133,7 @@ to the CLI with the statuses.
 **Unusual usage.** When a run covers a period that has ended, each customer's recorded usage is compared with their
 usual: the median of up to six earlier periods (the latest run of each), so one odd month does not raise a flag the
 next. Customers whose usage stopped, fell below half of usual, or rose above three times usual are shown and alerted
-once; each project can set its own share and multiple (Settings → Unusual usage). A member reviews each flag on the
+once; each project can set its own share and multiple (Settings → Alerts → Unusual usage). A member reviews each flag on the
 overview or the run as **a problem** or **expected**, with an optional reason; the review is kept once and written to
 the audit log (`anomaly.reviewed`), and the detected numbers themselves cannot be changed. Your
 records and the provider can agree while both are wrong, for example when usage is no longer recorded at all; the
@@ -251,6 +261,15 @@ only works in the same browser, then returns to the page.
 sign-on), or single sign-on only (owners may still use a passkey, so a broken identity provider cannot lock everyone
 out), and a shorter session lifetime. A rule the person setting it does not meet is refused. Rules apply to browser
 sessions, not API tokens.
+
+A passkey counts for an organization's rule only once that organization approved it, because adding one needs only an
+email confirmation: whoever can read a member's mailbox could add their own. A passkey is approved by an admin
+(Settings → Security, while a rule is on), with the rule when the admin turning it on has just used it, when it is
+added in a session opened by the organization's single sign-on, or when it is added right after using a passkey that
+already counts. The consequence to plan for: an admin who loses their only approved passkey needs another admin to
+approve the replacement. An organization with one admin and one approved passkey has nobody to do that, and only
+the hub's operator can let them back in (by setting the organization's `sign_in_policy` back to `any` in the
+database). Keep a second approved passkey or a second admin.
 
 **Account page** (`/account`, from your email address in the header): every session with its device and sign-in
 method (end any one, or all), passkeys, linked Google and Microsoft accounts, and your recent security activity. A

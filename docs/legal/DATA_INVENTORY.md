@@ -19,7 +19,7 @@ The rest of this document is about the hosted hub unless it says otherwise.
 | Data | Source | Where it goes | Notes |
 |---|---|---|---|
 | Usage ledger (customer IDs, quantities, timestamps, event IDs) | Customer's export file or database query | Memory; report files the customer writes | Never sent anywhere unless the customer uploads a report or evidence pack |
-| Provider data (invoices, prices, meters, usage totals, customers for ID mapping) | Stripe, Metronome, Lago, Orb and others, with the customer's key | Memory; report files | GET only for live data (`packages/stripe/src/client.ts`, `packages/metronome/src/client.ts`) |
+| Provider data (invoices and their credit note totals, prices, meters, usage totals, customers for ID mapping, Metronome contracts with their overrides, commits and credits) | Stripe, Metronome, Lago, Orb and others, with the customer's key | Memory; report files | Read-only for live data: GET, plus Metronome's named read-only POST queries (`READ_ONLY_POSTS`) (`packages/stripe/src/client.ts`, `packages/metronome/src/client.ts`) |
 | Provider keys | Environment | Memory only | Redacted from every error message (`redact()`) |
 | Reports, corrections packs, evidence packs | Generated | Customer's disk; the hub only with `--upload` / `--upload-evidence` | Corrections are files for a person to review; nothing is sent to a provider |
 
@@ -32,10 +32,11 @@ Retention column: "org retention" is the organization's setting, 30 to 3,650 day
 |---|---|---|---|---|---|---|
 | Email address | `users` (001) | Yes | Sign-in, alerts | Until the person deletes their account | No (a person may belong to several orgs) | Yes |
 | Memberships, role, alert preferences | `memberships` (001) | Yes (linked to the person) | Access control, alerts | Life of membership | Yes | Yes |
-| Sessions: token hash, sign-in method, times, browser description (≤200 chars of user agent), device hash | `sessions` (001, 030) | Yes | Keep people signed in; show and end sessions | Until expiry: 7 days idle, 30 days max | – | Yes |
+| Sessions: token hash, sign-in method, times, browser description (≤200 chars of user agent), device hash, the passkey last used | `sessions` (001, 030, 038) | Yes | Keep people signed in; show and end sessions | Until expiry: 7 days idle, 30 days max | – | Yes |
 | Sign-in links: token hash, email, expiry | `login_tokens` (001) | Yes | Email sign-in | Usable 15 minutes; deleted on next issue, by the daily purge once expired, and on account deletion | – | Yes |
 | Linked identities: provider subject id, email | `user_identities` (030) | Yes | Google, Microsoft, single sign-on | Until unlinked | – | Yes |
 | Passkeys: public key, counter, name | `passkeys` (030) | Yes (pseudonymous) | Passkey sign-in | Until removed | – | Yes |
+| Passkey approvals: organization, passkey, time (who approved is in the organization's audit log) | `passkey_approvals` (038) | Yes (pseudonymous, through the passkey) | Which passkeys count for an organization's passkey rule | Until the passkey is removed or the organization deleted | Yes | Yes (with the passkey) |
 | Known devices: device hash | `known_devices` (030) | Yes (pseudonymous) | New-device emails | Until account deletion | – | Yes |
 | Security history: sign-ins, passkey changes | `security_events` (030) | Yes | Shown to the person | 400 days | – | Yes |
 | Sign-in rate limits: SHA-256 of `email:` or `ip:` + value | `rate_limit_hits` (026) | Pseudonymous (an unsalted hash of an IPv4 address can be reversed by brute force) | Abuse prevention | Deleted after 24 h, daily (so up to about 2 days) | – | Not linked to an account |
@@ -43,6 +44,8 @@ Retention column: "org retention" is the organization's setting, 30 to 3,650 day
 | OAuth / WebAuthn flows in progress | `auth_flows` (030) | Yes | Sign-in | 10 minutes | Yes | Yes |
 | Organizations, projects, settings | `organizations`, `projects` | No | Service | Until deleted | Yes | – |
 | API tokens: hash, prefix, name | `api_tokens` (001) | No | CLI upload and read API | Until revoked or org deleted | Yes | Creator reference cleared |
+| Tokens given to CI jobs: hash, prefix, "CI: <repository>" | `api_tokens` (039) | No | CI uploads without a stored token | 30 minutes, then purged daily; ended at once when their rule is removed | Yes | Not linked to an account |
+| CI trust rules: CI provider, repository path, repository and owner ids, branch or tag, environment, access, creator | `ci_trust_rules` (039) | No (the creator reference is cleared with their account) | Which CI jobs may upload without a stored token | Until removed or org deleted | Yes | Creator reference cleared |
 | Runs: period, plan, summary, sources (file names), customer totals, warnings | `runs` (001) | May include the customer's customers' IDs and names | Reconciliation history | Org retention | Yes | – |
 | Findings: customer ID, amounts, evidence lines, status, notes | `discrepancies`, `run_findings` (001+) | The customer's customers' IDs (individuals if the customer bills individuals); notes by members | Core product | Org retention (by last seen) | Yes | Author references cleared, text kept |
 | Comments on findings | `finding_comments` (013, 037) | Yes (author, free text) | Collaboration | With the finding | Yes | Author cleared; text kept unless the author ticks "remove the text of my comments" when deleting their account. An admin can remove any comment's text (personal information included by mistake); `redacted_by` records who, and is cleared if that admin's account is deleted |

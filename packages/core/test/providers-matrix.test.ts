@@ -34,10 +34,12 @@ describe('provider capability matrix', () => {
     expect(providerMatrix('stripe').facts.cancellation!.basis).toBe('docs');
     // Measured on test clocks on 2026-12-05: the default hour, finalization, and usage around a price change.
     expect(providerMatrix('stripe').facts.invoiceClose!.basis).toBe('verified');
-    // Grace periods nobody documents a default for are the account's to set, never a guess.
-    for (const id of ['lago', 'orb'] as const) expect(providerMatrix(id).facts.invoiceClose!.basis).toBe('account');
-    // Metronome documents 24 hours as the default (how-invoicing-works); OpenMeter's comes from its source.
+    // A grace period nobody documents a default for is the account's to set, never a guess.
+    expect(providerMatrix('lago').facts.invoiceClose!.basis).toBe('account');
+    // Metronome documents 24 hours as the default (how-invoicing-works), Orb 12 hours (invoice-issuance, read
+    // 2026-12-09); OpenMeter's comes from its source.
     expect(providerMatrix('metronome').facts.invoiceClose).toMatchObject({ basis: 'docs', model: 24 * 3600 });
+    expect(providerMatrix('orb').facts.invoiceClose).toMatchObject({ basis: 'docs', model: 12 * 3600 });
     expect(providerMatrix('openmeter').facts.invoiceClose).toMatchObject({ basis: 'source', model: 3600 });
   });
 
@@ -61,11 +63,27 @@ describe('provider capability matrix', () => {
   });
 });
 
+describe('what the recorder answers in a provider\'s place', () => {
+  it('is stated for every modelled provider, with what it does not simulate and no better basis than the evidence', async () => {
+    const { RECORDER_REPLIES, formatProviderMatrix } = await import('../src/index.js');
+    expect(Object.keys(RECORDER_REPLIES).sort()).toEqual([...METER_PROFILE_NAMES].sort());
+    for (const [id, r] of Object.entries(RECORDER_REPLIES)) {
+      for (const text of [r.refuses, r.accepts, r.notSimulated, r.note]) expect(text, id).toBeTruthy();
+      // Only providers that were run can back a "verified" reply.
+      expect(r.basis === 'verified' ? ['stripe', 'metronome', 'lago'].includes(id) : true, id).toBe(true);
+    }
+    expect(RECORDER_REPLIES.orb.basis).toBe('docs');
+    expect(RECORDER_REPLIES.stripe.notSimulated).toMatch(/unknown customer[\s\S]*v2 meter event stream/);
+    expect(formatProviderMatrix('stripe')).toMatch(/What the recorder answers in its place \[verified\]\n {2}Refuses: HTTP 400[\s\S]*Not simulated:/);
+    expect(formatProviderMatrix('chargebee')).not.toContain('What the recorder answers');
+  });
+});
+
 describe('when each provider was last checked', () => {
   it('says so, and says a check is due again after 90 days', async () => {
     const { formatProviderMatrix } = await import('../src/index.js');
-    expect(formatProviderMatrix(undefined, new Date('2026-12-10T00:00:00Z'))).toContain('last checked 2026-12-03\n');
+    expect(formatProviderMatrix(undefined, new Date('2026-12-10T00:00:00Z'))).toContain('last checked 2026-12-09\n');
     expect(formatProviderMatrix(undefined, new Date('2026-12-10T00:00:00Z'))).toMatch(/Orb .*never checked against the real provider/);
-    expect(formatProviderMatrix('metronome', new Date('2027-06-01T00:00:00Z'))).toContain('Last checked 2026-12-03 (180 days ago: due again, run `npm run test:live`)');
+    expect(formatProviderMatrix('metronome', new Date('2027-06-01T00:00:00Z'))).toContain('Last checked 2026-12-09 (174 days ago: due again, run `npm run test:live`)');
   });
 });

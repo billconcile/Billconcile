@@ -104,7 +104,7 @@ Credit is applied after the minimum. The credit balance is rounded **down** to w
 is that rounded balance or the subtotal, whichever is smaller.
 
 **Rationale.** An invoice cannot apply a fraction of a minor unit, so the balance has to be rounded. Only rounding
-down guarantees that the credit applied never exceeds the credit available. Rounding half up would apply 0.01 USD from
+down keeps the credit applied from ever exceeding the credit available. Rounding half up would apply 0.01 USD from
 a 0.005 USD balance, which grants credit the customer does not have and leaves a negative remainder. Rounding down
 favours the seller by less than one minor unit, and that fraction stays in `creditsRemaining`, so it is never lost.
 Credit from Stripe is already whole minor units (the customer balance is an integer). Fractions arise only from credit

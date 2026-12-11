@@ -191,10 +191,10 @@ describe('second approval of period sign-offs', () => {
   });
 
   it('is off by default; an admin turns it on, and it is audited', async () => {
-    expect(text((await maker.get(`/o/${org.orgId}/settings`)).text)).toContain('Require a second approval');
+    expect(text((await maker.get(`/o/${org.orgId}/settings/rules`)).text)).toContain('Require a second approval');
     expect((await checker.post(`/o/${org.orgId}/settings/second-approval`, { on: '1' })).res.status).toBe(403);
     expect((await maker.post(`/o/${org.orgId}/settings/second-approval`, { on: '1' })).res.status).toBe(303);
-    expect(text((await maker.get(`/o/${org.orgId}/settings`)).text)).toContain('A second person must approve each period sign-off');
+    expect(text((await maker.get(`/o/${org.orgId}/settings/rules`)).text)).toContain('A second person must approve each period sign-off');
     const log = await hub.db.tenant(org.orgId, (tx) => tx.query("select detail from audit_log where action = 'organization.second_approval_changed'"));
     expect(log).toHaveLength(1);
   });
@@ -261,7 +261,7 @@ describe('second approval of decisions on findings', () => {
     expect((await maker.post(`${org.base}/discrepancies/${d.id}/status`, { status: 'acknowledged', note: '' })).res.status).toBe(303);
     expect((await finding('never_sent')).status).toBe('acknowledged');
     expect((await maker.post(`/o/${org.orgId}/settings/second-approval`, { on: '1' })).res.status).toBe(303);
-    expect(text((await maker.get(`/o/${org.orgId}/settings`)).text)).toContain('each decision that settles a finding with an amount');
+    expect(text((await maker.get(`/o/${org.orgId}/settings/rules`)).text)).toContain('each decision that settles an issue with an amount');
   });
 
   it('a recovery is proposed, not applied: status, numbers and the CLI statuses stay as they were', async () => {
@@ -323,7 +323,7 @@ describe('second approval of decisions on findings', () => {
     await hub.db.system((tx) => tx.query('update discrepancies set impact_minor = impact_minor + 1 where id = $1', [d.id]));
     const r = await checker.post(`${org.base}/discrepancies/${d.id}/approve`, { note: '' });
     expect(r.res.status).toBe(409);
-    expect(text(r.text)).toContain('The amount of this finding changed after the decision was proposed');
+    expect(text(r.text)).toContain('The amount of this issue changed after the decision was proposed');
     expect((await finding('retry_new_identifier')).status).toBe(d.status);
     await hub.db.system((tx) => tx.query('update discrepancies set impact_minor = impact_minor - 1 where id = $1', [d.id]));
     await maker.post(`${org.base}/discrepancies/${d.id}/reject`, { note: '' });
@@ -352,9 +352,9 @@ describe('second approval of decisions on findings', () => {
     expect(rows.filter((r) => r.pending !== null)).toHaveLength(open.length - 1);
     const list = text((await checker.get(`${org.base}/discrepancies?pending=1`)).text);
     expect(list).toContain('Accepted risk: waiting for approval');
-    expect(list).not.toContain('Open findings by cause');
+    expect(list).not.toContain('Open issues by cause');
     const close = text((await checker.get(`${org.base}/close`)).text);
-    expect(close).toMatch(/\d+ decisions? on findings? in this period (is|are) waiting for a second approval/);
+    expect(close).toMatch(/\d+ decisions? on (an issue|issues) in this period (is|are) waiting for a second approval/);
     const audited = await hub.db.tenant(org.orgId, (tx) => tx.query<{ action: string; detail: { count: number } }>("select action, detail from audit_log where action like 'discrepancy.bulk_%' order by id"));
     expect(audited.map((a) => [a.action, a.detail.count])).toEqual([['discrepancy.bulk_status_changed', 1], ['discrepancy.bulk_decision_proposed', open.length - 1]]);
   });

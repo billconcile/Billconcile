@@ -18,6 +18,7 @@ class UsageReporter:
     def record_request(self, customer_id, request_id, units=1):
         """Report `units` API calls made by `customer_id` while serving request `request_id`."""
         last_error = None
+        unanswered = False  # an earlier attempt got no answer: Stripe may have taken it
         for _attempt in range(self.max_attempts):
             # Derived from the request, so a retry after a lost response is deduplicated. It includes the
             # customer because Stripe identifiers are unique across the whole account.
@@ -40,8 +41,13 @@ class UsageReporter:
                     return
             except urllib.error.HTTPError as err:
                 last_error = err
+                # Stripe refuses an identifier it already holds with a 400. After an attempt that got no answer,
+                # that means the first copy arrived and counted: the usage is reported, and this is not an error.
+                if err.code == 400 and unanswered and b"already exists" in err.read():
+                    return
                 if err.code < 500 and err.code != 429:
                     raise  # not retryable
             except (urllib.error.URLError, ConnectionError) as err:
                 last_error = err  # network error (including a lost response): retry
+                unanswered = True
         raise last_error

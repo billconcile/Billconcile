@@ -3,27 +3,54 @@
  * invoices) from files or provider APIs, reconciles them, and reports. Kept apart from the command wiring in
  * cli.ts: this is the product's main path.
  */
-import { createReadStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { ConfigError, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, submittedFromRecording, parseInvoices, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions } from '@billconcile/core';
+import { METER_PROFILE_NAMES, type MeterProfile, ConfigError, parseLedgerFile, priceSegments, segmentOf, stripePriceChangeRecovery, withStripeLinks, PRICE_SEGMENT_KEY, loadTestFile, resolvePlan, reconcileRevenue, reconcileRevenueByDimension, resolveMeter, resolvePeriod, parseCustomerMap, appCustomer, type CustomerMap, type TestFile, ledgerDimension, formatAssurance, formatAssuranceMarkdown, applyPreviousReport, submittedFromRecording, parseInvoices, type AssuranceReport, type Confidence, aggregateLedger, parseLedger, parseRecording, LEDGER_NAME_COLUMNS, buildCorrections, chargesCsv, correctionsSummary, checkRecordedEvents, closeWindow, exposureFromReport, coverageOf, parseStripeMeterErrors, applyMeterRejections, meterRejectionNotes, type LedgerRow, buildEvidencePack, type EvidencePack, type NormalizedInvoice, type SubmittedEvent, auditInputFromData, buildAudit, type AuditInput, type LedgerParseOptions } from '@billconcile/core';
+import { contractTerms, fetchMetronomeContracts, fetchMetronomeProductTags, type MetronomeContract } from '@billconcile/metronome';
 import { fetchMetronomeInvoices, fetchMetronomeMetric, fetchMetronomeQuantityProperty, fetchMetronomeUsage, fetchMetronomeUsageGrouped, MetronomeClient, metronomePlanLinks, resolveMetronomeCustomers } from '@billconcile/metronome';
 import { customerMapFromStripeMetadata, fetchStripeMeterErrors, fetchStripeInvoices, resolvePlanLinks, fetchStripeMeterUsage, meterForPlan, StripeClient, stripeScaleWarnings, unknownStripeCustomer } from '@billconcile/stripe';
 
-import { EXIT, readText, VERSION, type Io, nowOf } from './io.js';
+import { EXIT, readRecording, readText, VERSION, type Io, nowOf } from './io.js';
 import { ASSURE_OPTIONS, type AssureOptionKey, type AssureOptions, type OptionSpec } from './assure-options.js';
 import { GENERIC_PROVIDERS, isGenericProvider, PROVIDERS, usageLinkFor, type GenericProvider } from './providers.js';
 import { HubUploadError, hubRequest, hubTarget, redactSecrets } from './hub-client.js';
 
+/**
+ * `billconcile init` marks the values a person must fill in with `# PLACEHOLDER`. A run on them would price every
+ * customer with a made-up price and report a wall of confirmed wrong-price findings, so it is refused until they go.
+ */
+export function refusePlaceholders(path: string, file: TestFile): void {
+  const lines = readFileSync(path, 'utf8').split(/\r?\n/);
+  const marked = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => /#\s*PLACEHOLDER\b/.test(l));
+  if (file.meter.eventName === 'your_event_name' && !marked.some(({ l }) => /eventName/.test(l))) {
+    const n = lines.findIndex((l) => /eventName/.test(l)) + 1;
+    marked.unshift({ l: lines[n - 1] ?? 'eventName: your_event_name', n });
+  }
+  if (marked.length === 0) return;
+  throw new ConfigError(`${path} still has the values \`billconcile init\` left for you to fill in:\n${marked.map(({ l, n }) => `  line ${n}: ${l.trim()}`).join('\n')}\nSet each one (your meter's event name, your price, where the provider counts the usage) and delete its "# PLACEHOLDER" comment.`);
+}
+
 /** Runs `billconcile assure` with the command line's options and resolves to the exit code. */
 export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfig: string): Promise<number> {
+  // Read before anything runs: a mistyped --limit found only when the report is printed would come after the files
+  // are written and the report uploaded, and would then be told to the hub as a failed run.
+  const perCause = parseLimit(cliOpts.limit);
   // With --upload, a run that fails before it can upload is reported to the hub, so the team hears about it.
   let hub = cliOpts.upload ? hubTarget(cliOpts.hubUrl, io.env ?? process.env) : undefined;
   let merged: AssureOptions | undefined;
   try {
-    const file = loadTestFile(cliOpts.config, { recordingsOptional: true });
+    let file = loadTestFile(cliOpts.config, { recordingsOptional: true });
+    refusePlaceholders(cliOpts.config, file);
     const opts = mergeAssureOptions(cliOpts, file, nowOf(io));
     merged = opts;
+    // A send log is judged by the rules of the provider it was sent to. With no meter.profile, that provider comes from
+    // the recording, as for a scenario's eventsFile and the recorder; when it holds two, from this run's sources.
+    if (opts.recording && !file.meter.profile) {
+      const sent = [...new Set(readRecording(opts.recording, opts.recordingSession ? { session: opts.recordingSession } : {}).map((e) => e.provider).filter((p): p is string => p !== undefined))];
+      const chosen = sent.length === 1 ? sent[0]! : sent.length > 1 ? runProvider(file, opts) : undefined;
+      if (chosen && (METER_PROFILE_NAMES as readonly string[]).includes(chosen)) file = { ...file, meter: { ...file.meter, profile: chosen as MeterProfile } };
+    }
     if (!hub && opts.upload) hub = hubTarget(opts.hubUrl, io.env ?? process.env);
     if (opts.uploadEvidence && (!opts.upload || !opts.evidence)) throw new ConfigError('--upload-evidence needs --upload and --evidence <dir>: it stores the packs written there in the hub');
     const plans = Object.keys(file.plans);
@@ -57,7 +84,13 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       ? { period: { start: opts.start, end: opts.end } } : undefined;
     // Exact repeats (same ID, customer, quantity and time) are counted once; a compact read counts them here.
     const ledgerDupes: NonNullable<LedgerParseOptions['duplicates']> = new Map();
-    const usage = parseLedgerFile(opts.ledger, opts.ledger, { ...(compact ? { compact, duplicates: ledgerDupes } : {}), keepFields: [...LEDGER_NAME_COLUMNS, ...(dim ? [dim.key] : [])], ...(file.ledgerColumns ? { columns: file.ledgerColumns } : {}) });
+    const totals = { found: false };
+    const usage = parseLedgerFile(opts.ledger, opts.ledger, { ...(compact ? { compact, duplicates: ledgerDupes } : {}), totals, keepFields: [...LEDGER_NAME_COLUMNS, ...(dim ? [dim.key] : [])], ...(file.ledgerColumns ? { columns: file.ledgerColumns } : {}) });
+    // Warehouse totals (ledger export --totals) hold one line per customer: nothing in them can be matched event by event.
+    if (totals.found && !compact) {
+      const needs = [opts.recording && 'a send log (--recording)', opts.evidence && 'evidence packs (--evidence)', opts.stripeMeterErrors && 'Stripe\'s meter error reports', file.priceChanges && 'a price change inside the period', !['sum', 'count'].includes(file.meter.aggregation ?? 'sum') && `a meter that takes the ${file.meter.aggregation} value`].filter(Boolean);
+      throw new ConfigError(`${basename(opts.ledger)} holds totals per customer (ledger export --totals), and this run needs the usage rows: ${needs.join(', ')}. Run it on totals without ${needs.length === 1 ? 'that' : 'those'} first; then export the rows of the customers with findings (billconcile ledger export --customers-from <report.json>) and run again on them.`);
+    }
     const env = io.env ?? process.env;
     // One Metronome client for the run, created on first use (only with --allow-live-read; reads only).
     let metronomeClient: MetronomeClient | undefined;
@@ -89,9 +122,20 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
         ...(opts.quantityProperty ? { quantityProperty: opts.quantityProperty } : {}),
         ...(quantityProperties ? { quantityProperties } : {}),
         ...(dim ? { keepProperties: true } : {}),
+        ...(opts.recordingSession ? { session: opts.recordingSession } : {}),
         keepRefused: true,
       };
-      submitted = submittedFromRecording(file, parseRecording(readText(opts.recording), opts.recording, recordingOpts), period, basename(opts.recording), dim ? { dimensionKey: dim.key, dimensionValues: Object.keys(dim.plans) } : {});
+      let recorded = readRecording(opts.recording, recordingOpts);
+      // An app that reports to two providers (during a migration, say) logs both in one file. One run applies one
+      // provider's rules, so it reads that provider's requests and says which were left out.
+      const providers = [...new Set(recorded.map((e) => e.provider).filter((p): p is string => p !== undefined))];
+      if (providers.length > 1) {
+        const mine = runProvider(file, opts);
+        if (!providers.includes(mine)) throw new ConfigError(`${basename(opts.recording)} holds requests for ${providers.join(' and ')}, and this run checks ${mine}: set meter.profile to the provider whose requests to read`);
+        recorded = recorded.filter((e) => e.provider === undefined || e.provider === mine);
+        earlyWarnings.push(`${basename(opts.recording)} holds requests for ${providers.join(' and ')}: this run reads the ${mine} requests and leaves the others out (meter.profile chooses the provider; without one, --usage-from or --invoices-from).`);
+      }
+      submitted = submittedFromRecording(file, recorded, period, basename(opts.recording), dim ? { dimensionKey: dim.key, dimensionValues: Object.keys(dim.plans) } : {});
     }
     let client: StripeClient | undefined;
     const stripeClient = () => (client ??= makeStripeClient(io, Boolean(opts.allowLiveRead)));
@@ -269,6 +313,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     // Reports name their sources by file name only: an uploaded report should not carry local paths.
     let invoicesSource = opts.invoices ? basename(opts.invoices) : undefined;
     const planOf: Record<string, string> = {};
+    let metronomeContracts: Record<string, MetronomeContract[]> | undefined;
     if (opts.stripeInvoices) {
       const client = stripeClient();
       const fetched = await fetchStripeInvoices(client, customers, period, await resolvePlanLinks(client, file), dim || segments ? { dimensions: true } : {});
@@ -278,7 +323,7 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       // Stripe's amounts are compared with the plan's as integers: a plan on another scale would be out by 10 or 100 times.
       adapterWarnings.push(...stripeScaleWarnings(file.plans));
       // Keyed by Stripe customer ID: translate to your IDs, like the invoices and totals.
-      Object.assign(planOf, customerMap ? Object.fromEntries(Object.entries(fetched.customerPlans).map(([c, p]) => [appCustomer(customerMap, c), p])) : fetched.customerPlans);
+      Object.assign(planOf, toApp(fetched.customerPlans));
     }
     if (opts.metronomeInvoices) {
       const m = await metronomeAccess();
@@ -286,7 +331,14 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       invoices = fetched.invoices;
       invoicesSource = 'Metronome invoices';
       adapterWarnings.push(...fetched.warnings);
-      Object.assign(planOf, fetched.customerPlans);
+      // Keyed by the ID Metronome was asked about: translated to yours, where the engine looks plans up.
+      Object.assign(planOf, toApp(fetched.customerPlans));
+      // The customers' contracts: overrides change their price, prepaid commits and credits pay for their usage.
+      try {
+        metronomeContracts = (await fetchMetronomeContracts(m.client, m.map)).contracts;
+      } catch (err) {
+        adapterWarnings.push(`Metronome contracts could not be read (${(err as Error).message}): contract overrides, commits and credits are not checked, and a price a contract overrides shows up as a pricing difference.`);
+      }
     }
     if (opts.invoicesFrom) {
       const kind = opts.invoicesFrom;
@@ -294,11 +346,58 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       invoices = fetched.invoices;
       invoicesSource = `${PROVIDERS[kind].label} invoices`;
       adapterWarnings.push(...fetched.warnings);
-      if (!dim) Object.assign(planOf, fetched.customerPlans);
+      if (!dim) Object.assign(planOf, toApp(fetched.customerPlans));
     }
     if (opts.customerPlans) Object.assign(planOf, parseCustomerPlans(readText(opts.customerPlans), opts.customerPlans));
     for (const [c, p] of Object.entries(planOf)) if (!(p in file.plans)) throw new ConfigError(`${c} is mapped to plan "${p}", which is not in ${opts.config} (plans: ${plans.join(', ')})`);
     let customerPlans: Record<string, { name: string; model: ReturnType<typeof resolvePlan> }> = Object.fromEntries(Object.entries(planOf).map(([c, p]) => [c, { name: p, model: resolvePlan(file, p) }]));
+    // Metronome contracts: an override the engine can model becomes the customer's own plan; one it cannot makes their
+    // price unknown, so it is never reported as a confirmed loss. Prepaid commits and credits become the balances the
+    // invoices' credit lines are checked against (unless --credits gives them).
+    const priceUnknown: Record<string, string> = {};
+    const contractCredits: Record<string, { balance: string; expiresAt?: string }> = {};
+    const contractNotes: string[] = [];
+    let overridden = 0;
+    const commitments: Record<string, { id: string; name: string; amountMinor: number; termEnd: string; usedBeforeMinor: number; trueUpMinor: number | null; trueUpInvoice?: string; source: string }[]> = {};
+    // A product's tags, read only when an override targets tags (one read per product).
+    const usesTags = Object.values(metronomeContracts ?? {}).flat().some((k) => (k.overrides ?? []).some((o) => (o.applicable_product_tags ?? []).length || (o.override_specifiers ?? []).some((s) => ((s.product_tags as string[] | undefined) ?? []).length)));
+    const tagsOf = new Map<string, string[]>();
+    if (usesTags && metronome) {
+      for (const p of new Set(Object.values(file.plans).map((x) => x.metronome?.product).filter((x): x is string => Boolean(x)))) {
+        try { tagsOf.set(p, await fetchMetronomeProductTags(metronome.client, p)); } catch (err) { adapterWarnings.push(`Metronome product ${p}'s tags could not be read (${(err as Error).message}): overrides targeted by tags leave the price unknown.`); }
+      }
+    }
+    // A split run (pricing by dimension, a price change in the period) has no single plan per customer: the contract is
+    // read against every plan of the split. An override on any of them leaves the price unknown (the two are not
+    // combined); commits and credits are checked when every plan's product reads them the same way.
+    const splitPlans = dim ? [...new Set(Object.values(dim.plans))] : segments ? [...new Set(segments.map((g) => g.plan))] : null;
+    for (const [pc, list] of Object.entries(metronomeContracts ?? {})) {
+      const c = customerMap ? appCustomer(customerMap, pc) : pc;
+      const otherCharges = (invoices ?? []).some((i) => i.customer === pc && i.lines.some((l) => (l.kind === 'other' || l.kind === 'base_fee' || l.kind === 'minimum') && l.amountMinor > 0));
+      const invoiceIds = (invoices ?? []).filter((i) => i.customer === pc).map((i) => i.id);
+      const base = planOf[c] ?? effectivePlan;
+      const read = (splitPlans ?? [base!]).map((name) => {
+        const model = resolvePlan(file, name);
+        const product = file.plans[name]?.metronome?.product;
+        return { name, model, terms: contractTerms(list, { period, ...(product ? { product } : {}), ...(product && tagsOf.has(product) ? { productTags: tagsOf.get(product)! } : {}), model, otherCharges, invoiceIds }) };
+      });
+      const unknown = read.find((r) => r.terms.priceUnknown)?.terms.priceUnknown;
+      const override = read.find((r) => r.terms.usage);
+      if (unknown) priceUnknown[c] = unknown;
+      else if (override && splitPlans) priceUnknown[c] = `Metronome ${override.terms.label} with ${dim ? 'dimension pricing' : 'a price change in the period'}, which Billconcile does not combine`;
+      else if (override) { customerPlans[c] = { name: `${override.name} with ${override.terms.label}`, model: { ...override.model, usage: override.terms.usage! } }; overridden++; }
+      if (!opts.credits) {
+        const notChecked = read.find((r) => r.terms.creditNotChecked)?.terms.creditNotChecked;
+        if (notChecked) contractNotes.push(`Prepaid commits and credits for ${c}: ${notChecked}.`);
+        else if (read[0]!.terms.credit) contractCredits[c] = read[0]!.terms.credit;
+      }
+      // A commitment on one product is read by that product's plan and declined by the others: kept once, and a
+      // plan's "not checked" is only said for a commitment no plan read.
+      const kept = new Map(read.flatMap((r) => r.terms.commitments ?? []).map((k) => [`${k.id}/${k.termEnd}`, k]));
+      if (kept.size) commitments[c] = [...kept.values()].map((k) => ({ ...k, source: 'Metronome contract ledger' }));
+      const declined = [...new Set(read.flatMap((r) => r.terms.commitmentNotChecked ?? []))].filter((n) => ![...kept.values()].some((k) => n.includes(`(${k.id})`)));
+      if (declined.length) contractNotes.push(`Postpaid commitments for ${c}: ${declined[0]}.`);
+    }
     // One currency per run: customers on plans in other currencies are left out, and the report says so.
     let defaultPlanName = effectivePlan;
     const currencyNotes: string[] = [];
@@ -394,7 +493,9 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       })(),
       ...(file.meter.unit ? { unit: file.meter.unit } : {}),
       ...(opts.customerTerms ? { customerTerms: parseCustomerTerms(readText(opts.customerTerms), opts.customerTerms), customerTermsSource: basename(opts.customerTerms) } : {}),
-      ...(opts.credits ? { creditBalances: parseCredits(readText(opts.credits), opts.credits), creditBalancesSource: basename(opts.credits) } : {}),
+      ...(opts.credits ? { creditBalances: parseCredits(readText(opts.credits), opts.credits), creditBalancesSource: basename(opts.credits) } : Object.keys(contractCredits).length ? { creditBalances: contractCredits, creditBalancesSource: 'Metronome contracts' } : {}),
+      ...(Object.keys(priceUnknown).length ? { priceUnknown } : {}),
+      ...(Object.keys(commitments).length ? { commitments } : {}),
       ...(customerMap?.names ? { customerNames: Object.fromEntries(customerMap.names) } : {}),
       ...(unmappedCustomers.length > 0 ? {
         unmapped: {
@@ -425,7 +526,11 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
       report.compared.push('each part before a price change against what Stripe billed when the change was made (with prorations on, a line at the old price; with proration_behavior "none", nothing; usage for that part sent after the change is not billed; checked in test mode, 2026-12-05)');
     }
     if (meterErrorNotes) { report.compared.push(meterErrorNotes.compared); report.warnings.push(...meterErrorNotes.warnings); }
-    report.notChecked.push(...currencyNotes);
+    report.notChecked.push(...currencyNotes, ...contractNotes);
+    if (metronomeContracts) {
+      const read = Object.keys(metronomeContracts).length;
+      report.compared.push(`Metronome contracts for ${read} customer${read === 1 ? '' : 's'}: ${overridden} priced with a contract override, ${Object.keys(contractCredits).length} with prepaid commits and credits checked from the contract ledgers, ${Object.keys(commitments).length} with a postpaid commitment ending in the period (checked end to end in a Metronome sandbox, 2026-12-09)`);
+    }
     if (hub && !opts.previous) {
       const statuses = await hubRequest(io, hub, 'GET', `/api/v1/statuses?start=${encodeURIComponent(opts.start)}&end=${encodeURIComponent(opts.end)}`) as AssuranceReport;
       report = applyPreviousReport(report, { ...statuses, discrepancies: statuses.discrepancies ?? [] } as AssuranceReport);
@@ -454,7 +559,12 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
         io.stderr(`Evidence packs stored in the hub: ${stored} new${packs.length - stored ? `, ${packs.length - stored} already there` : ''}.\n`);
       }
     }
-    io.stdout(opts.json ? `${JSON.stringify(report, null, 2)}\n` : formatAssurance(report));
+    io.stdout(opts.json ? `${JSON.stringify(report, null, 2)}\n` : formatAssurance(report, {
+      ...(opts.customer?.length ? { customers: opts.customer } : {}),
+      ...(opts.summary ? { summaryOnly: true } : {}),
+      perCause,
+      next: nextSteps(report, opts, Boolean(hub)),
+    }));
     const rank: Record<Confidence, number> = { confirmed: 0, potential: 1, investigate: 2 };
     const failOn = opts.failOn;
     const failing = failOn !== 'never' && report.discrepancies.some((d) => (d.status === 'open' || d.status === 'investigating') && rank[d.confidence] <= rank[failOn]);
@@ -471,6 +581,30 @@ export async function runAssure(cliOpts: AssureCliOptions, io: Io, _defaultConfi
     }
     throw err;
   }
+}
+
+/** `--limit`: findings per cause in the terminal, 20 unless set; 0 for all. */
+function parseLimit(v: string | undefined): number {
+  if (v === undefined) return 20;
+  if (!/^\d+$/.test(v)) throw new ConfigError(`--limit must be a whole number (0 prints every finding), not "${v}"`);
+  return Number(v);
+}
+
+/**
+ * What to run next, from what this run found and what it did not write: at most three lines, none when nothing is
+ * open. Each names a flag the run did not use, so a run that already writes everything prints nothing.
+ */
+export function nextSteps(report: AssuranceReport, opts: Pick<AssureOptions, 'corrections' | 'evidence' | 'output' | 'upload' | 'previous'>, uploading: boolean): string[] {
+  const open = report.discrepancies.filter((d) => d.status === 'open' || d.status === 'investigating');
+  if (open.length === 0) return [];
+  const out: string[] = [];
+  const confirmed = open.filter((d) => d.confidence === 'confirmed');
+  if (confirmed.length && !opts.corrections) out.push(`--corrections corrections/   write what to send again, cancel or bill by hand for the ${confirmed.length} confirmed finding${confirmed.length === 1 ? '' : 's'} (files for you to review; nothing is sent)`);
+  if (!opts.evidence) out.push('--evidence evidence/         one pack per customer with every event behind its findings, to check or share with that customer');
+  if (!opts.output && !uploading) out.push('-o report.json               keep this report; the next run with --previous report.json keeps the statuses you set');
+  else if (opts.output) out.push(`billconcile explain <id> -r ${opts.output}   one finding in full, with its evidence and the calculation`);
+  if (!uploading && out.length < 3) out.push('--upload                     history, alerts and month-end sign-off in the hub (only the report is sent)');
+  return out.slice(0, 3);
 }
 
 /** Streams a file through SHA-256: a large export never sits in memory. */
@@ -554,12 +688,21 @@ function writeCorrections(dir: string, report: AssuranceReport, file: TestFile, 
     ...(opts.customerKey ? { customerKey: opts.customerKey } : {}),
     ...(opts.valueKey ? { valueKey: opts.valueKey } : {}),
     ...(opts.quantityProperty ? { quantityProperty: opts.quantityProperty } : {}),
+    now: now.getTime(),
+    // Orb's grace period for reporting usage is set per account: meter.maxEventAgeDays says yours (0.5 for 12 hours).
+    ...(provider === 'orb' && file.meter.maxEventAgeDays !== undefined ? { orbGraceHours: file.meter.maxEventAgeDays * 24 } : {}),
   });
   mkdirSync(dir, { recursive: true });
-  const files = { resend: 'resend.jsonl', cancel: 'cancel.jsonl', charges: 'charges.csv' };
+  const files = { resend: 'resend.jsonl', cancel: 'cancel.jsonl', charges: 'charges.csv', backfill: 'backfill.jsonl', amend: 'amend.jsonl', preview: 'preview.jsonl' };
   writeFileSync(join(dir, files.resend), pack.resend.map((r) => `${r.line}\n`).join(''));
   writeFileSync(join(dir, files.cancel), pack.cancel.map((r) => `${r.line}\n`).join(''));
   writeFileSync(join(dir, files.charges), chargesCsv(pack));
+  // The provider's own fixes, as files: written only for the provider they belong to.
+  if (provider === 'orb') {
+    writeFileSync(join(dir, files.backfill), pack.backfill.map((r) => `${r.line}\n`).join(''));
+    writeFileSync(join(dir, files.amend), pack.amend.map((r) => `${r.line}\n`).join(''));
+  }
+  if (provider === 'metronome') writeFileSync(join(dir, files.preview), pack.preview.map((r) => `${r.line}\n`).join(''));
   let summary = correctionsSummary(pack, report, { provider, files });
   if (pack.resend.length) {
     // The provider's rules applied to the resend file, sent now: what it would count and what it would refuse.
@@ -573,7 +716,7 @@ function writeCorrections(dir: string, report: AssuranceReport, file: TestFile, 
       : `\nChecked against ${provider}'s rules as if sent now: all ${pack.resend.length} would be billed for this period.\n`;
   }
   writeFileSync(join(dir, 'CORRECTIONS.md'), summary);
-  const n = pack.resend.length + pack.cancel.length + pack.charges.length;
+  const n = pack.resend.length + pack.cancel.length + pack.charges.length + pack.backfill.reduce((t, b) => t + b.events, 0) + pack.amend.length;
   return `Corrections pack: ${join(dir, 'CORRECTIONS.md')} (${n} correction${n === 1 ? '' : 's'}, ${pack.manual.length} by hand, ${pack.toConfirm.length} to confirm first; nothing was sent)\n`;
 }
 

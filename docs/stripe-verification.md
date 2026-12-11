@@ -27,15 +27,31 @@ Recorded totals appeared about 50 s after sending.
 higher bill than Stripe actually produces. The starter template and `examples/basic-usage` now show negatives
 being subtracted, and the basic-usage baseline was updated for it.
 
+### Second run: 9 December 2026
+
+Four cases were added to the probe and the whole set run again in test mode: 15 cases, all matching, the eleven above
+with the same answers. The probe now makes a second meter for the first of the new ones.
+
+| Case | Stripe's response | Recorded | Billconcile |
+|---|---|---|---|
+| One identifier on two meters, same customer | 2nd meter: HTTP 400 "An event already exists with identifier …" | 1st meter 10, 2nd meter 0: **identifiers are unique across meters** | match (`identifiersAcrossMeters: true`, until now assumed) |
+| Identifier of 100 characters | 200 | 4 | match |
+| Identifier of 101 characters | HTTP 400 "Invalid string: …; must be at most 100 characters" | 0 | match (`maxIdLength: 100`, added from the documentation the same day) |
+| Two events, then a meter event adjustment cancelling the first (sent 75 s later) | all 200 | 4: **the cancelled event's 10 is gone**, the other stays | match |
+
+The meter's summary showed the cancellation within about 70 seconds of it being sent. Stripe "asynchronously
+processes" meter events, and a cancellation is no faster: reading the summary straight after cancelling still shows
+the event.
+
 **Still unverified for Stripe:**
 - The **length** of the identifier window (documented as at least 24 hours; testing it needs two runs a day apart).
-- Identifiers **across meters**: the probe uses one meter. Billconcile's `stripe` profile assumes an identifier is
-  unique across all of the account's meters (`identifiersAcrossMeters`); a case sending one identifier to two meters
-  would settle it.
-- Late-arrival behavior relative to invoice finalization.
+- The **24-hour limit on cancelling** ("You can only cancel events sent to Stripe within the last 24 hours"): the
+  probe cancels within two minutes. It needs an event a day old.
+- The **v2 stream** (up to 100 events per request, validated after the request returns): the probe uses the v1
+  endpoint, one event per request, and the stream works in live mode only, which Billconcile never writes to.
 - Invoice-level rounding.
 
-These need subscriptions and invoices, which this probe deliberately does not create.
+Late usage against invoice finalization, which the first run left open, was measured on 3 and 5 December (below).
 
 ## Running it
 
@@ -44,7 +60,9 @@ export STRIPE_SECRET_KEY=rk_test_...    # test mode only; sk_live_/rk_live_ are 
 npx billconcile stripe probe              # --keep to leave the objects, --json for machine output
 ```
 
-A restricted key needs write access to Billing meters, meter events and customers. The key is read from the
+A restricted key needs write access to Billing meters, meter events, meter event adjustments and customers. The probe
+makes two meters (the second for the case that sends one identifier to both) and cancels one of its own events; it
+creates no price, subscription or invoice, so nothing it sends is billed. The key is read from the
 environment, never written to disk, and redacted from every error. Any live-mode object in a response aborts the run.
 
 ## Pricing drift (`billconcile stripe drift`)

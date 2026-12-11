@@ -20,7 +20,7 @@
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
         <a href="/#testing">Testing</a>
-        <a href="/#verification">Verification</a>
+        <a href="/#verification">Reconciliation</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +28,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="btn btn-small" href="/start/">Get started</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -40,7 +40,7 @@
       <h1>Why Billconcile exists</h1>
       <div class="article-meta"><span>Updated December 2026</span></div>
 
-      <p class="lede">Billconcile is an independent billing testing and verification framework. It helps engineering teams catch billing errors before deployment and find discrepancies in production.</p>
+      <p class="lede">Billconcile is an independent, open-source tool for usage-based billing. It tests billing before release and, in production, compares your usage records with what your billing provider invoiced.</p>
       <!-- on-this-page -->
 
       <h2 id="problem">The problem</h2>
@@ -59,7 +59,7 @@
         <li><strong>Exact arithmetic.</strong> Money is computed in exact decimals and rounded the way providers round it.</li>
         <li><strong>Every provider fact has a basis.</strong> Each rule Billconcile models says whether it was verified against the provider, read in its source or taken from its documentation.</li>
         <li><strong>Measured, not just tested.</strong> An accuracy benchmark with planted faults scores the engine on every change, and an adversarial review’s scenarios run with the tests.</li>
-        <li><strong>Open by default.</strong> The code that touches your billing data is MIT licensed, so you can read, run and keep it.</li>
+        <li><strong>Open by default.</strong> The code that touches your billing data is MIT licensed, so you can read, run and keep it. The one exception is the hub’s single sign-on, under the Business Source License 1.1.</li>
       </ul>
 
       <h2 id="who">Who builds it</h2>
@@ -91,14 +91,15 @@
           <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Billconcile
         </a>
-        <p>Billing testing and verification for usage-based software. Open source, read-only, and it runs where your data is.</p>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
       </div>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing testing</a>
-          <a href="/#verification">Billing verification</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
           <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>
           <a href="/pricing/">Pricing</a>
           <a href="/changelog/">Changelog</a>

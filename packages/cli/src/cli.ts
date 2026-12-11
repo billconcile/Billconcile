@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { Command, CommanderError, Option } from 'commander';
 import { calculateInvoice, PricingError } from '@billconcile/pricing-engine';
 import { compareBaseline, ConfigError, createBaseline, formatBaselineText, formatInvoice, formatJson, formatJunit, formatMarkdown, formatText, loadBaseline, loadTestFile, resolvePlan, runTestFile, serializeBaseline, STARTER_TEMPLATE, METER_PROFILE_NAMES, PROVIDER_IDS, formatProviderMatrix, type ProviderId, type Baseline, type BaselineComparison } from '@billconcile/core';
-import { FAULT_PRESET_NAMES, isLoopbackHost, startRecordingServer, type FaultPreset, type Outage } from '@billconcile/recorder';
+import { FAULT_PRESET_NAMES, isLoopbackHost, RecorderExposureError, startRecordingServer, type FaultPreset, type Outage } from '@billconcile/recorder';
 import { runAssure, type AssureCliOptions } from './assure.js';
 import { assureCommanderOptions } from './assure-options.js';
 import { GENERIC_PROVIDERS, PROVIDERS, isGenericProvider } from './providers.js';
@@ -12,6 +12,7 @@ import { LedgerExportError } from './ledger-export.js';
 import { registerPricingCommands } from './pricing-commands.js';
 import { registerLedgerCommands } from './ledger-commands.js';
 import { registerScanCommands, registerStripeCommands } from './stripe-commands.js';
+import { registerExplainCommand } from './explain-command.js';
 import { registerCustomersCommand } from './customers-command.js';
 import { registerMigrateCommand } from './migrate-command.js';
 import { defaultIo, EXIT, VERSION, type Io, } from './io.js';
@@ -31,7 +32,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
   const defaultConfig = existsSync('billconcile.yml') || !existsSync('billing-tests.yml') ? 'billconcile.yml' : 'billing-tests.yml';
   const program = new Command()
     .name('billconcile')
-    .description('Find the revenue your usage billing is losing, and test your integration so it stops. Start with `billconcile init`.')
+    .description('Test usage billing before you ship, and check your invoices against your usage after. Start with `billconcile init`.')
     .version(VERSION)
     .exitOverride()
     .configureOutput({ writeOut: io.stdout, writeErr: io.stderr });
@@ -111,18 +112,18 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
         : customers.startsWith('stripe-metadata:') ? `  customers: { stripeMetadata: ${customers.slice('stripe-metadata:'.length)} }\n` : '';
       const label = generic?.label ?? (provider === 'stripe' ? 'Stripe' : 'Metronome');
       // Where the plan's usage is counted, e.g. "lago: { billableMetric: <code> }" → "lago: { billableMetric: your_code }".
-      const planLink = generic ? `    ${generic.linkName.replace(/<([a-z]+)>/g, 'your_$1')}   # where ${label} counts this plan's usage\n` : '';
+      const planLink = generic ? `    ${generic.linkName.replace(/<([a-z]+)>/g, 'your_$1')}   # PLACEHOLDER: where ${label} counts this plan's usage\n` : '';
       writeFileSync(file, `# Billconcile: revenue assurance. Docs: README, "Revenue assurance".
 version: 1
 meter:
-  eventName: your_event_name          # the meter event name (Stripe event_name, Metronome event_type)
+  eventName: your_event_name          # PLACEHOLDER: the meter event name (Stripe event_name, Metronome event_type)
 ${hasProfile ? `  profile: ${provider}\n` : ''}${provider === 'openmeter' ? '  # dedupeWindowHours: 0              # self-hosted OpenMeter: deduplication is off unless you enable it\n' : ''}  unit: ${unit}
   aggregation: sum                    # sum, count or last
 plans:
-  # Your price. ${provider === 'stripe' ? 'Import it instead: npx billconcile stripe import --plan standard=price_...' : 'Copy it from your rate card.'}
+  # Your price. ${provider === 'stripe' ? 'Import it instead: npx billconcile import --from stripe --plan standard=price_...' : 'Copy it from your rate card.'}
   standard:
     currency: usd
-    usage: { type: per_unit, unitPrice: "0.01" }
+    usage: { type: per_unit, unitPrice: "0.01" }   # PLACEHOLDER: your price
 ${planLink}assure:
   ledger: ${ledger}
   period: last-month
@@ -133,7 +134,7 @@ ${customersLine}  failOn: confirmed
 `);
       io.stdout([
         `Created ${file}. Next:`,
-        '  1. Set meter.eventName and your plan' + (provider === 'stripe' ? ' (npx billconcile stripe import --plan standard=price_...)' : ''),
+        '  1. Replace every line marked PLACEHOLDER: meter.eventName and your plan' + (provider === 'stripe' ? ' (npx billconcile import --from stripe --plan standard=price_...)' : ''),
         ...(generic ? [`     and where ${label} counts its usage: ${generic.linkName}`] : []),
         `  2. npx billconcile ledger check     # is ${ledger} ready?`,
         `  3. ${provider === 'stripe' ? 'STRIPE_SECRET_KEY=rk_live_... npx billconcile assure' : provider === 'metronome' ? 'METRONOME_API_TOKEN=... npx billconcile assure' : `set ${generic!.env}, then: npx billconcile assure`}`,
@@ -144,9 +145,9 @@ ${customersLine}  failOn: confirmed
   program
     .command('record')
     .helpGroup('Test your integration:')
-    .description('Stand in for Stripe or Metronome while your app\'s tests run, in any language, and record the usage requests it sends. Point the SDK\'s base URL at the printed address; use the file as a scenario\'s eventsFile.')
+    .description('Stand in for your billing provider (Stripe, Metronome, Lago, Orb, OpenMeter, Polar) while your app\'s tests run, in any language: record the usage requests it sends and answer them as the provider would. Point the SDK\'s base URL at the printed address; assert in your tests, or use the file as a scenario\'s eventsFile.')
     .argument('[command...]', 'run this command (after --) with the server up, then stop; it gets BILLCONCILE_RECORDER_URL')
-    .requiredOption('-o, --output <file>', 'JSON Lines file to write (truncated unless --append)')
+    .option('-o, --output <file>', 'JSON Lines file to write (truncated unless --append)', 'recordings/usage.jsonl')
     .option('-p, --port <port>', 'port to listen on (0 = any free port)', '12111')
     .option('--host <host>', 'interface to listen on; anything but this machine (127.0.0.1) needs --control-token or --allow-remote-control', '127.0.0.1')
     .option('--control-token <token>', 'require "Authorization: Bearer <token>" on the control endpoints (/__billconcile/*); also read from BILLCONCILE_RECORDER_TOKEN, and passed to the command as that variable')
@@ -160,6 +161,8 @@ ${customersLine}  failOn: confirmed
     .option('--faults <preset>', `a named set of faults: ${FAULT_PRESET_NAMES.join(', ')}`)
     .option('--delay-requests <n=seconds>', 'usage requests that reach the provider late, e.g. 2=3600 (comma-separated): out-of-order delivery and backfills')
     .option('-c, --config <file>', 'scenario file whose meter and plans price the recording, so tests can assert on /__billconcile/bill and /__billconcile/expect')
+    .option('--forward <url>', 'answer requests that are not usage requests from a server on this machine (a provider mock, http://127.0.0.1:<port>) instead of 404; only local addresses')
+    .option('--allow-unexpected', 'do not fail the run when the app sent requests that are not usage requests (answered 404); by default they fail it, since one is often a usage request sent to the wrong path')
     .option('--customer-key <key>', 'Stripe payload key holding the customer (default stripe_customer_id)')
     .option('--value-key <key>', 'Stripe payload key holding the value (default value)')
     .option('--quantity-property <name>', 'Metronome property holding the quantity (default: count events)')
@@ -182,11 +185,15 @@ Less common options (all but --start/--end can also live in billconcile.yml's as
   --customer-key <key>  --value-key <key>  --quantity-property <name>  --hub-url <url>
   --stripe-usage --stripe-invoices --metronome-usage --metronome-invoices   older spellings of --usage-from/--invoices-from
   --stripe-meter-errors <file|stripe>  Stripe's reports of refused events
+  --customer-terms <file>  agreed discounts (customer,discount_percent), checked against invoice discounts
+  --credits <file>     prepaid credit (customer,balance[,expires_at]), checked against credit lines on invoices
+  --evidence-for <customers...>  only these customers' evidence packs   --upload-evidence  store the packs in the hub
 Start with \`billconcile init\`, then \`billconcile ledger check\`.`)
     .action(async (cliOpts: AssureCliOptions) => {
       code = await runAssure(cliOpts, io, defaultConfig);
     });
 
+  registerExplainCommand(program, io, (c) => { code = c; });
   registerScanCommands(program, io, (c) => { code = c; });
   registerLedgerCommands(program, io, defaultConfig, (c) => { code = c; });
 
@@ -247,6 +254,7 @@ Start with \`billconcile init\`, then \`billconcile ledger check\`.`)
 
 
 interface RecordOptions {
+  allowUnexpected?: boolean;
   output: string;
   port: string;
   host: string;
@@ -261,6 +269,7 @@ interface RecordOptions {
   outage?: string;
   faults?: string;
   config?: string;
+  forward?: string;
   customerKey?: string;
   valueKey?: string;
   quantityProperty?: string;
@@ -323,15 +332,17 @@ async function recordCommand(command: string[], opts: RecordOptions, io: Io): Pr
       ...(opts.faults ? { preset: opts.faults as FaultPreset } : {}),
       ...(billing ? { billing } : {}),
       ...(opts.append ? { append: true } : {}),
-      onUnexpected: (method, path) => io.stderr(`billconcile record: ${method} ${path} is not a usage request; answered 404\n`),
+      ...(opts.forward ? { forward: opts.forward } : {}),
+      onUnexpected: (method, path) => io.stderr(`billconcile record: ${method} ${path} is not a usage request; ${opts.forward ? `forwarded to ${opts.forward}` : 'answered 404'}\n`),
     });
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === 'EADDRINUSE') throw new ConfigError(`port ${port} is in use (pick another with --port, or --port 0 for any free one)`);
+    if (err instanceof RecorderExposureError) throw new ConfigError(err.message);
     throw err;
   }
   io.stdout(`${server.url}\n`);
-  io.stderr(`Recording usage requests to ${opts.output}. Point your Stripe or Metronome SDK at ${server.url}\n`);
+  io.stderr(`Recording usage requests to ${opts.output}. Point your billing SDK's base URL at ${server.url} (BILLCONCILE_RECORDER_URL)\n`);
   if (billing) io.stderr(`Billing checks enabled with ${opts.config}: GET ${server.url}/__billconcile/bill, POST ${server.url}/__billconcile/expect\n`);
   io.record?.onListening?.(server.url);
 
@@ -346,7 +357,16 @@ async function recordCommand(command: string[], opts: RecordOptions, io: Io): Pr
     await server.close();
   }
   io.stderr(`Recorded ${server.recorded} of ${server.requests} usage request${server.requests === 1 ? '' : 's'} to ${opts.output}` +
-    (server.unexpected.length ? `; ${server.unexpected.length} other request(s) answered 404` : '') + '\n');
+    (server.unexpected.length ? `; ${server.unexpected.length} other request(s) ${opts.forward ? 'forwarded' : 'answered 404'}` : '') + '\n');
+  // Like an unmatched request in a mock server, a request answered 404 fails the run: it is often a usage request
+  // sent to the wrong path, which the app's own tests would not notice if it swallows the error.
+  const answered404 = server.unmatched.filter((u) => !u.forwarded);
+  if (answered404.length && !opts.allowUnexpected) {
+    const shown = answered404.slice(0, 10).map((u) => `  ${u.method} ${u.path}${u.hint ? `  (did you mean ${u.hint}?)` : ''}${/^\d+$/.test(u.session) ? '' : `  [session ${u.session}]`}`);
+    io.stderr(`billconcile: ${answered404.length} request${answered404.length === 1 ? ' was' : 's were'} not a usage request and got 404:\n${shown.join('\n')}${answered404.length > 10 ? `\n  ... and ${answered404.length - 10} more` : ''}\n` +
+      'Fix the path, answer them with --forward http://127.0.0.1:<port> (a provider mock), or pass --allow-unexpected.\n');
+    if (exit === EXIT.ok) exit = EXIT.failed;
+  }
   return exit;
 }
 

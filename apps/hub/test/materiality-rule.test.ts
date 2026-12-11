@@ -32,7 +32,7 @@ describe('materiality rule', () => {
     const before = await t.rows();
     expect((await t.settings('materiality', { amount: '150' })).res.status).toBe(303);
     expect(await t.rows()).toEqual(before);
-    expect(text((await t.owner.get(`/o/${t.org.orgId}/settings`)).text)).toContain('Accept small findings by rule');
+    expect(text((await t.owner.get(`/o/${t.org.orgId}/settings/rules`)).text)).toContain('Accept small issues by rule');
   });
 
   it('cannot be turned on without a threshold', async () => {

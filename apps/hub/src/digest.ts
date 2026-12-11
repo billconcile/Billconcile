@@ -57,7 +57,7 @@ export async function sendWeeklyDigests(db: Db, mailer: Mailer, log: Logger, bas
     for (const { p, s, deadlines, unusual } of data.projects) {
       const m = (minor: string | number | undefined) => money(minor ?? 0, p.digits ?? 2, p.currency);
       const lines = [
-        `- New confirmed findings this week: ${s.new_n} (${m(s.new_minor)} not billed)`,
+        `- New confirmed issues this week: ${s.new_n} (${m(s.new_minor)} not billed)`,
         `- Still open, confirmed: ${m(s.open_under)} not billed, ${m(s.open_over)} over-billed`,
         `- Recovered this week: ${m(s.recovered)}`,
         ...(unusual ? [`- Unusual usage: ${unusual} customer${unusual === 1 ? '' : 's'} changed sharply`] : []),
@@ -69,7 +69,7 @@ export async function sendWeeklyDigests(db: Db, mailer: Mailer, log: Logger, bas
     }
     const first = data.projects[0]!.p;
     const notice = { subject: `Billconcile weekly: ${org.name}`, text: blocks.join('\n\n'), url: `${baseUrl}/o/${org.id}/p/${first.slug}` };
-    const footer = 'The weekly digest is on for you in this organization. Turn it off in Settings.';
+    const footer = 'The weekly digest is on for you in this organization. Turn it off in Settings → Alerts.';
     for (const r of data.recipients) {
       try {
         await mailer.send({ to: r.email, subject: notice.subject, text: `${notice.text}\n\n${notice.url}\n\n${footer}`, html: noticeHtml(notice, footer) });

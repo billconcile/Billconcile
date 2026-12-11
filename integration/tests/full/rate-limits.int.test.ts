@@ -1,8 +1,8 @@
 /**
  * Request limits on a hub with low limits (hub-strict in integration/compose.yaml: the same code, limits set through
  * HUB_RATE_LIMIT_*). Each limit answers 429 with Retry-After once reached, counted per person, project or address as
- * documented; sign-in links are throttled silently (the same page, no email). The API-failure limit blocks this
- * runner's address on that hub, so it is checked last.
+ * documented; sign-in links are throttled silently (the same page, no email). The API-failure limit refuses wrong
+ * tokens from this runner's address on that hub, so it is checked last.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { env, uid } from '../../lib/env.js';
@@ -67,11 +67,15 @@ describe('rate limits (429)', () => {
     expect((await emailsTo(email)).length).toBe(3);
   });
 
-  it('wrong API tokens per address: 3 here, then every API call from that address waits', async () => {
+  it('wrong API tokens per address: 3 here, then wrong tokens from that address wait; a valid token still works', async () => {
+    // A project of its own: the one above has used up its reads.
+    const other = await (await new HubBrowser(env.strict).signIn(`other-${id}@limits.it.test`)).setUp(`Other ${id}`);
     const wrong = `bck_${'B'.repeat(43)}`;
     const statuses: number[] = [];
     for (let i = 0; i < 4; i++) statuses.push((await api(wrong, '/api/v1/runs', { base: env.strict })).status);
     expect(statuses).toEqual([401, 401, 401, 429]);
-    expect((await api(org.token, '/api/v1/runs', { base: env.strict })).status).toBe(429);
+    // Every test here reaches the hub from one address, as clients behind a shared address do.
+    expect((await api(other.token, '/api/v1/runs', { base: env.strict })).status).toBe(200);
+    expect((await api(wrong, '/api/v1/runs', { base: env.strict })).status).toBe(429);
   });
 });

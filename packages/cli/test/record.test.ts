@@ -40,14 +40,40 @@ describe('billconcile record', () => {
     expect(readFileSync(file, 'utf8')).toContain('"provider":"metronome"');
   });
 
+  it('fails the run when the app sent a request that is not a usage request, naming the route it likely meant', async () => {
+    const script = `fetch(process.env.BILLCONCILE_RECORDER_URL + '/v1/billing/meter_event', { method: 'POST', body: 'x=1' }).then(() => process.exit(0))`;
+    const t = io();
+    expect(await main(['record', '-o', tmp(), '--port', '0', ...node(script)], t.io)).toBe(1);
+    expect(t.err.join('')).toContain('POST /v1/billing/meter_event  (did you mean POST /v1/billing/meter_events?)');
+    const allowed = io();
+    expect(await main(['record', '-o', tmp(), '--port', '0', '--allow-unexpected', ...node(script)], allowed.io)).toBe(0);
+  });
+
+  it('keeps the command\'s own failing exit code when there are unexpected requests too', async () => {
+    const script = `fetch(process.env.BILLCONCILE_RECORDER_URL + '/v1/customers', { method: 'GET' }).then(() => process.exit(3))`;
+    expect(await main(['record', '-o', tmp(), '--port', '0', ...node(script)], io().io)).toBe(3);
+  });
+
   it('rejects bad options with exit code 2', async () => {
     for (const args of [['--lose-responses', '2,x'], ['--fail-requests', 'first'], ['--port', '70000']]) {
       const t = io();
       expect(await main(['record', '-o', tmp(), ...args], t.io)).toBe(2);
       expect(t.err.join('')).toMatch(/expects comma-separated|--port must be/);
     }
+  });
+
+  it('needs no -o: `billconcile record -- <command>` writes recordings/usage.jsonl', async () => {
     const t = io();
-    expect(await main(['record', '--port', '0'], t.io)).toBe(2); // -o is required
+    expect(await main(['record', '--help'], t.io)).toBe(0);
+    expect(t.out.join('')).toMatch(/-o, --output <file>[\s\S]*\(default:\s+"recordings\/usage\.jsonl"\)/);
+  });
+
+  it('forwards other requests only to a server on this machine', async () => {
+    for (const target of ['https://api.stripe.com', 'http://10.0.0.5:8080', 'not a url']) {
+      const t = io();
+      expect(await main(['record', '-o', tmp(), '--port', '0', '--forward', target, ...node('0')], t.io)).toBe(2);
+      expect(t.err.join('')).toMatch(/only to a server on this machine|forward must be a URL/);
+    }
   });
 
   it('refuses a host beyond this machine unless a control token is set or the exposure is accepted', async () => {

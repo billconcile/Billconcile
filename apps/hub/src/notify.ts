@@ -93,7 +93,7 @@ export class Notifier {
     let emails = 0;
     for (const r of recipients) {
       try {
-        const footer = 'You get this because alerts are on for you in this organization. Turn them off in Settings.';
+        const footer = 'You get this because alerts are on for you in this organization. Turn them off in Settings → Alerts.';
         await this.mailer.send({ to: r.email, subject: notice.subject, text: `${notice.text}\n\n${notice.url}\n\n${footer}`, html: noticeHtml(notice, footer) });
         emails++;
       } catch (err) {

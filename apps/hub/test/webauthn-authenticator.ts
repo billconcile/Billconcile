@@ -37,7 +37,7 @@ export class SoftPasskey {
   register(options: { challenge: string }, overrides: { origin?: string; uv?: boolean } = {}): string {
     const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: options.challenge, origin: overrides.origin ?? this.origin, crossOrigin: false }));
     const flags = 0x01 | (overrides.uv === false ? 0 : 0x04) | 0x40; // user present, verified, attested credential data
-    const attestationObject = isoCBOR.encode(new Map<string, string | Map<string, never> | Uint8Array>([['fmt', 'none'], ['attStmt', new Map()], ['authData', this.authData(flags, true)]]));
+    const attestationObject = isoCBOR.encode(new Map<string, string | Map<string, never> | Uint8Array>([['fmt', 'none'], ['attStmt', new Map<string, never>()], ['authData', this.authData(flags, true)]]));
     return JSON.stringify({ id: b64url(this.id), rawId: b64url(this.id), type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: b64url(clientDataJSON), attestationObject: b64url(attestationObject), transports: ['internal'] } });
   }
 

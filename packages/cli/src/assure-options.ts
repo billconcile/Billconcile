@@ -41,6 +41,7 @@ export const ASSURE_OPTIONS = {
   stripeCustomerMetadata: { flag: '--stripe-customer-metadata <key>', help: 'map customers through this metadata key on each Stripe customer (holds your ID)', config: 'customers' },
   plan: { flag: '--plan <name>', help: 'plan to price with (default: the only plan)', config: 'value', hidden: true },
   recording: { flag: '--recording <file>', help: 'what your app sent (billconcile record): matches events one by one when the ledger has ids', config: 'path' },
+  recordingSession: { flag: '--recording-session <name>', help: 'the session to read, when the --recording file holds several (billconcile record starts one at each reset)', config: 'value' },
   stripeMeterErrors: { flag: '--stripe-meter-errors <file|stripe>', help: 'Stripe meter error reports: "stripe" reads them from the API (GET only), or a file of v1.billing.meter.error_report_triggered events (JSON or JSON Lines) or a CSV of invalid events (identifier, error_code). Rejected events are matched to what you sent', config: 'path', hidden: true },
   providerUsage: { flag: '--provider-usage <file>', help: 'what the provider counted per customer: CSV or JSON Lines (customer, quantity)', config: 'source' },
   stripeUsage: { flag: '--stripe-usage', help: 'read what the Stripe meter counted (read-only; STRIPE_SECRET_KEY)', config: 'source', hidden: true },
@@ -68,6 +69,9 @@ export const ASSURE_OPTIONS = {
   uploadEvidence: { flag: '--upload-evidence', help: 'with --upload and --evidence: also store the evidence packs in the hub, for disputes and audits. This sends those customers\' usage events (the packs\' events CSVs) to the hub; without it, no usage data leaves', config: 'switch', hidden: true },
   hubUrl: { flag: '--hub-url <url>', help: 'hub address (default BILLCONCILE_HUB_URL)', config: 'value', hidden: true },
   json: { flag: '--json', help: 'print the report as JSON', config: 'cli' },
+  customer: { flag: '--customer <ids...>', help: 'print only these customers\' findings (IDs or names); the totals, files, upload and exit code still cover every customer', config: 'cli' },
+  summary: { flag: '--summary', help: 'print the totals and causes only, not each finding', config: 'cli' },
+  limit: { flag: '--limit <n>', help: 'findings printed per cause (default 20; 0 prints every one)', config: 'cli' },
   failOn: { flag: '--fail-on <confidence>', help: 'exit 1 when an open discrepancy is at least this certain (default potential)', config: 'value', choices: ['confirmed', 'potential', 'investigate', 'never'], fallback: 'potential' },
   customerKey: { flag: '--customer-key <key>', help: 'Stripe payload key holding the customer (default stripe_customer_id)', config: 'value', hidden: true },
   valueKey: { flag: '--value-key <key>', help: 'Stripe payload key holding the value (default value)', config: 'value', hidden: true },
@@ -88,6 +92,8 @@ export interface AssureOptions {
   stripeCustomerMetadata?: string;
   plan?: string;
   recording?: string;
+  /** One session of a recording that holds several: each is a separate account's history, never merged. */
+  recordingSession?: string;
   stripeMeterErrors?: string;
   providerUsage?: string;
   stripeUsage?: boolean;
@@ -117,6 +123,10 @@ export interface AssureOptions {
   uploadEvidence?: boolean;
   hubUrl?: string;
   json?: boolean;
+  /** What the terminal shows; files and the exit code always cover every customer. */
+  customer?: string[];
+  summary?: boolean;
+  limit?: string;
   failOn: Confidence | 'never';
   customerKey?: string;
   valueKey?: string;

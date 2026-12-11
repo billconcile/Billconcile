@@ -32,7 +32,7 @@ describe('pasted test key', () => {
     const [row] = await sql<{ stripe_key_encrypted: string; stripe_key_hint: string }>('hub_main', 'select stripe_key_encrypted, stripe_key_hint from projects where id = $1', [projectId]);
     expect(row!.stripe_key_encrypted).toMatch(/^v2:/);
     expect(row!.stripe_key_encrypted).not.toContain('rk_test');
-    const page = (await owner.get(org.settings)).text;
+    const page = (await owner.get(`${org.settings}/scan`)).text;
     expect(page).toContain(row!.stripe_key_hint);
     expect(page).not.toContain(RK);
   });
@@ -78,7 +78,7 @@ describe('Connect Stripe (OAuth)', () => {
     const again = new URL((await owner.post(`${o2.settings}/projects/${p2}/stripe-connect`)).location!);
     const back = await owner.get(`/stripe/connected?state=${encodeURIComponent(again.searchParams.get('state')!)}&code=ac_integration`);
     expect(back.status).toBe(303);
-    expect(back.location).toBe(`/o/${o2.orgId}/settings?stripe=connected`);
+    expect(back.location).toBe(`/o/${o2.orgId}/settings/scan?stripe=connected`);
     // The same state cannot be used twice.
     expect((await owner.get(`/stripe/connected?state=${encodeURIComponent(again.searchParams.get('state')!)}&code=ac_integration`)).status).toBeGreaterThanOrEqual(400);
     const exchanges = (await stubRequests('api.stripe.com')).filter((r) => r.path === '/v1/oauth/token');

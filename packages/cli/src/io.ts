@@ -1,6 +1,6 @@
 /** What the CLI talks to: output, environment, HTTP implementations and clocks, all injectable for tests. */
 import { readFileSync } from 'node:fs';
-import { ConfigError } from '@billconcile/core';
+import { ConfigError, parseRecording, RecordingError, type RecordedEvent, type RecordingOptions } from '@billconcile/core';
 import type { FetchLike as ProviderFetch } from '@billconcile/providers';
 import type { FetchLike as MetronomeFetch } from '@billconcile/metronome';
 import type { FetchLike } from '@billconcile/stripe';
@@ -63,5 +63,15 @@ export function readText(path: string): string {
     return readFileSync(path, 'utf8');
   } catch (err) {
     throw new ConfigError(`Cannot read ${path}: ${(err as Error).message}`);
+  }
+}
+
+/** A send log from disk. What is wrong with it (an unreadable line, several sessions) is the user's to fix: said plainly, not thrown as a crash. */
+export function readRecording(path: string, opts: RecordingOptions = {}): RecordedEvent[] {
+  try {
+    return parseRecording(readText(path), path, opts);
+  } catch (err) {
+    if (err instanceof RecordingError) throw new ConfigError(err.message);
+    throw err;
   }
 }

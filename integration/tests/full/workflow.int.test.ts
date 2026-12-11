@@ -56,7 +56,7 @@ describe('assignment and comments', () => {
     const f = byImpact(20000);
     const memberId = (await sql<{ id: string }>('hub_main', 'select id from users where email = $1', [memberEmail]))[0]!.id;
     expect((await owner.post(`${org.projectPath}/discrepancies/${f.id}/assign`, { assignee: memberId })).status).toBe(303);
-    const mail = await waitForEmail(memberEmail, (m) => m.subject.includes('assigned you a billing discrepancy'));
+    const mail = await waitForEmail(memberEmail, (m) => m.subject.includes('assigned you a billing issue'));
     expect(mail.text).toContain(`/discrepancies/${f.id}`);
   });
 
@@ -65,7 +65,7 @@ describe('assignment and comments', () => {
     const at = `${org.projectPath}/discrepancies/${f.id}`;
     const secret = `call ${id} on +1 555 0100`;
     expect((await owner.post(`${at}/comments`, { body: secret })).status).toBe(303);
-    const mail = await waitForEmail(memberEmail, (m) => m.subject.includes('commented on a billing finding'));
+    const mail = await waitForEmail(memberEmail, (m) => m.subject.includes('commented on a billing issue'));
     expect(mail.text).not.toContain(secret);
     const page = await member.get(at);
     expect(page.text).toContain(secret);

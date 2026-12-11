@@ -105,9 +105,12 @@ describe('a finance team closes a month in the browser', () => {
   });
 
   it('turns on a second approval and adds a colleague and an auditor', async () => {
+    // Settings is one page per subject, with tabs between them.
     await controller.click('nav.main >> text=Settings');
+    await controller.click('nav.tabs >> text=Review rules');
     await controller.click('text=Require a second approval');
     await expect.poll(() => controller.locator('main').first().innerText()).toContain('A second person must approve each period sign-off');
+    await controller.click('nav.tabs >> text=Members');
     for (const [email, role] of [['checker@e2e.test', 'member'], ['auditor@e2e.test', 'auditor']] as const) {
       await controller.fill('#memail', email);
       await controller.selectOption('form[action$="/settings/members"] select[name=role]', role);
@@ -118,7 +121,7 @@ describe('a finance team closes a month in the browser', () => {
 
   it('prepares the sign-off; a note is required while material confirmed findings are open', async () => {
     await controller.click('nav.main >> text=Month-end close');
-    await expect.poll(() => controller.locator('h1').first().innerText()).toContain('Month-end close: 2026-01-01 → 2026-02-01');
+    await expect.poll(() => controller.locator('h1').first().innerText()).toContain('Month-end close: January 2026');
     await expect.poll(() => controller.locator('.tiles').first().innerText()).toContain('invoiced less by');
     await controller.click('text=Prepare the sign-off');
     await expect.poll(() => controller.locator('.error').first().innerText()).toContain('still open for this period');
@@ -157,7 +160,7 @@ describe('a finance team closes a month in the browser', () => {
   });
 
   it('folds small findings once materiality is set, and shows them on request', async () => {
-    await controller.goto(`${orgUrl}/settings`);
+    await controller.goto(`${orgUrl}/settings/rules`);
     await controller.locator('form[action$="/materiality"] input[name=amount]').fill('150');
     await controller.locator('form[action$="/materiality"] button').click();
     await controller.goto(`${projectUrl}/discrepancies?active=1`);
@@ -167,7 +170,7 @@ describe('a finance team closes a month in the browser', () => {
   });
 
   it('accepts small findings by rule once turned on, and shows chain coverage across projects', async () => {
-    await controller.goto(`${orgUrl}/settings`);
+    await controller.goto(`${orgUrl}/settings/rules`);
     await controller.click('form[action$="/auto-accept"] button');
     await expect.poll(() => controller.locator('form[action$="/auto-accept"]').first().innerText()).toContain('Turn off');
     // With second approval on, the rule proposes; the findings list shows what waits.
@@ -176,7 +179,7 @@ describe('a finance team closes a month in the browser', () => {
     await controller.goto(`${projectUrl}/reports`);
     await controller.click('text=Coverage across all projects');
     await expect.poll(async () => (await controller.locator('h1').first().innerText()).trim()).toBe('Chain coverage');
-    await expect.poll(() => controller.locator('.flash').first().innerText()).toMatch(/Latest runs, all projects: \d+ of \d+ links checked/);
+    await expect.poll(() => controller.locator('.flash').first().innerText()).toMatch(/Latest reconciliations, all projects: \d+ of \d+ links checked/);
   });
 
   it('an auditor reads the audit log with its chain checked, and cannot sign off', async () => {

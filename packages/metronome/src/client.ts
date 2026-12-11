@@ -4,7 +4,7 @@
  * Metronome API tokens do not say whether they belong to a sandbox or to production, and no response says so
  * either. So every Metronome token is treated as possibly live:
  *   - it is used only with explicit consent (allowLiveRead, the CLI's --allow-live-read);
- *   - only reads are sent: GET, plus the two usage queries that Metronome exposes as POST. Anything else is
+ *   - only reads are sent: GET, plus the queries that Metronome exposes as POST (READ_ONLY_POSTS). Anything else is
  *     refused before it is sent;
  *   - the token is never logged: errors are passed through redact().
  * Ask Metronome support for a token scoped to read-only access.
@@ -28,6 +28,9 @@ export const READ_ONLY_POSTS = new Set([
   '/v1/usage', '/v1/usage/groups',
   // Pricing reads (drift, import): Metronome's contract-pricing API reads with POST.
   '/v1/contract-pricing/rate-cards/getRates', '/v1/contract-pricing/rate-cards/get', '/v1/contract-pricing/products/get',
+  // Contract reads (assure): a customer's overrides, commits and credits. "For a given customer, lists a page of
+  // their contracts" (Metronome API reference). Added with the owner's written approval, 2026-12-09.
+  '/v2/contracts/list',
 ]);
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{

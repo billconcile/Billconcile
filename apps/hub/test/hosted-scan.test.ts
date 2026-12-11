@@ -34,7 +34,8 @@ describe('hosted Stripe scan', () => {
     const org = await owner.setUp('Scan Co');
     const [p] = await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
     const settings = `/o/${org.orgId}/settings`;
-    expect((await owner.get(settings)).text).toContain('Hosted Stripe scan');
+    expect((await owner.get(`${settings}/scan`)).text).toContain('Hosted Stripe scan');
+    expect((await owner.get(settings)).text).toContain('Stripe scan</a>');
     expect((await owner.post(`${settings}/projects/${p!.id}/stripe-key`, { key: 'sk_live_abc' })).res.status).toBe(400);
     // Live accounts connect through Stripe; a pasted live key is refused, even a restricted one.
     const live = await owner.post(`${settings}/projects/${p!.id}/stripe-key`, { key: 'rk_' + 'live_51FakeRestrictedKeyForHubTests0000000000abcd' });
@@ -45,7 +46,7 @@ describe('hosted Stripe scan', () => {
     expect(row!.stripe_key_encrypted).toMatch(/^v2:/);
     expect(row!.stripe_key_encrypted).not.toContain('rk_test');
     expect(row!.stripe_key_hint).toBe('rk_test_…abcd');
-    const page = (await owner.get(settings)).text;
+    const page = (await owner.get(`${settings}/scan`)).text;
     expect(page).toContain('rk_test_…abcd');
     expect(page).not.toContain('Connect Stripe</button>'); // no Stripe app on this hub
     expect(page).not.toContain(RK);
@@ -57,7 +58,7 @@ describe('hosted Stripe scan', () => {
     const found = (await hub.db.tenant(org.orgId, (tx) => tx.query<{ id: string; confidence: string; impact_minor: number | string; cause: string }>('select id, confidence, impact_minor, cause from discrepancies')))
       .map((d) => ({ ...d, impact_minor: Number(d.impact_minor) }));
     expect(found).toEqual([expect.objectContaining({ confidence: 'confirmed', impact_minor: 1000, cause: 'late_not_invoiced' })]);
-    expect(hub.mailer.sent.some((m) => m.subject.startsWith('1 new confirmed billing discrepancy'))).toBe(true);
+    expect(hub.mailer.sent.some((m) => m.subject.startsWith('1 new confirmed billing issue'))).toBe(true);
     // Scheduled again (an hour on): the same finding, not a new one.
     await owner.post(`${settings}/projects/${p!.id}/scan-schedule`, { hours: '1' });
     await hub.db.system((tx) => tx.query("update projects set last_scan_at = '2026-02-10T00:00:00Z' where id = $1", [p!.id]));
@@ -79,7 +80,8 @@ describe('hosted Stripe scan', () => {
     const owner = await new off.Browser().signIn('owner@noscan.test');
     const org = await owner.setUp('No Scan Co');
     const [p] = await off.db.tenant(org.orgId, (tx) => tx.query<{ id: string }>('select id from projects'));
-    expect((await owner.get(`/o/${org.orgId}/settings`)).text).not.toContain('Hosted Stripe scan');
+    expect((await owner.get(`/o/${org.orgId}/settings`)).text).not.toContain('Stripe scan');
+    expect((await owner.get(`/o/${org.orgId}/settings/scan`)).text).toContain('not turned on for this hub');
     expect((await owner.post(`/o/${org.orgId}/settings/projects/${p!.id}/stripe-key`, { key: RK })).res.status).toBe(404);
     const owner2 = await new hub.Browser().signIn('owner@scan2.test');
     const org2 = await owner2.setUp('Scan Two');

@@ -13,6 +13,7 @@
  *   sign-on and a shorter session lifetime (routes/shared.ts).
  * - Logs carry request IDs, routes, statuses and durations; never secrets, emails or report contents.
  */
+import type { CiIssuer } from './ci-identity.js';
 import type { EncryptionKey } from './secrets.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -43,6 +44,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerCloseRoutes } from './routes/close.js';
 import { registerDashboardRoutes } from './routes/dashboard.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { registerCiRoutes } from './routes/ci.js';
 import { MinorUnitRangeError } from '@billconcile/core';
 
 export { safeNext } from './routes/shared.js';
@@ -93,6 +95,10 @@ export interface HubConfig {
   ssoRedirectOrigins?: string[];
   /** HUB_SSO_EVERY_PLAN=1: single sign-on for every organization, whatever its plan (a self-hosted hub with an enterprise licence). */
   ssoEveryPlan?: boolean;
+  /** CI providers accepted for uploads without a stored token (ci-identity.ts); GitHub Actions and gitlab.com if unset. */
+  ciIssuers?: CiIssuer[];
+  /** HTTP for the CI providers' discovery documents and keys (tests inject a fake). */
+  ciFetch?: OidcFetch;
   /** Request limits (HUB_RATE_LIMIT_<NAME>); the defaults in ratelimit.ts otherwise. */
   rateLimits?: RateLimits;
   /**
@@ -106,7 +112,7 @@ export interface HubConfig {
  * Which request limit (ratelimit.ts) a signed-in page request falls under, and whose count it is ("user" or the organization in the path),
  * or null for requests that are not limited here (pages, sign-in, the API, which limits itself).
  */
-export function classifyRequest(method: string, path: string): { limit: 'export' | 'scan' | 'admin' | 'account' | 'write'; by: 'user' | 'org' } | null {
+export function classifyRequest(method: string, path: string): { limit: 'export' | 'admin' | 'account' | 'write'; by: 'user' } | { limit: 'scan'; by: 'org' } | null {
   if (path.startsWith('/api/') || path.startsWith('/static/')) return null;
   if (method === 'GET') {
     if (/^\/o\/[^/]+\/(p\/[^/]+\/[^/]+\.csv|audit\.csv|settings\/export)$/.test(path)) return { limit: 'export', by: 'user' };
@@ -258,8 +264,11 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
     const user = c.get('user');
     const kind = user ? classifyRequest(c.req.method, c.req.path) : null;
     if (user && kind) {
-      const subject = kind.by === 'org' ? `org:${/^\/o\/([^/]+)/.exec(c.req.path)?.[1] ?? ''}` : `user:${user.userId}`;
-      const r = await h.limiters[kind.limit].hit(subject, now());
+      // A limit per organization (scans) is counted by orgAccess, once the route has checked that this person may do
+      // this there: counted here, from the path, anyone signed in could use up another organization's allowance.
+      // Here the request counts as a change by this person, so refused attempts are limited too.
+      if (kind.by === 'org') c.set('orgLimit', kind.limit);
+      const r = await h.limiters[kind.by === 'org' ? 'write' : kind.limit].hit(`user:${user.userId}`, now());
       if (!r.allowed) throw new TooManyRequests(r.retryAfterS);
     }
     await next();
@@ -278,7 +287,7 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
       c.set('scripts', true);
       const session = c.get('session');
       return c.html(layout({ title: 'Sign-in required', scripts: true, ...(c.get('user') ? { user: { email: c.get('user')!.email } } : {}), ...(session ? { csrf: h.csrfFor(session) } : {}) },
-        signInRequiredPage({ orgName: err.orgName, orgId: err.orgId, policy: err.policy, owner: err.owner, sso: h.ssoAvailable && err.ssoIncluded, csrf: session ? h.csrfFor(session) : '' })), 403);
+        signInRequiredPage({ orgName: err.orgName, orgId: err.orgId, policy: err.policy, owner: err.owner, sso: h.ssoAvailable && err.ssoIncluded, awaitingApproval: err.awaitingApproval, csrf: session ? h.csrfFor(session) : '' })), 403);
     }
     if (err instanceof HubError) {
       if (err.status === 401) c.header('WWW-Authenticate', 'Bearer');
@@ -338,6 +347,7 @@ export function createHubApp(cfg: HubConfig): Hono<Env> {
   registerDashboardRoutes(h);
   registerCloseRoutes(h);
   registerSettingsRoutes(h);
+  registerCiRoutes(h);
 
   return app;
 }

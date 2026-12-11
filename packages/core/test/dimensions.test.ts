@@ -55,6 +55,18 @@ describe('reconcileRevenueByDimension', () => {
     expect(r.discrepancies.map((d) => [d.category, d.dimension?.value, d.impact.amountMinor])).toEqual([['pricing', 'model-l', -1000]]);
   });
 
+  it('reports in the currency\'s own minor unit: a JPY plan without minorUnitDigits is whole yen, as each value\'s run counts it', () => {
+    const yen = (unitPrice: string) => ({ currency: 'jpy', usage: { type: 'per_unit' as const, unitPrice } });
+    const r = reconcileRevenueByDimension({ ...base, dimension: { key: 'model', plans: { 'model-s': { name: 'small', model: yen('1') }, 'model-l': { name: 'large', model: yen('10') } } }, usage, submitted });
+    // a3 (200 large-model tokens) never sent: 200 × 10 yen. With two digits it read as 20.00 JPY.
+    expect(r.minorUnitDigits).toBe(0);
+    expect(r.discrepancies.map((d) => d.impact.amountMinor)).toEqual([2000]);
+    expect(formatAssurance(r)).toContain('not billed 2000 JPY');
+    // A plan that sets its own digits must agree with the others' default, or the run is refused.
+    expect(() => reconcileRevenueByDimension({ ...base, dimension: { key: 'model', plans: { 'model-s': { name: 'small', model: yen('1') }, 'model-l': { name: 'large', model: { ...yen('10'), minorUnitDigits: 2 } } } }, usage, submitted })).toThrow(/same currency/);
+    expect(reconcileRevenueByDimension({ ...base, dimension: { key: 'model', plans: { 'model-s': { name: 'small', model: yen('1') }, 'model-l': { name: 'large', model: { ...yen('10'), minorUnitDigits: 0 } } } }, usage, submitted }).minorUnitDigits).toBe(0);
+  });
+
   it('refuses values that have no plan instead of pricing them with the wrong one', () => {
     const odd = parseLedger(['customer,quantity,model', 'cus_a,5,model-x'].join('\n'), 'l');
     expect(() => reconcileRevenueByDimension({ ...base, usage: odd })).toThrow(ConfigError);

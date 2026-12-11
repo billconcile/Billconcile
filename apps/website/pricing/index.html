@@ -20,7 +20,7 @@
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
         <a href="/#testing">Testing</a>
-        <a href="/#verification">Verification</a>
+        <a href="/#verification">Reconciliation</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +28,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="btn btn-small" href="/start/">Get started</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -120,9 +120,15 @@
       <div class="wrap closing-grid">
         <div class="closing-copy">
           <h2 id="early-title">Request early access</h2>
-          <p class="lede">For the hosted hub or a migration check, leave your email and we will reply to arrange it.</p>
+          <p class="lede">For the hosted hub or a migration check, get in touch and we will reply to arrange it.</p>
         </div>
-        <form class="signup form-card" id="signup-pricing" data-done="Thanks. We will reply to that address." novalidate>
+        <div class="form-card signup-mail" data-signup-fallback>
+          <h3>Request by email</h3>
+          <p>Write to <a href="mailto:support@billconcile.com?subject=Early%20access">support@billconcile.com</a> and say whether you want the hosted hub, a migration check or both. You will get an answer within two business days.</p>
+          <a class="btn btn-block" href="mailto:support@billconcile.com?subject=Early%20access">Email support@billconcile.com</a>
+          <p class="note">A reply about what you asked for. No newsletter.</p>
+        </div>
+        <form class="signup form-card" id="signup-pricing" data-done="Thanks. We will reply to that address." novalidate hidden>
           <label for="email-pricing">Your work email</label>
           <input id="email-pricing" name="email" type="email" autocomplete="email" placeholder="you@company.com" required>
           <label for="interest-pricing">I’m interested in</label>
@@ -145,14 +151,15 @@
           <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Billconcile
         </a>
-        <p>Billing testing and verification for usage-based software. Open source, read-only, and it runs where your data is.</p>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
       </div>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing testing</a>
-          <a href="/#verification">Billing verification</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
           <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>
           <a href="/pricing/" aria-current="page">Pricing</a>
           <a href="/changelog/">Changelog</a>

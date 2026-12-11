@@ -94,7 +94,7 @@ export async function startStripeConnect(db: Db, app: StripeAppConfig, orgId: st
 export async function takeStripeConnectState(db: Db, state: string, userId: string, now: Date): Promise<{ orgId: string; projectId: string }> {
   const [row] = await db.system((tx) => tx.query<{ org_id: string; project_id: string; user_id: string; expires_at: Date }>(
     'delete from stripe_oauth_states where state_hash = $1 returning org_id, project_id, user_id, expires_at', [sha256(state)]));
-  if (!row || row.user_id !== userId || new Date(row.expires_at) < now) throw new HubError('This Stripe connection link has expired or was started by someone else. Start again from Settings.', 400);
+  if (!row || row.user_id !== userId || new Date(row.expires_at) < now) throw new HubError('This Stripe connection link has expired or was started by someone else. Start again from Settings → Stripe scan.', 400);
   return { orgId: row.org_id, projectId: row.project_id };
 }
 
@@ -107,7 +107,7 @@ export async function finishStripeConnect(deps: ScanDeps, at: { orgId: string; p
   } catch (err) {
     // Stripe's refusal (it answered: status set) is shown; a network failure, or anything else, is a fixed sentence,
     // with the detail (host names, errno) in the log only.
-    if (err instanceof StripeOAuthError && err.status > 0) throw new HubError(`${err.message}. Start again from Settings.`, 409);
+    if (err instanceof StripeOAuthError && err.status > 0) throw new HubError(`${err.message}. Start again from Settings → Stripe scan.`, 409);
     deps.log?.warn('stripe connect failed', { org: at.orgId, project: at.projectId, error: (err as Error)?.name ?? 'unknown', message: errorText(err) });
     throw new HubError(STRIPE_UNREACHABLE, 409);
   }

@@ -90,7 +90,7 @@ describe('projects and API tokens', () => {
     // The token is shown once and stored only as a hash.
     const stored = JSON.stringify(await sql('hub_main', 'select * from api_tokens where org_id = $1', [org.orgId]));
     expect(stored).not.toContain(token2);
-    expect((await admin.get(org.settings)).text).not.toContain(token2);
+    expect((await admin.get(`${org.settings}/access`)).text).not.toContain(token2);
   });
 });
 
@@ -101,7 +101,7 @@ describe('isolation between organizations', () => {
     const o = `/o/${other.orgId}`;
     const [proj] = await sql<{ id: string }>('hub_main', 'select id from projects where org_id = $1', [other.orgId]);
     const gets = [o, p, `${p}/discrepancies`, `${p}/discrepancies/${f!.id}`, `${p}/discrepancies.csv`, `${p}/charges.csv`, `${p}/runs`, `${p}/customers`, `${p}/close`, `${p}/reports`, `${p}/connect`,
-      `${o}/settings`, `${o}/audit`, `${o}/audit.csv`, `${o}/coverage`, `${o}/settings/export`];
+      `${o}/settings`, `${o}/settings/members`, `${o}/settings/access`, `${o}/settings/alerts`, `${o}/settings/rules`, `${o}/settings/scan`, `${o}/settings/data`, `${o}/audit`, `${o}/audit.csv`, `${o}/coverage`, `${o}/settings/export`];
     for (const g of gets) expect((await owner.get(g)).status, `GET ${g}`).toBe(404);
     const posts: [string, Record<string, string>][] = [
       [`${p}/discrepancies/${f!.id}/status`, { status: 'acknowledged', note: '' }], [`${p}/discrepancies/${f!.id}/comments`, { body: 'x' }],

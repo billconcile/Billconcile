@@ -4,10 +4,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { startRecordingServer } from '../src/index.js';
 
+/** The requests below carry fixed timestamps (January 2026): the provider's clock is set beside them, or they would be refused as too old. */
+const NOW = () => new Date('2026-01-15T12:00:00Z');
+
 describe('recording Lago and Orb', () => {
   it('records each and answers in the provider\'s shape', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'lo-')), 'rec.jsonl');
-    const server = await startRecordingServer({ file });
+    const server = await startRecordingServer({ now: NOW, file });
     try {
       const post = (path: string, body: unknown) => fetch(`${server.url}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const orb = await post('/v1/ingest', { events: [{ idempotency_key: 'k1', external_customer_id: 'c', event_name: 'api', timestamp: '2026-01-15T12:00:00Z', properties: {} }] });
@@ -26,7 +29,7 @@ describe('recording Lago and Orb', () => {
   // As a real Lago v1.57.0 answered on 2026-12-01 (docs/open-source-verification.md).
   it('answers Lago like Lago: repeats and non-unix timestamps refused with 422, batches all-or-nothing', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'lo-')), 'rec.jsonl');
-    const server = await startRecordingServer({ file });
+    const server = await startRecordingServer({ now: NOW, file });
     try {
       const post = (path: string, body: unknown) => fetch(`${server.url}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const ev = (tx: string, sub = 'acme', extra = {}) => ({ transaction_id: tx, external_subscription_id: sub, code: 'tokens', properties: { total_tokens: 10 }, ...extra });

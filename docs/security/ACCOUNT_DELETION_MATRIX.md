@@ -18,7 +18,7 @@ table or column that references a user fails that test until it is added here.
 - Needs a session confirmed in the last 10 minutes and the email address typed out.
 - Every session row goes with the user row, so every browser signed in as them is signed out at once (tested with
   two sessions).
-- An owner cannot delete their account. Ownership is transferred first (Settings → Ownership; `transferOwnership`,
+- An owner cannot delete their account. Ownership is transferred first (Settings → Members → Ownership; `transferOwnership`,
   which locks the organization so it cannot cross the new owner deleting their own account) or the organization is
   deleted. The database allows one owner per organization (migration 037, `memberships_one_owner`).
 
@@ -48,6 +48,7 @@ table or column that references a user fails that test until it is added here.
 | `finding_comments.redacted_by` | cleared | Who removed a comment's text. |
 | `api_tokens.created_by` | cleared | Project tokens belong to the organization and keep working (its CI uploads with them). An admin revokes them in Settings if wanted. |
 | `notification_channels.created_by` | cleared | Slack channels belong to the organization. |
+| `ci_trust_rules.created_by` | cleared | CI trust rules belong to the organization and keep letting its CI upload. An admin removes them in Settings if wanted. |
 | `audit_log.actor_id` | kept (random id only) | The audit log is append-only and hash-chained; changing an entry breaks the chain. Entries keep the account's random id, which no longer resolves to an email once the user row is gone. Kept as long as the organization exists; deleted with it. Entries hold ids and settings, never emails (`audit()` callers pass ids). |
 | `audit_log.target` | kept (random id only) | As above (for example `member.added` names the member by id). |
 | `rate_limit_hits.key_hash` | kept until purged | SHA-256 of `email:<address>` for sign-in limits: a hash, not reversible without guessing the address. Purged after 24 hours. |

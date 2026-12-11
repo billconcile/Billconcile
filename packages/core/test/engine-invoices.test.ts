@@ -311,6 +311,14 @@ describe('checkInvoices: one-off charges no plan describes', () => {
     expect(drafts([inv({ lines: [line({}), otherPrice, unknown, handCredit] })]).filter((d) => d.category === 'unexpected_charge')).toEqual([]);
     expect(drafts([inv({ lines: [line({})] }), inv({ id: 'in_2', lines: [oneOff] })]).filter((d) => d.category === 'unexpected_charge')).toEqual([]);
   });
+
+  it('is not read in the run\'s currency when its invoice is in another: 5000 yen is not 50.00 USD', () => {
+    const yen = inv({ id: 'in_jpy', currency: 'jpy', lines: [line({}), line({ id: 'il_yen', kind: 'other', quantity: undefined, amountMinor: 5000, description: 'Setup', origin: 'one_off' })] });
+    const found = drafts([yen]);
+    expect(found.filter((d) => d.category === 'unexpected_charge')).toEqual([]);
+    // The invoice is still reported, unpriced, as being in another currency.
+    expect(found.filter((d) => d.cause === 'currency').map((d) => [d.confidence, d.amountMinor])).toEqual([['investigate', null]]);
+  });
 });
 
 describe('the plan counts in the currency\'s minor unit by default', () => {

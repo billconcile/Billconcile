@@ -20,7 +20,7 @@
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Main">
         <a href="/#testing">Testing</a>
-        <a href="/#verification">Verification</a>
+        <a href="/#verification">Reconciliation</a>
         <a href="/docs/">Docs</a>
         <a href="/guides/" aria-current="true">Guides</a>
         <a href="/trust/">Security</a>
@@ -28,7 +28,7 @@
       </nav>
       <div class="site-actions">
         <a href="https://github.com/billconcile/Billconcile">GitHub</a>
-        <a class="btn btn-small" href="/start/">Get started</a>
+        <a class="btn btn-small" href="/try/">Run the sample</a>
       </div>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
     </div>
@@ -65,7 +65,7 @@ await stripe.billing.meterEvents.create({ event_name: 'api_requests', identifier
 <pre class="code">assure:
   ledger: "logs/ledger-{month}.jsonl"
   recording: "logs/usage-{month}.jsonl"</pre>
-      <p>If the process dies between the two lines, the ledger has the event and the send log does not, and <code>assure</code> reports it as never sent. <code>record()</code> resolves when the operating system has the line, which survives your process dying; with <code>durable: true</code> it resolves once the line is forced to the disk, which survives a power loss too, at one disk flush per event. A write that fails rejects <code>record()</code>, and <code>flush()</code> after it. Quantities are written as strings, never through a float. In another language, write the same JSON line: <code>{"id", "customer", "quantity", "timestamp"}</code>.</p>
+      <p>If the process dies after the ledger line and before the request, the ledger has the event and the provider does not, and <code>assure</code> reports it as never sent. <code>record()</code> resolves when the operating system has the line, which survives your process dying; with <code>durable: true</code> it resolves once the line is forced to the disk, which survives a power loss too, at one disk flush per event. A write that fails rejects <code>record()</code>, and <code>flush()</code> after it. Quantities are written as strings, never through a float. In another language, write the same JSON line: <code>{"id", "customer", "quantity", "timestamp"}</code>.</p>
 
       <h2 id="python">Python, or any other language</h2>
       <p>Write the same JSON line yourself after each send. This helper wraps Stripe’s Python SDK:</p>
@@ -109,6 +109,11 @@ def send_meter_event(stripe, event_name, identifier, customer, value, timestamp=
       <p>Each line looks like this; any language can write it:</p>
 <pre class="code">{"provider":"stripe","sentAt":"2026-01-15T12:00:01Z","outcome":"accepted","status":200,"body":{"event_name":"tokens","identifier":"req_81f2","timestamp":"1768478400","payload":{"stripe_customer_id":"cus_PqR8s1","value":"1200"}}}</pre>
 
+      <h2 id="gaps">What a missing line means</h2>
+      <p>The send log is best effort on purpose: a line is written after the request finishes, it never holds the request up, and a write that fails is dropped. So a line shows a request was sent, and a missing line shows nothing by itself: the process may have stopped between the request and the write.</p>
+      <p><code>assure</code> reads it that way. An event your records have and the log lacks is a confirmed “never sent” only as far as the provider’s own count, or the invoice, is short by it too. When the provider counted everything, the gap is in the log: nothing is reported as lost, and a warning says so. When the count is short by less than the missing events, they are reported as potential, because a total can’t say which of them arrived. With a send log and nothing from the provider to check it against, a missing event is reported as never sent, so give <code>assure</code> the provider’s count whenever you can. Your usage records are the durable side; the send log is the evidence of sending.</p>
+      <p>Stripe’s v2 API (the meter event stream) is logged too, one line per request with its events. Stripe answers a v2 request before it checks the events, so <code>accepted</code> on a v2 line means received, not counted; add <code>--stripe-meter-errors</code> to learn what Stripe refused afterwards.</p>
+
       <h2 id="use">Use it</h2>
 <pre class="code">assure:
   recording: logs/usage-{month}.jsonl     <span class="c"># {month} becomes the period's month</span></pre>
@@ -124,14 +129,15 @@ def send_meter_event(stripe, event_name, identifier, customer, value, timestamp=
           <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M6.5 18.5 11 12l3.2 4.2 3.2-7.4 4.1 9.7" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Billconcile
         </a>
-        <p>Billing testing and verification for usage-based software. Open source, read-only, and it runs where your data is.</p>
+        <p>Billing tests and reconciliation for usage-based software. Open source, read-only, and it runs where your data is.</p>
       </div>
       <nav class="foot-nav" aria-label="Footer">
         <div>
           <span class="foot-title">Product</span>
-          <a href="/#testing">Billing testing</a>
-          <a href="/#verification">Billing verification</a>
+          <a href="/#testing">Billing tests</a>
+          <a href="/#verification">Reconciliation</a>
           <a href="/try/">Interactive demo</a>
+          <a href="/for-finance/">For finance</a>
           <a href="/providers/">Providers</a>
           <a href="/pricing/">Pricing</a>
           <a href="/changelog/">Changelog</a>

@@ -5,8 +5,8 @@
  *
  * Exactly the same evaluation as a scenario with `eventsFile`: the recorded events go through runScenario.
  */
-import { ConfigError, parseTestFile, type ScenarioDef, type TestFile } from './config.js';
-import type { RecordedEvent } from './recorded.js';
+import { ConfigError, meterNames, parseTestFile, type ScenarioDef, type TestFile } from './config.js';
+import { recordingProvider, type RecordedEvent } from './recorded.js';
 import { formatText } from './report.js';
 import { runScenario, type ScenarioResult } from './scenario.js';
 
@@ -20,6 +20,15 @@ export interface CheckOptions {
   /** Same shape as a scenario's `expect`. Omit to just compute the bill. */
   expect?: unknown;
   name?: string;
+  /** Credit balance per customer, in major units, as in a scenario. */
+  credits?: unknown;
+  /** Meter settings for this check only, as a scenario's `meter` (the profile cannot differ from the recording's). */
+  meter?: unknown;
+  /**
+   * Which meter to check, by event name, when the file lists several (`dimension: { key: event_name, plans }`).
+   * Default: the file's `meter.eventName`. Its plan is the one the dimension maps it to.
+   */
+  eventName?: string;
 }
 
 export interface CustomerBill {
@@ -45,21 +54,36 @@ export interface CheckResult {
 
 export function checkRecordedEvents(file: TestFile, events: RecordedEvent[], opts: CheckOptions = {}): CheckResult {
   const plans = Object.keys(file.plans);
-  const plan = opts.plan ?? (plans.length === 1 ? plans[0]! : undefined);
+  const meters = meterNames(file);
+  const eventName = opts.eventName ?? file.meter.eventName;
+  if (opts.eventName !== undefined && !meters.includes(eventName)) {
+    throw new ConfigError(`Unknown meter "${eventName}". The file's meters: ${meters.join(', ')}${meters.length === 1 ? ' (list more under dimension: { key: event_name, plans })' : ''}`);
+  }
+  const plan = opts.plan ?? (file.dimension?.key === 'event_name' ? file.dimension.plans[eventName] : undefined) ?? (plans.length === 1 ? plans[0]! : undefined);
   if (plan === undefined) throw new ConfigError(`Several plans are defined (${plans.join(', ')}); say which one with plan`);
   if (!(plan in file.plans)) throw new ConfigError(`Unknown plan "${plan}". Defined plans: ${plans.join(', ')}`);
   const period = opts.period ?? OPEN_PERIOD;
   const name = opts.name ?? 'recorded usage';
+  const overrides = (opts.meter ?? {}) as { profile?: string };
+  // The recording's own provider judges it: used when the file names no profile, refused when it names another.
+  let provider: string | undefined;
+  try {
+    provider = recordingProvider(events, overrides.profile ?? file.meter.profile, 'the recording');
+  } catch (err) {
+    throw new ConfigError((err as Error).message);
+  }
 
   // Validated exactly like a scenario in a file, so `expect` mistakes get the same messages.
   const scenario = {
     name,
     plan,
     period,
-    events: events.map((e) => ({ ...e })),
+    meter: { ...overrides, ...(provider !== undefined ? { profile: provider } : {}), ...(eventName !== file.meter.eventName ? { eventName } : {}) },
+    ...(opts.credits !== undefined ? { credits: opts.credits } : {}),
+    events: events.map(({ provider: _provider, ...e }) => ({ ...e })),
     expect: opts.expect ?? { events: {} },
   };
-  const parsed = parseTestFile({ version: 1, meter: file.meter, plans: file.plans, scenarios: [scenario] }, 'expectation');
+  const parsed = parseTestFile({ version: 1, meter: file.meter, plans: file.plans, ...(file.dimension ? { dimension: file.dimension } : {}), scenarios: [scenario] }, 'expectation');
   const result = runScenario(parsed, parsed.scenarios[0] as ScenarioDef);
   if (result.status === 'error') throw new ConfigError(result.error ?? 'the recorded events could not be evaluated');
 

@@ -26,7 +26,7 @@ describe('revenue at risk dashboard', () => {
     expect(page).toMatch(/Confirmed, not billed<\/span><strong class="under">300\.00 USD<\/strong>/);
     expect(page).toMatch(/Potential, not billed<\/span><strong>0\.00 USD<\/strong>/);
     expect(page).toContain('never added to the confirmed amount');
-    expect(page).toMatch(/Bill by hand<\/span>\s*<strong><span class="under">300\.00 USD<\/span> not billed<\/strong>\s*<small>2 findings/);
+    expect(page).toMatch(/Bill by hand<\/span>\s*<strong><span class="under">300\.00 USD<\/span> not billed<\/strong>\s*<small>2 issues/);
     expect(page).toMatch(/Credit back<\/span>\s*<strong><span class="over">120\.00 USD<\/span> over-billed<\/strong>/);
     expect(page).toMatch(/Confirm first<\/span>\s*<strong><span class="over">180\.00 USD<\/span> over-billed<\/strong>/);
     expect(page).toContain('href="/o/' + org.orgId);

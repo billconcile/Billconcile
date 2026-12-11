@@ -121,3 +121,25 @@ describe('--period closing and the Stripe grace period', () => {
     expect(METER_PROFILES.stripe.lateArrivalGraceSeconds).toBe(3600);
   });
 });
+
+describe('delivery with few events', () => {
+  it('counts the slow events instead of quoting a percentile', () => {
+    const ids = ['e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7'];
+    const ledger = ids.map((id, i) => `${id},acme,100,2026-02-1${i}T10:00:00Z`).join('\n') + '\n';
+    // Six arrive in seconds; one arrives three days late.
+    const log = ids.map((id, i) => sent(id, `2026-02-1${i}T10:00:00Z`, i === 6 ? '2026-02-19T10:00:00Z' : `2026-02-1${i}T10:00:04Z`));
+    const r = run(ledger, log, '2026-03-02T00:00:00Z');
+    const text = formatAssurance(r);
+    expect(text).toContain('Delivery to Stripe: 7 events · median 4s · slowest 3 days (e7, acme)');
+    expect(text).not.toContain('95% within');
+    expect(text).toContain('1 of 7 events took longer than the 1h grace period to reach Stripe (the slowest 3 days, e7): that looks like a backlog');
+    expect(text).not.toContain('5% of events');
+  });
+
+  it('quotes the percentile from 20 events on', () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `e${i}`);
+    const ledger = ids.map((id) => `${id},acme,100,2026-02-10T10:00:00Z`).join('\n') + '\n';
+    const r = run(ledger, ids.map((id) => sent(id, '2026-02-10T10:00:00Z', '2026-02-10T10:00:04Z')), '2026-03-02T00:00:00Z');
+    expect(formatAssurance(r)).toContain('Delivery to Stripe: 20 events · median 4s · 95% within 4s · slowest 4s');
+  });
+});

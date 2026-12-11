@@ -10,6 +10,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isLoopbackHost, RecorderExposureError, startRecordingServer, type RecordingServer } from '../src/index.js';
 
+/** The requests below carry fixed timestamps (January 2026): the provider's clock is set beside them, or they would be refused as too old. */
+const NOW = () => new Date('2026-01-20T08:00:00Z');
+
 const tmp = () => join(mkdtempSync(join(tmpdir(), 'billconcile-srv-exposure-')), 'usage.jsonl');
 const TOKEN = 'control-token-for-tests';
 interface Reply { status: number; body: { error?: { message: string } } & Record<string, unknown>; headers: Record<string, unknown> }
@@ -42,16 +45,16 @@ afterEach(async () => {
 
 describe('recording server: loopback (the default)', () => {
   it('listens on 127.0.0.1 and its control endpoints need no token', async () => {
-    server = await startRecordingServer({ file: tmp() });
+    server = await startRecordingServer({ now: NOW, file: tmp() });
     expect(server.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect((await call(server.url, 'GET', '/__billconcile/health')).body).toEqual({ ok: true, requests: 0, recorded: 0 });
+    expect((await call(server.url, 'GET', '/__billconcile/health')).body).toEqual({ ok: true, requests: 0, recorded: 0, session: '1' });
     expect((await call(server.url, 'PUT', '/__billconcile/clock', { body: '{"now":"2026-01-15T12:00:00Z"}' })).status).toBe(200);
     expect((await call(server.url, 'POST', '/__billconcile/reset', { body: '{}' })).status).toBe(200);
   });
 
   it('is not reachable on the machine\'s network address', async (ctx) => {
     if (!lanAddress) return ctx.skip();
-    server = await startRecordingServer({ file: tmp() });
+    server = await startRecordingServer({ now: NOW, file: tmp() });
     await expect(call(`http://${lanAddress}:${server.port}`, 'POST', '/__billconcile/reset', { body: '{}' })).rejects.toMatchObject({ code: 'ECONNREFUSED' });
   });
 
@@ -61,14 +64,38 @@ describe('recording server: loopback (the default)', () => {
   });
 
   it('a control token is honoured on loopback too', async () => {
-    server = await startRecordingServer({ file: tmp(), controlToken: TOKEN });
+    server = await startRecordingServer({ now: NOW, file: tmp(), controlToken: TOKEN });
     expect((await call(server.url, 'POST', '/__billconcile/reset', { body: '{}' })).status).toBe(401);
     expect((await call(server.url, 'POST', '/__billconcile/reset', { body: '{}', ...bearer(TOKEN) })).status).toBe(200);
   });
 
+  it('a page whose name was made to resolve to this machine cannot read or drive the control endpoints', async () => {
+    server = await startRecordingServer({ now: NOW, file: tmp() });
+    await sendEvent(server.url, 'e1');
+    // DNS rebinding: the browser treats the page and the server as one origin, so it sends no Origin header; the
+    // request still names the page's host.
+    for (const host of [`evil.example:${server.port}`, 'evil.example', `127.0.0.1.evil.example:${server.port}`]) {
+      for (const [method, path, body] of [['GET', '/__billconcile/requests'], ['POST', '/__billconcile/reset', '{"failRequests":[1]}']] as const) {
+        const r = await call(server.url, method, path, { body, headers: { host } });
+        expect([host, path, r.status]).toEqual([host, path, 403]);
+        expect(r.body.error?.message).toContain('must be addressed to this machine');
+      }
+    }
+    for (const host of [`127.0.0.1:${server.port}`, `localhost:${server.port}`, `[::1]:${server.port}`, 'localhost']) {
+      expect([host, (await call(server.url, 'GET', '/__billconcile/requests', { headers: { host } })).status]).toEqual([host, 200]);
+    }
+    // Usage requests are what SDKs send, under whatever name the test's network gives the server.
+    expect((await call(server.url, 'POST', '/v1/billing/meter_events', { body: meterEvent('e2'), headers: { 'content-type': 'application/x-www-form-urlencoded', host: 'recorder:12111' } })).status).toBe(200);
+    await server.close(); server = undefined;
+    // With a control token the name does not matter: the page does not hold the token.
+    server = await startRecordingServer({ now: NOW, file: tmp(), controlToken: TOKEN });
+    expect((await call(server.url, 'GET', '/__billconcile/health', { headers: { host: 'recorder.internal', authorization: `Bearer ${TOKEN}` } })).status).toBe(200);
+    expect((await call(server.url, 'GET', '/__billconcile/health', { headers: { host: 'evil.example' } })).status).toBe(401);
+  });
+
   it('a web page of another origin cannot drive the control endpoints; a caller with no Origin, or the server\'s own, can', async () => {
     const file = tmp();
-    server = await startRecordingServer({ file });
+    server = await startRecordingServer({ now: NOW, file });
     await sendEvent(server.url, 'e1');
     for (const origin of ['https://evil.example', 'http://127.0.0.1', `http://localhost:${server.port}`, 'null']) {
       const r = await call(server.url, 'POST', '/__billconcile/reset', { body: '{"failRequests":[1]}', headers: { origin } });
@@ -86,24 +113,24 @@ describe('recording server: loopback (the default)', () => {
 describe('recording server: beyond loopback', () => {
   it('does not start on a non-loopback interface without a token or an acknowledgment', async () => {
     for (const host of ['0.0.0.0', '::', '192.168.1.20', 'recorder.internal']) {
-      const err = await startRecordingServer({ file: tmp(), host }).then((s) => { server = s; return null; }, (e: unknown) => e);
+      const err = await startRecordingServer({ now: NOW, file: tmp(), host }).then((s) => { server = s; return null; }, (e: unknown) => e);
       expect(err).toBeInstanceOf(RecorderExposureError);
       expect((err as Error).message).toContain(`will not listen on ${host} with its control endpoints`);
       expect((err as Error).message).toContain('--control-token');
     }
     // allowRemoteControl must be exactly true: a stray truthy value is not an acknowledgment.
-    await expect(startRecordingServer({ file: tmp(), host: '0.0.0.0', allowRemoteControl: 'yes' as unknown as boolean })).rejects.toBeInstanceOf(RecorderExposureError);
+    await expect(startRecordingServer({ now: NOW, file: tmp(), host: '0.0.0.0', allowRemoteControl: 'yes' as unknown as boolean })).rejects.toBeInstanceOf(RecorderExposureError);
   });
 
   it('refuses a control token too short to be a secret, or with spaces', async () => {
     for (const controlToken of ['', 'short', 'has a space in it 123']) {
-      await expect(startRecordingServer({ file: tmp(), host: '0.0.0.0', controlToken })).rejects.toThrow('at least 16 characters');
+      await expect(startRecordingServer({ now: NOW, file: tmp(), host: '0.0.0.0', controlToken })).rejects.toThrow('at least 16 characters');
     }
   });
 
   it('with a token: every control endpoint answers 401 without it, and none of them acts', async () => {
     const file = tmp();
-    server = await startRecordingServer({ file, host: '0.0.0.0', controlToken: TOKEN });
+    server = await startRecordingServer({ now: NOW, file, host: '0.0.0.0', controlToken: TOKEN });
     const base = `http://127.0.0.1:${server.port}`;
     expect((await sendEvent(base, 'e1')).status).toBe(200); // recording needs no token
     for (const [method, path, body] of CONTROL) {
@@ -120,7 +147,7 @@ describe('recording server: beyond loopback', () => {
     expect(recorded).toHaveLength(2);
     expect(recorded.every((r) => !r.sentAt.startsWith('2026-01-15T12:00'))).toBe(true);
     // With the token they work.
-    expect((await call(base, 'GET', '/__billconcile/health', bearer(TOKEN))).body).toEqual({ ok: true, requests: 2, recorded: 2 });
+    expect((await call(base, 'GET', '/__billconcile/health', bearer(TOKEN))).body).toEqual({ ok: true, requests: 2, recorded: 2, session: '1' });
     expect((await call(base, 'PUT', '/__billconcile/clock', { body: '{"now":"2026-01-15T12:00:00Z"}', ...bearer(TOKEN) })).status).toBe(200);
     expect((await call(base, 'POST', '/__billconcile/reset', { body: '{"failRequests":[1]}', ...bearer(TOKEN) })).status).toBe(200);
     expect((await sendEvent(base, 'e3')).status).toBeGreaterThanOrEqual(400);
@@ -128,7 +155,7 @@ describe('recording server: beyond loopback', () => {
 
   it('with a token, reached over the network address: the same rule', async (ctx) => {
     if (!lanAddress) return ctx.skip();
-    server = await startRecordingServer({ file: tmp(), host: '0.0.0.0', controlToken: TOKEN });
+    server = await startRecordingServer({ now: NOW, file: tmp(), host: '0.0.0.0', controlToken: TOKEN });
     const base = `http://${lanAddress}:${server.port}`;
     expect((await call(base, 'POST', '/__billconcile/reset', { body: '{}' })).status).toBe(401);
     expect((await call(base, 'PUT', '/__billconcile/clock', { body: '{"now":"2026-01-15T12:00:00Z"}' })).status).toBe(401);
@@ -136,7 +163,7 @@ describe('recording server: beyond loopback', () => {
   });
 
   it('with the exposure accepted on purpose, the control endpoints are open', async () => {
-    server = await startRecordingServer({ file: tmp(), host: '0.0.0.0', allowRemoteControl: true });
+    server = await startRecordingServer({ now: NOW, file: tmp(), host: '0.0.0.0', allowRemoteControl: true });
     expect((await call(`http://127.0.0.1:${server.port}`, 'POST', '/__billconcile/reset', { body: '{}' })).status).toBe(200);
   });
 });
